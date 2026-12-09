@@ -1,0 +1,257 @@
+package io.github.z1d0v.kawahari.nav.engine
+
+import io.github.z1d0v.kawahari.core.model.ActiveAlert
+import io.github.z1d0v.kawahari.core.model.GeoPoint
+import io.github.z1d0v.kawahari.core.model.HazardType
+import io.github.z1d0v.kawahari.core.model.Maneuver
+import io.github.z1d0v.kawahari.core.model.ManeuverType
+import io.github.z1d0v.kawahari.core.model.NavState
+import io.github.z1d0v.kawahari.core.model.PlannedRoute
+import io.github.z1d0v.kawahari.core.model.RouteStep
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+sealed interface GuidanceEvent {
+    data class Speak(val phrase: String) : GuidanceEvent
+    data class RerouteNeeded(val from: GeoPoint, val remainingWaypoints: List<GeoPoint>) : GuidanceEvent
+    data object Arrived : GuidanceEvent
+}
+
+data class GuidanceUpdate(
+    val navState: NavState,
+    val events: List<GuidanceEvent> = emptyList(),
+)
+
+/**
+ * Pure-JVM live turn-by-turn guidance engine.
+ * - Snaps GNSS fixes to route segments with lateral hysteresis.
+ * - Tracks next maneuver countdown, "then X m" chaining, imminent hold (<= 40 m), and arrival.
+ * - Triggers reroute after [offRouteFixesToReroute] consecutive off-route fixes while preserving waypoints.
+ * - Schedules speed-scaled voice cues (early + confirm) and directional camera alerts.
+ */
+class GuidanceEngine(
+    private val snapper: RouteSnapper = RouteSnapper(),
+    private val offRouteFixesToReroute: Int = 3,
+    private val arrivalRadiusMeters: Double = 35.0,
+) {
+    private var activeRouteId: String? = null
+    private var consecutiveOffRoute: Int = 0
+    private var rerouteRequestedForExcursion: Boolean = false
+    private var arrivedEmitted: Boolean = false
+
+    private val spokenEarlySteps = mutableSetOf<Int>()
+    private val spokenConfirmSteps = mutableSetOf<Int>()
+    private val spokenAlertIds = mutableSetOf<String>()
+    private val dismissedAlertIds = mutableSetOf<String>()
+
+    fun reset(routeId: String? = null) {
+        activeRouteId = routeId
+        snapper.reset()
+        consecutiveOffRoute = 0
+        rerouteRequestedForExcursion = false
+        arrivedEmitted = false
+        spokenEarlySteps.clear()
+        spokenConfirmSteps.clear()
+        spokenAlertIds.clear()
+        dismissedAlertIds.clear()
+    }
+
+    fun dismissAlert(alertId: String) {
+        dismissedAlertIds.add(alertId)
+    }
+
+    fun onLocationUpdate(
+        fix: GeoPoint,
+        currentNav: NavState,
+        nearbyHazard: ActiveAlert? = null,
+        lessChatty: Boolean = false,
+        nowMs: Long = fix.timestampMs,
+    ): GuidanceUpdate {
+        val route = currentNav.activeRoute
+        val events = mutableListOf<GuidanceEvent>()
+
+        // Handle directional hazard alert (independent of active route so free-ride still alerts!)
+        val resolvedAlert = nearbyHazard?.let { hazard ->
+            val dismissed = hazard.id in dismissedAlertIds
+            if (!dismissed && spokenAlertIds.add(hazard.id)) {
+                events.add(GuidanceEvent.Speak(formatHazardPhrase(hazard)))
+            }
+            hazard.copy(dismissed = dismissed)
+        }
+
+        if (route == null || route.geometry.size < 2) {
+            return GuidanceUpdate(
+                navState = currentNav.copy(
+                    currentLocation = fix,
+                    snappedLocation = fix,
+                    activeAlert = resolvedAlert,
+                    isOffRoute = false,
+                ),
+                events = events,
+            )
+        }
+
+        if (route.id != activeRouteId) {
+            reset(route.id)
+        }
+
+        val snap = snapper.snap(fix, route.geometry)
+        val totalM = route.totalDistanceMeters.coerceAtLeast(1)
+        val alongM = snap.distanceAlongRouteMeters.roundToInt().coerceIn(0, totalM)
+        val remainingM = (totalM - alongM).coerceAtLeast(0)
+
+        // Off-route tracking with reroute hysteresis
+        if (snap.isOffRoute) {
+            consecutiveOffRoute++
+            if (consecutiveOffRoute >= offRouteFixesToReroute && !rerouteRequestedForExcursion) {
+                rerouteRequestedForExcursion = true
+                val remainingWaypoints = route.waypoints.ifEmpty { listOf(route.geometry.last()) }
+                events.add(GuidanceEvent.RerouteNeeded(fix, remainingWaypoints))
+                events.add(GuidanceEvent.Speak("Off route, recalculating"))
+            }
+        } else {
+            consecutiveOffRoute = 0
+            rerouteRequestedForExcursion = false
+        }
+
+        // Arrival check
+        val dest = route.geometry.last()
+        if (!arrivedEmitted && fix.distanceMetersTo(dest) <= arrivalRadiusMeters && remainingM < 150) {
+            arrivedEmitted = true
+            events.add(GuidanceEvent.Speak("You have arrived at your destination"))
+            events.add(GuidanceEvent.Arrived)
+        }
+
+        // Find next upcoming step
+        val nextIdx = route.steps.indexOfFirst { it.distanceFromStartMeters > alongM + 8 }
+            .takeIf { it >= 0 }
+            ?: route.steps.lastIndex
+
+        val maneuver = if (route.steps.isNotEmpty()) {
+            val step = route.steps[nextIdx]
+            val distToTurn = (step.distanceFromStartMeters - alongM).coerceAtLeast(0)
+            val following = route.steps.getOrNull(nextIdx + 1)
+            val thenGap = following?.let { (it.distanceFromStartMeters - step.distanceFromStartMeters).coerceAtLeast(0) }
+
+            scheduleVoiceCues(
+                stepIndex = nextIdx,
+                step = step,
+                distToTurnMeters = distToTurn,
+                speedMps = max(fix.speedMps, 8f),
+                lessChatty = lessChatty,
+                events = events,
+            )
+
+            Maneuver(
+                type = step.type,
+                distanceMeters = roundDisplayDistance(distToTurn),
+                streetName = step.streetName.ifBlank { defaultLabel(step.type) },
+                roundaboutExit = step.roundaboutExit,
+                thenType = following?.type?.takeIf { thenGap != null && thenGap <= Maneuver.SHOW_THEN_THRESHOLD_M },
+                thenDistanceMeters = thenGap?.takeIf { it <= Maneuver.SHOW_THEN_THRESHOLD_M }?.let { roundDisplayDistance(it) },
+            )
+        } else {
+            currentNav.currentManeuver
+        }
+
+        // Dynamic ETA from route nominal speed blended with current speed
+        val nominalMps = totalM.toDouble() / route.estimatedDurationSec.coerceAtLeast(60)
+        val blendedMps = if (fix.speedMps > 3f) (nominalMps * 0.65 + fix.speedMps * 0.35) else nominalMps
+        val etaSec = (remainingM / blendedMps.coerceAtLeast(5.0)).roundToInt()
+
+        // Rally pace-note curve-ahead detector (hairpins / sharp bends 65..360 m ahead)
+        val upcomingCurve = if (!snap.isOffRoute) {
+            CurveAnalyzer.detectUpcomingCurve(
+                geometry = route.geometry,
+                currentIndex = snap.segmentIndex,
+            )
+        } else null
+
+        return GuidanceUpdate(
+            navState = currentNav.copy(
+                currentLocation = fix,
+                snappedLocation = snap.snappedPoint,
+                currentManeuver = maneuver,
+                activeAlert = resolvedAlert,
+                upcomingCurve = upcomingCurve,
+                remainingDistanceMeters = remainingM,
+                etaEpochMs = nowMs + etaSec * 1000L,
+                isOffRoute = snap.isOffRoute,
+                isRerouting = rerouteRequestedForExcursion,
+            ),
+            events = events,
+        )
+    }
+
+    private fun scheduleVoiceCues(
+        stepIndex: Int,
+        step: RouteStep,
+        distToTurnMeters: Int,
+        speedMps: Float,
+        lessChatty: Boolean,
+        events: MutableList<GuidanceEvent>,
+    ) {
+        if (step.type == ManeuverType.ARRIVE) return
+
+        val earlyTriggerM = max(200f, speedMps * 15f).roundToInt().coerceAtMost(800)
+        val confirmTriggerM = max(55f, speedMps * 4f).roundToInt().coerceAtMost(180)
+
+        if (distToTurnMeters <= confirmTriggerM && spokenConfirmSteps.add(stepIndex)) {
+            events.add(GuidanceEvent.Speak(formatTurnPhrase(step, null)))
+        } else if (!lessChatty && distToTurnMeters <= earlyTriggerM && distToTurnMeters > confirmTriggerM &&
+            spokenEarlySteps.add(stepIndex)
+        ) {
+            events.add(GuidanceEvent.Speak(formatTurnPhrase(step, roundDisplayDistance(distToTurnMeters))))
+        }
+    }
+
+    private fun formatTurnPhrase(step: RouteStep, distanceMeters: Int?): String {
+        val action = when (step.type) {
+            ManeuverType.LEFT -> "turn left"
+            ManeuverType.SHARP_LEFT -> "sharp left"
+            ManeuverType.SLIGHT_LEFT -> "keep left"
+            ManeuverType.RIGHT -> "turn right"
+            ManeuverType.SHARP_RIGHT -> "sharp right"
+            ManeuverType.SLIGHT_RIGHT -> "keep right"
+            ManeuverType.UTURN -> "make a U-turn"
+            ManeuverType.ROUNDABOUT -> if (step.roundaboutExit != null) {
+                "take exit ${step.roundaboutExit} at the roundabout"
+            } else {
+                "enter the roundabout"
+            }
+            ManeuverType.ARRIVE -> "arrive at destination"
+            ManeuverType.STRAIGHT -> "continue straight"
+        }
+        return if (distanceMeters != null) {
+            "In $distanceMeters meters, $action"
+        } else {
+            action.replaceFirstChar { it.uppercase() }
+        }
+    }
+
+    private fun formatHazardPhrase(alert: ActiveAlert): String {
+        val dist = roundDisplayDistance(alert.distanceMeters)
+        val kind = when (alert.type) {
+            HazardType.FIXED_SPEED_CAMERA -> "Speed camera"
+            HazardType.AVERAGE_SPEED_ZONE -> "Average speed zone"
+            HazardType.RED_LIGHT_CAMERA -> "Red light camera"
+            HazardType.LEVEL_CROSSING -> "Level crossing"
+            HazardType.SPEED_BUMP -> "Speed bump"
+        }
+        val limit = alert.enforcedLimitKmh?.let { ", limit $it" } ?: ""
+        return "$kind in $dist meters$limit"
+    }
+
+    private fun roundDisplayDistance(meters: Int): Int = when {
+        meters < 50 -> (meters / 5) * 5
+        meters < 200 -> (meters / 10) * 10
+        meters < 1000 -> (meters / 50) * 50
+        else -> (meters / 100) * 100
+    }
+
+    private fun defaultLabel(type: ManeuverType): String = when (type) {
+        ManeuverType.ROUNDABOUT -> "Roundabout"
+        ManeuverType.ARRIVE -> "Destination"
+        else -> ""
+    }
+}

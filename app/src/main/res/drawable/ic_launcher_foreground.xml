@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!--
+      Kawahari (川針) — Concept #3 "Katana River Monogram":
+      Three slanted Kawasaki Green strokes encoding both 川 (River Mark) and K,
+      cleanly sliced by a razor-white tapering katana blade (針).
+      Zero red. Zero analog dial/needle. Framed inside the 66dp adaptive safe zone.
+    -->
+
+    <!-- Stroke 1 (Left 川 bar — Kawasaki Lime Green) -->
+    <!-- Upper segment above katana cut -->
+    <path android:pathData="M45.8,31.0 L53.4,31.0 L43.4,54.6 L35.6,56.3 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="50"
+                android:startY="31"
+                android:endX="38"
+                android:endY="56"
+                android:type="linear">
+                <item android:color="#FF5CC236" android:offset="0.0" />
+                <item android:color="#FF47A628" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Lower segment below katana cut -->
+    <path
+        android:fillColor="#FF4FB22E"
+        android:pathData="M33.2,61.6 L40.9,59.9 L33.8,76.5 L26.2,76.5 Z" />
+
+    <!-- Stroke 2 (Center 川 bar — Deep Kawasaki Racing Green for architectural depth) -->
+    <!-- Upper segment above katana cut -->
+    <path
+        android:fillColor="#FF115E30"
+        android:pathData="M59.2,31.0 L66.8,31.0 L57.7,51.5 L50.1,53.2 Z" />
+    <!-- Lower segment below katana cut -->
+    <path
+        android:fillColor="#FF156D37"
+        android:pathData="M47.8,58.3 L55.4,56.6 L47.2,76.5 L39.6,76.5 Z" />
+
+    <!-- Stroke 3 (Right 川 bar splitting into K arms — Luminous Kawasaki Lime) -->
+    <!-- Upper K arm -->
+    <path android:pathData="M72.6,31.0 L80.2,31.0 L71.2,48.6 L63.5,50.3 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="77"
+                android:startY="31"
+                android:endX="67"
+                android:endY="50"
+                android:type="linear">
+                <item android:color="#FF84FF52" android:offset="0.0" />
+                <item android:color="#FF5AC434" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Lower K kick leg (angled downward-right) -->
+    <path android:pathData="M61.6,55.2 L69.0,53.5 L79.0,76.5 L71.2,76.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="65"
+                android:startY="54"
+                android:endX="76"
+                android:endY="76"
+                android:type="linear">
+                <item android:color="#FF7EF74B" android:offset="0.0" />
+                <item android:color="#FF52B030" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Razor-white tapering katana blade (針) slicing cleanly across the mark -->
+    <path
+        android:fillColor="#FFF7FAFC"
+        android:pathData="M18.5,60.2 L88.5,45.2 L88.5,46.4 L25.2,63.2 Z" />
+</vector>

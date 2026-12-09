@@ -1,0 +1,104 @@
+{
+  "version": 8,
+  "name": "Kawahari Night (6px/mm JPEG-tuned)",
+  "sources": {
+    "openmaptiles": {
+      "type": "vector",
+      "url": "pmtiles://file://__PMTILES_PATH__"
+    },
+    "kawahari-route": {
+      "type": "geojson",
+      "data": { "type": "FeatureCollection", "features": [] }
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": { "background-color": "#0C1219" }
+    },
+    {
+      "id": "landuse-park",
+      "type": "fill",
+      "source": "openmaptiles",
+      "source-layer": "landcover",
+      "filter": ["in", "class", "wood", "grass"],
+      "paint": { "fill-color": "#101E19" }
+    },
+    {
+      "id": "water",
+      "type": "fill",
+      "source": "openmaptiles",
+      "source-layer": "water",
+      "paint": { "fill-color": "#0A1E33" }
+    },
+    {
+      "id": "road-minor",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "filter": ["in", "class", "minor", "service", "track"],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#243242",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 12, 2.5, 16, 8]
+      }
+    },
+    {
+      "id": "road-secondary-tertiary",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "filter": ["in", "class", "secondary", "tertiary"],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#384B60",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3, 16, 13]
+      }
+    },
+    {
+      "id": "road-primary-trunk",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "filter": ["in", "class", "primary", "trunk"],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#4E6882",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 8, 3.5, 16, 16]
+      }
+    },
+    {
+      "id": "road-motorway",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "filter": ["==", "class", "motorway"],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#5E7B99",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 7, 4, 16, 18]
+      }
+    },
+    {
+      "id": "route-casing",
+      "type": "line",
+      "source": "kawahari-route",
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#07202C",
+        "line-width": 18
+      }
+    },
+    {
+      "id": "route-line",
+      "type": "line",
+      "source": "kawahari-route",
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#39C5F4",
+        "line-width": 11
+      }
+    }
+  ]
+}

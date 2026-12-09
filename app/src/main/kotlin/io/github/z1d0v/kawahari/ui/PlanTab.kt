@@ -1,0 +1,570 @@
+package io.github.z1d0v.kawahari.ui
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.z1d0v.kawahari.AppContainer
+import io.github.z1d0v.kawahari.IncomingSharePayload
+import io.github.z1d0v.kawahari.core.model.GeoPoint
+import io.github.z1d0v.kawahari.nav.data.BuiltInGazetteer
+import io.github.z1d0v.kawahari.nav.data.GpxCodec
+import io.github.z1d0v.kawahari.nav.data.PlaceSearchResult
+import io.github.z1d0v.kawahari.nav.data.QuickSearchCategory
+import io.github.z1d0v.kawahari.nav.data.RegionCatalog
+import io.github.z1d0v.kawahari.nav.data.RouteBenchmark
+import io.github.z1d0v.kawahari.nav.data.SharedDestination
+import io.github.z1d0v.kawahari.service.SavedPlace
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+/**
+ * Full-bleed Map-First Planning Screen.
+ * Composes [InteractiveRouteMap], [PlanSearchOverlay], [PlacePreviewBottomCard],
+ * and [RouteCommandBottomSheet], delegating routing state to [PlanStateHolder].
+ */
+@Composable
+fun PlanTab(
+    container: AppContainer,
+    onRouteReady: () -> Unit,
+    onOpenSettings: (regionId: String?) -> Unit,
+    onRequestLocationPermission: () -> Unit,
+) {
+    val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+
+    val controller = container.rideController
+    val prefs by controller.prefs.collectAsState()
+    val rideState by controller.state.collectAsState()
+    val dlProgress by container.mapPackDownloader.progress.collectAsState()
+    val savedRides by container.savedRidesStore.rides.collectAsState()
+    val placesMem by container.placesStore.memory.collectAsState()
+    val audioStatus by controller.voiceGuidance.routeStatus.collectAsState()
+    val pendingShare by container.pendingShare.collectAsState()
+    val liveGps by controller.gnssLocation.location.collectAsState()
+
+    val planner = remember(container, scope) { PlanStateHolder(container, scope) }
+    val routingState by planner.state.collectAsState()
+
+    val pmTiles = container.mapPackManager.firstAvailablePmTiles()
+    var searchQuery by remember { mutableStateOf("") }
+    var searchOpen by remember { mutableStateOf(false) }
+    var searchBusy by remember { mutableStateOf(false) }
+    var searchResults by remember { mutableStateOf<List<PlaceSearchResult>>(emptyList()) }
+    var activeCategory by remember { mutableStateOf<QuickSearchCategory?>(null) }
+    var editingFavorites by remember { mutableStateOf(false) }
+    var pickingFavoriteSlot by remember { mutableStateOf<String?>(null) }
+    var previewPlace by remember { mutableStateOf<PlaceSearchResult?>(null) }
+    var previewResolving by remember { mutableStateOf(false) }
+    var dismissedBorderRegionId by remember { mutableStateOf<String?>(null) }
+    var addViaMode by remember { mutableStateOf(false) }
+    var showSavedDrawer by remember { mutableStateOf(false) }
+    var showAudioPicker by remember { mutableStateOf(false) }
+    var sheetCollapsed by remember { mutableStateOf(false) }
+
+    val fallbackCenter = rideState.nav.currentLocation ?: GeoPoint(lat = 38.7223, lon = -9.1393)
+    val origin = liveGps ?: fallbackCenter
+
+    fun closeSearch(clearText: Boolean = false) {
+        focusManager.clearFocus()
+        searchOpen = false
+        activeCategory = null
+        searchResults = emptyList()
+        if (clearText) searchQuery = ""
+    }
+
+    fun startRouteTo(destName: String, dest: GeoPoint, subtitle: String = "", vias: List<GeoPoint> = emptyList()) {
+        closeSearch(clearText = true)
+        previewPlace = null
+        showSavedDrawer = false
+        sheetCollapsed = false
+        planner.computeRoutesProgressively(
+            origin = origin,
+            destName = destName,
+            dest = dest,
+            subtitle = subtitle,
+            vias = vias,
+        )
+    }
+
+    fun handleSearchSelection(place: PlaceSearchResult) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val slot = pickingFavoriteSlot
+        if (slot != null) {
+            if (slot == "HOME") {
+                container.placesStore.setHome(SavedPlace(name = "Home", subtitle = place.name, location = place.location))
+            } else {
+                container.placesStore.setWork(SavedPlace(name = "Work", subtitle = place.name, location = place.location))
+            }
+            pickingFavoriteSlot = null
+            editingFavorites = false
+            closeSearch(clearText = true)
+        } else {
+            startRouteTo(place.name, place.location, place.subtitle)
+        }
+    }
+
+    val gpxPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val fallback = uri.lastPathSegment?.substringBeforeLast('.') ?: "Imported GPX"
+                val parsed = GpxCodec.parse(stream, fallbackName = fallback)
+                closeSearch(clearText = false)
+                showSavedDrawer = false
+                sheetCollapsed = false
+                planner.importGpx(parsed)
+            }
+        }.onFailure { err ->
+            planner.setError("Could not import GPX: ${err.message}")
+        }
+    }
+
+    // Progressive zero-flicker search (only active while searchOpen is true)
+    LaunchedEffect(searchQuery, activeCategory, searchOpen, prefs.showBusinesses) {
+        if (!searchOpen) {
+            searchBusy = false
+            return@LaunchedEffect
+        }
+        val cat = activeCategory
+        val q = searchQuery.trim()
+        if (cat != null && q.isEmpty()) {
+            searchBusy = true
+            searchResults = container.offlineGeocoder.searchCategory(cat, near = origin, limit = 8)
+            searchBusy = false
+            return@LaunchedEffect
+        }
+        if (q.isEmpty()) {
+            searchResults = emptyList()
+            searchBusy = false
+            return@LaunchedEffect
+        }
+        activeCategory = null
+
+        val normQ = BuiltInGazetteer.normalize(q)
+        val personalMatches = buildList {
+            placesMem.home?.let { add(it) }
+            placesMem.work?.let { add(it) }
+            addAll(placesMem.favorites)
+            addAll(placesMem.recents)
+        }.filter { p ->
+            BuiltInGazetteer.normalize(p.name).contains(normQ) ||
+                BuiltInGazetteer.normalize(p.subtitle).contains(normQ)
+        }.distinctBy { it.name.lowercase() }.take(3).map { p ->
+            PlaceSearchResult(
+                name = p.name,
+                subtitle = "Saved · ${p.subtitle}",
+                location = p.location,
+                isOffline = true,
+            )
+        }
+        if (personalMatches.isNotEmpty()) searchResults = personalMatches
+
+        searchBusy = true
+        container.offlineGeocoder.searchFlow(
+            query = q,
+            limit = 8,
+            near = origin,
+            includeBusinesses = prefs.showBusinesses,
+        ).collect { streamed ->
+            val merged = (personalMatches + streamed)
+                .distinctBy { "${BuiltInGazetteer.normalize(it.name)}|${(it.location.lat * 50).toInt()}" }
+                .take(8)
+            if (merged.isNotEmpty() || streamed.isEmpty()) {
+                searchResults = merged
+            }
+        }
+        searchBusy = false
+    }
+
+    // Reverse-geocode tapped map pins
+    LaunchedEffect(previewPlace?.location?.lat, previewPlace?.location?.lon) {
+        val pin = previewPlace?.location ?: return@LaunchedEffect
+        if (!previewResolving) return@LaunchedEffect
+        val resolved = container.offlineGeocoder.reverseGeocode(pin)
+        if (resolved != null && previewPlace?.location == pin) {
+            previewPlace = resolved
+        }
+        previewResolving = false
+    }
+
+    // Border-arrival offline map prompt
+    val missingCurrentRegion = remember(liveGps?.lat, liveGps?.lon, dlProgress.active, dismissedBorderRegionId) {
+        val loc = liveGps ?: return@remember null
+        val reg = RegionCatalog.detectRegion(loc) ?: return@remember null
+        if (reg.id == dismissedBorderRegionId) return@remember null
+        if (container.mapPackManager.statusFor(reg).hasRouting) null else reg
+    }
+
+    // Incoming Android Share Sheet / geo: / GPX intents
+    LaunchedEffect(pendingShare) {
+        val payload = pendingShare ?: return@LaunchedEffect
+        container.pendingShare.value = null
+        when (payload) {
+            is IncomingSharePayload.Gpx -> {
+                closeSearch(clearText = false)
+                showSavedDrawer = false
+                sheetCollapsed = false
+                planner.importGpx(payload.parsed)
+            }
+            is IncomingSharePayload.Destination -> when (val dest = payload.dest) {
+                is SharedDestination.Coordinates -> startRouteTo(dest.label, dest.point, "Shared pin")
+                is SharedDestination.SearchQuery -> {
+                    searchQuery = dest.query
+                    searchOpen = true
+                    val hits = container.offlineGeocoder.search(dest.query, limit = 6)
+                    searchResults = hits
+                    if (hits.size == 1) {
+                        startRouteTo(hits.first().name, hits.first().location, hits.first().subtitle)
+                    }
+                }
+            }
+        }
+    }
+
+    val chosen = routingState.chosen
+    val isCurrentSaved = chosen != null && savedRides.any { it.id == chosen.route.id }
+    val isCurrentStarred = routingState.selectedDestPoint != null && container.placesStore.isFavorite(routingState.selectedDestPoint!!)
+    val hasActiveSheet = routingState.benchmarks.isNotEmpty() ||
+        routingState.busy ||
+        routingState.errorMsg != null ||
+        routingState.missingRegionNudge != null ||
+        previewPlace != null
+
+    val mapControlsBottomPad by animateDpAsState(
+        targetValue = when {
+            !hasActiveSheet -> 72.dp
+            previewPlace != null && routingState.benchmarks.isEmpty() -> 182.dp
+            sheetCollapsed -> 96.dp
+            else -> 338.dp
+        },
+        label = "controls-pad",
+    )
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 1. Interactive full-bleed MapLibre map
+        InteractiveRouteMap(
+            pmTilesFile = pmTiles,
+            userLocation = liveGps,
+            fallbackCenter = fallbackCenter,
+            routes = routingState.benchmarks,
+            selectedIndex = routingState.selectedIndex,
+            viaPoints = routingState.viaPoints,
+            destinationPin = routingState.selectedDestPoint,
+            previewPin = previewPlace?.location,
+            isDarkTheme = KawahariPalette.isDark,
+            showBusinesses = prefs.showBusinesses,
+            controlsBottomPadding = mapControlsBottomPad,
+            onMapTap = { tapped ->
+                val slot = pickingFavoriteSlot
+                if (slot != null) {
+                    val label = String.format(Locale.US, "%.4f, %.4f", tapped.lat, tapped.lon)
+                    if (slot == "HOME") {
+                        container.placesStore.setHome(SavedPlace(name = "Home", subtitle = label, location = tapped))
+                    } else {
+                        container.placesStore.setWork(SavedPlace(name = "Work", subtitle = label, location = tapped))
+                    }
+                    pickingFavoriteSlot = null
+                    editingFavorites = false
+                    closeSearch(clearText = true)
+                    return@InteractiveRouteMap
+                }
+                if (searchOpen) {
+                    closeSearch(clearText = false)
+                    return@InteractiveRouteMap
+                }
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                val destPt = routingState.selectedDestPoint
+                if (addViaMode && destPt != null) {
+                    startRouteTo(
+                        destName = routingState.selectedDestName,
+                        dest = destPt,
+                        subtitle = routingState.selectedDestSubtitle,
+                        vias = routingState.viaPoints + tapped,
+                    )
+                } else {
+                    previewResolving = true
+                    previewPlace = PlaceSearchResult(
+                        name = String.format(Locale.US, "Pin %.4f, %.4f", tapped.lat, tapped.lon),
+                        subtitle = "Resolving address…",
+                        location = tapped,
+                        isOffline = false,
+                    )
+                }
+            },
+            onRequestLocationPermission = onRequestLocationPermission,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Top readability vignette
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(132.dp)
+                .align(Alignment.TopCenter)
+                .background(Brush.verticalGradient(listOf(KawahariPalette.VoidBlack.copy(alpha = 0.88f), Color.Transparent))),
+        )
+
+        // 2. Top Search Bar, Search Results & Utility Chips Overlay
+        PlanSearchOverlay(
+            searchQuery = searchQuery,
+            searchOpen = searchOpen,
+            searchBusy = searchBusy,
+            searchResults = searchResults,
+            activeCategory = activeCategory,
+            pickingFavoriteSlot = pickingFavoriteSlot,
+            editingFavorites = editingFavorites,
+            selectedDestName = routingState.selectedDestName,
+            selectedDestPoint = routingState.selectedDestPoint,
+            viaCount = routingState.viaPoints.size,
+            addViaMode = addViaMode,
+            routingBusy = routingState.busy,
+            origin = origin,
+            liveGps = liveGps,
+            placesMem = placesMem,
+            isFavoriteLocation = { container.placesStore.isFavorite(it) },
+            savedRides = savedRides,
+            showSavedDrawer = showSavedDrawer,
+            showAudioPicker = showAudioPicker,
+            showBusinesses = prefs.showBusinesses,
+            audioStatus = audioStatus,
+            missingCurrentRegion = missingCurrentRegion,
+            downloadActive = dlProgress.active,
+            downloadLabel = dlProgress.label,
+            onSearchQueryChange = { q ->
+                searchQuery = q
+                searchOpen = true
+                showSavedDrawer = false
+            },
+            onOpenSearch = { searchOpen = true },
+            onCloseSearch = {
+                editingFavorites = false
+                pickingFavoriteSlot = null
+                closeSearch(clearText = true)
+            },
+            onOpenSettings = {
+                closeSearch(clearText = false)
+                onOpenSettings(null)
+            },
+            onCancelFavoriteSlot = { pickingFavoriteSlot = null },
+            onSelectCategory = { cat ->
+                activeCategory = cat
+                if (cat == null) searchResults = emptyList()
+            },
+            onSelectPlace = { handleSearchSelection(it) },
+            onToggleFavorite = { name, subtitle, loc -> container.placesStore.toggleFavorite(name, subtitle, loc) },
+            onToggleEditFavorites = { editingFavorites = !editingFavorites },
+            onPickFavoriteSlot = { slot -> pickingFavoriteSlot = slot },
+            onRouteToSavedPlace = { saved -> startRouteTo(saved.name, saved.location, saved.subtitle) },
+            onRemoveFavoriteId = { id -> container.placesStore.removeFavorite(id) },
+            onSetHomeHere = {
+                liveGps?.let {
+                    container.placesStore.setHome(SavedPlace(name = "Home", subtitle = "Current GPS", location = it))
+                    editingFavorites = false
+                }
+            },
+            onSetWorkHere = {
+                liveGps?.let {
+                    container.placesStore.setWork(SavedPlace(name = "Work", subtitle = "Current GPS", location = it))
+                    editingFavorites = false
+                }
+            },
+            onClearHome = { container.placesStore.clearHome() },
+            onClearWork = { container.placesStore.clearWork() },
+            onClearRecents = { container.placesStore.clearRecents() },
+            onToggleAudioPicker = {
+                showAudioPicker = !showAudioPicker
+                showSavedDrawer = false
+            },
+            onSelectAudioMode = { mode ->
+                controller.setAudioOutputMode(mode)
+                showAudioPicker = false
+            },
+            onTestVoice = { controller.voiceGuidance.speak("In 300 meters, turn right.") },
+            onToggleBusinesses = { controller.updatePreferences { it.copy(showBusinesses = !it.showBusinesses) } },
+            onToggleSavedDrawer = {
+                showSavedDrawer = !showSavedDrawer
+                showAudioPicker = false
+            },
+            onQuickLoop = {
+                sheetCollapsed = false
+                planner.computeQuickLoop(origin = origin)
+            },
+            onImportGpx = { gpxPicker.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "*/*")) },
+            onToggleAddVia = { addViaMode = !addViaMode },
+            onDownloadBorderRegion = { reg -> scope.launch { container.mapPackDownloader.downloadRegion(reg) } },
+            onDismissBorderRegion = { id -> dismissedBorderRegionId = id },
+            onSelectSavedRide = { saved ->
+                showSavedDrawer = false
+                sheetCollapsed = false
+                planner.selectSavedRoute(saved.title, RouteBenchmark("Saved", 0L, saved))
+            },
+            onDeleteSavedRide = { id -> container.savedRidesStore.delete(id) },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        // 3. Bottom Area: Idle Pill, Map-Tap Place Preview Card, or Route Command Sheet
+        val activePreview = previewPlace
+        if (!hasActiveSheet) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 14.dp)
+                    .clip(CircleShape)
+                    .background(KawahariPalette.GlassSurface)
+                    .border(1.dp, KawahariPalette.HairlineBorder, CircleShape)
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = "TAP MAP TO INSPECT  •  PINCH TO ZOOM",
+                    fontFamily = KawahariFonts.Display,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp,
+                    color = KawahariPalette.TextSecondary,
+                )
+            }
+        } else if (activePreview != null && routingState.benchmarks.isEmpty() && !routingState.busy) {
+            PlacePreviewBottomCard(
+                place = activePreview,
+                origin = origin,
+                isStarred = container.placesStore.isFavorite(activePreview.location),
+                onClose = { previewPlace = null },
+                onRoute = {
+                    val target = activePreview
+                    previewPlace = null
+                    startRouteTo(target.name, target.location, target.subtitle)
+                },
+                onToggleStar = { container.placesStore.toggleFavorite(activePreview.name, activePreview.subtitle, activePreview.location) },
+                onSetHome = {
+                    container.placesStore.setHome(SavedPlace(name = "Home", subtitle = activePreview.name, location = activePreview.location))
+                    previewPlace = null
+                },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        } else {
+            RouteCommandBottomSheet(
+                routingState = routingState,
+                bikeTelemetry = rideState.bike,
+                addViaMode = addViaMode,
+                sheetCollapsed = sheetCollapsed,
+                isCurrentStarred = isCurrentStarred,
+                isCurrentSaved = isCurrentSaved,
+                downloadActive = dlProgress.active,
+                downloadLabel = dlProgress.label,
+                avoidMotorways = prefs.avoidMotorways,
+                avoidUnpaved = prefs.avoidUnpaved,
+                camerasEnabled = prefs.camerasEnabled,
+                onToggleCollapse = { sheetCollapsed = !sheetCollapsed },
+                onToggleStar = {
+                    routingState.selectedDestPoint?.let { pt ->
+                        container.placesStore.toggleFavorite(
+                            routingState.selectedDestName.ifBlank { "Favorite Spot" },
+                            routingState.selectedDestSubtitle.ifBlank { "Starred pin" },
+                            pt,
+                        )
+                    }
+                },
+                onToggleSaveRide = {
+                    chosen?.let { bm ->
+                        if (isCurrentSaved) container.savedRidesStore.delete(bm.route.id)
+                        else container.savedRidesStore.save(bm.route.copy(title = routingState.selectedDestName))
+                    }
+                },
+                onClearRoute = {
+                    addViaMode = false
+                    planner.clearRoute()
+                },
+                onCancelRouting = {
+                    addViaMode = false
+                    planner.clearRoute()
+                },
+                onDownloadMissingRegion = { missing ->
+                    scope.launch {
+                        val res = container.mapPackDownloader.downloadRegion(missing)
+                        if (res.isSuccess) {
+                            planner.clearMissingRegionNudge()
+                            routingState.selectedDestPoint?.let { dest ->
+                                planner.computeRoutesProgressively(
+                                    origin = origin,
+                                    destName = routingState.selectedDestName,
+                                    dest = dest,
+                                    subtitle = routingState.selectedDestSubtitle,
+                                    vias = routingState.viaPoints,
+                                )
+                            }
+                        } else {
+                            onOpenSettings(missing.id)
+                        }
+                    }
+                },
+                onSelectProfile = { idx -> planner.selectProfileIndex(idx) },
+                onComputeProfileOnDemand = { profile -> planner.computeSingleProfileOnDemand(origin, profile) },
+                onToggleAvoidMotorways = {
+                    val nextAvoid = !prefs.avoidMotorways
+                    controller.updatePreferences { it.copy(avoidMotorways = nextAvoid) }
+                    routingState.selectedDestPoint?.let { dest ->
+                        planner.computeRoutesProgressively(
+                            origin = origin,
+                            destName = routingState.selectedDestName,
+                            dest = dest,
+                            subtitle = routingState.selectedDestSubtitle,
+                            vias = routingState.viaPoints,
+                            avoidMotorways = nextAvoid,
+                        )
+                    }
+                },
+                onToggleAvoidUnpaved = {
+                    val nextAvoid = !prefs.avoidUnpaved
+                    controller.updatePreferences { it.copy(avoidUnpaved = nextAvoid) }
+                    routingState.selectedDestPoint?.let { dest ->
+                        planner.computeRoutesProgressively(
+                            origin = origin,
+                            destName = routingState.selectedDestName,
+                            dest = dest,
+                            subtitle = routingState.selectedDestSubtitle,
+                            vias = routingState.viaPoints,
+                            avoidUnpaved = nextAvoid,
+                        )
+                    }
+                },
+                onToggleCameras = { controller.updatePreferences { it.copy(camerasEnabled = !it.camerasEnabled) } },
+                onStartRide = { bm ->
+                    controller.applyPlannedRoute(bm.route.copy(title = routingState.selectedDestName), persist = true)
+                    onRouteReady()
+                },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+    }
+}

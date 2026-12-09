@@ -1,0 +1,193 @@
+# <img src="assets/kawahari-logo.svg" width="36" height="36" align="absmiddle" alt="Kawahari logo" /> Kawahari (川針)
+
+[![License: WTFPL](https://img.shields.io/badge/license-WTFPL-52B030.svg)](LICENSE)
+[![Android API 29+](https://img.shields.io/badge/Android-10%2B%20(API%2029%2B)-3DDC84.svg)](app/build.gradle.kts)
+[![Kotlin 2.0](https://img.shields.io/badge/Kotlin-2.0-7F52FF.svg)](gradle/libs.versions.toml)
+[![CI](https://github.com/z1d0v/kawahari/actions/workflows/android-ci.yml/badge.svg)](https://github.com/z1d0v/kawahari/actions/workflows/android-ci.yml)
+[![Release](https://img.shields.io/github/v/release/z1d0v/kawahari?include_prereleases&color=52B030)](https://github.com/z1d0v/kawahari/releases)
+
+An open-source, offline-first Android motorcycle navigation and instrument-dash app for the **Kawasaki Ninja H2 SX SE** (2022+). Streams maps, turn-by-turn curvy guidance, speed-camera alerts, and live telemetry directly onto the bike's `864×320` TFT display — **with your phone locked in your pocket**.
+
+### Core Focus
+
+Kawahari is built around three goals:
+
+1. **Great Free Maps & Navigation** — 100% free, subscription-free OpenStreetMap vector maps (full offline packs + online fallback), offline curvy motorcycle routing (`Fastest`, `Curvy`, `Extra Curvy`, `No Hwy`, `No Dirt`), instant multilingual search, GPX import/export, directional speed-camera alerts, rally curve pace-notes, and Bluetooth helmet voice guidance — with **zero ads, zero accounts, and zero signal required** in mountain passes.
+2. **Reliable, Automated Bike Connection** — Eliminates the hiccups, manual pairing loops, and screen-on requirement of the stock Kawasaki SPIN / Rideology connection. Kawahari wakes automatically on ignition, runs a direct RFCOMM → Wi-Fi Direct → TCP handshake, recovers cleanly from drops, and mirrors to the `864×320` TFT while your phone stays **locked safely in your jacket** (no bar mount, no rain, no camera OIS vibration damage).
+3. **Gather Real Info & Telemetry From the Bike** — Continuously reads live and diagnostic bike data directly from the H2 SX SE (RPM, gear, wheel speed, supercharger boost, throttle, lean angle, fuel level & 19 L tank arrival reserve, coolant temperature, battery voltage, total odometer, service reminders, ECU fault codes, and dash firmware/part info), with optional high-precision ride recording & CSV/GPX export.
+
+| Capability | Kawahari (川針) | Stock Kawasaki SPIN / Sygic | Car Nav on Bar Mount (Waze / Maps) |
+| :--- | :---: | :---: | :---: |
+| **Native `864×320` H2 SX TFT Dash** | ✅ | ✅ | ❌ |
+| **Works with Phone Locked in Pocket** | ✅ | ❌ (screen must stay on) | ❌ (phone exposed on bars) |
+| **Automatic Ignition Wake & Reconnect** | ✅ | ⚠️ Manual / fragile | ❌ |
+| **100% Free Offline Maps & Curvy Routing** | ✅ | ❌ Paid subscription | ⚠️ Highway / car-biased |
+| **Left Handlebar Controls & Quick Menus** | ✅ | ⚠️ Limited | ❌ |
+| **Live H2 SX Telemetry & 19 L Tank Reserve** | ✅ | ❌ | ❌ |
+| **Share Pins from Google Maps / Waze** | ✅ | ❌ | ✅ |
+| **Zero Ads, Zero Tracking, Open Source** | ✅ | ❌ | ❌ |
+
+> **Unofficial & Read-Only Safe:** Kawahari is an independent open-source project, not affiliated with or endorsed by Kawasaki or Bosch. By construction, **no bike write opcodes exist anywhere in the codebase** (enforced by unit tests), and your bike's VIN is never stored, logged, or transmitted.
+
+---
+
+## Screenshots & Dash Views
+
+| Night Guidance (`864×320` TFT) | Day Guidance (`864×320` TFT) |
+| :---: | :---: |
+| ![Night Guidance on H2 SX TFT](docs/handover/images/mockup-02-guidance-night.png) | ![Day Guidance on H2 SX TFT](docs/handover/images/mockup-01-guidance-day.png) |
+
+| High-Contrast Sun (`864×320` TFT) | Handlebar Quick Menu (`864×320` TFT) |
+| :---: | :---: |
+| ![Sun High-Contrast TFT](docs/handover/images/mockup-03-guidance-sun-highcontrast.png) | ![Handlebar Ready Menu](docs/handover/images/mockup-05-ready-screen-night.png) |
+
+<p align="center">
+  <img src="docs/handover/images/mockup-13-phone-planning-screen-night.png" width="320" alt="Kawahari phone route planning interface" />
+</p>
+
+---
+
+## Features
+
+- **Locked-Pocket H2 SX Dash Mirroring:** Direct Bosch mySPIN `2.0.9` link (Bluetooth RFCOMM → Wi-Fi Direct → TCP) owned by a wake-locked foreground service with automatic Bluetooth ignition wake.
+- **Offline Curvy Motorcycle Routing:** Embedded BRouter engine with 3 motorcycle profiles (**Fastest**, **Curvy**, **Extra Curvy**), 80 km curvy loops, SRTM elevation & twistiness sparklines, and seamless cross-border European tile merging.
+- **Map-First Phone UI (Light / Dark / System):** Live GPS pointer, Center-on-Me, `+`/`−` zoom, auto-appearing compass, map-tap place preview cards, multilingual OpenStreetMap live + offline search (English & local names), Quick Categories (`Fuel`, `Viewpoints`, `Cafés`, `Parking`, `Food`), Home/Work/Favorites, Recent Picks, and toggleable business POIs.
+- **GPX, Share-to-Kawahari & Multi-Waypoint Shaping:** Import `.gpx` routes from Kurviger, Calimoto, or WhatsApp, share Google Maps / `geo:` pins straight into Kawahari, shape via-points on the map, and bookmark favorite rides.
+- **Rally Pace-Notes, Speed Cameras & Fuel Guardian:** Real-time hairpin & sharp-bend curve warnings on the TFT dash, directional OSM speed-camera alerts, H2 SX 19 L tank range monitoring, and 1-click handlebar pit-stop routing.
+- **Glove-Friendly Handlebar Controls & Helmet Intercom:** Left-bar quick actions (`Detour +2 km`, `Fuel along route`, `Skip waypoint`, `Voice mute`, `Dash theme`), live Bluetooth intercom audio output selector (`Auto` / `Helmet BT` / `Speaker` / `Muted`), and a 300 ms silent lead-in so Cardo/Sena never clips the first word.
+- **Standalone Phone Live Ride View & High-Precision Ride Recorder:** Full-screen 3D heading-up phone navigation mode, plus optional auto-recording (`> 10 km/h`) with lean-angle/speed mini-map summaries, optional uncompressed CSV/GPX telemetry logs, and automatic 500 m home privacy trim on GPX export.
+- **Read-Only Bike Info:** Displays odometer, maintenance reminders, battery voltage, coolant temperature, ECU fault codes, dash model, hardware part number, and mySPIN version gathered directly from the bike (never VIN).
+
+---
+
+## What the Name Means
+
+**Kawahari** combines two kanji:
+
+- **川 (*kawa* — "river"):** a nod to Kawasaki's historic **River Mark** emblem — the stylized `川` kanji from founder Shozo Kawasaki's 1870s shipyard flag, reserved on motorcycles for the flagship supercharged **Ninja H2 / H2R / H2 SX** lineup.
+- **針 (*hari* — "blade / compass pointer"):** a precision directional blade slicing cleanly through the three river strokes — representing crisp digital navigation and live cockpit telemetry.
+
+---
+
+## Install
+
+### Download APK from GitHub Releases (Recommended)
+
+Download `kawahari-<version>.apk` and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/z1d0v/kawahari/releases/latest):
+
+```bash
+# Optional: verify checksum
+sha256sum -c SHA256SUMS.txt --ignore-missing
+
+# Install over USB (ADB) — or tap the APK directly on your Android phone
+adb install -r kawahari-*.apk
+```
+
+### Offline Map Packs (100% Zero-Signal Navigation)
+
+- **Quick In-App Routing:** Open **Settings → Offline Maps** and tap your GPS-detected country (or any European region) to download BRouter curvy routing tiles immediately.
+- **Full Pack (Offline Vector Map + 1M+ Places + Speed Cameras):** Build a matched pack on your PC with `tools/map-pipeline/build_pack.py` and push over USB or Wi-Fi:
+
+```bash
+# Build full Iberia (Portugal + Spain) offline pack
+python3 tools/map-pipeline/build_pack.py --region iberia
+
+# Push directly via USB
+python3 tools/map-pipeline/build_pack.py --region iberia --skip-tiles --skip-routing --skip-dbs --push-adb
+
+# Or serve over LAN Wi-Fi and sync in Settings -> Offline Maps -> Pack Server
+python3 tools/map-pipeline/build_pack.py --region iberia --serve
+```
+
+### Build From Source
+
+Requires JDK 17 and Android SDK 35:
+
+```bash
+# Run all unit tests (pure JVM + ReadOnlySafetyTest + BRouter profiles + OSM parsers)
+./gradlew test
+
+# Build versioned APK -> app/build/outputs/apk/debug/kawahari-<version>.apk
+./gradlew :app:assembleDebug
+
+# Optional: run the desktop 864×320 fake-dash simulator (TCP :7195)
+python3 tools/fake-dash/fake_dash.py
+```
+
+---
+
+## Quick Start
+
+1. Open **Kawahari** — it launches straight onto the **Plan** map with live GPS lock.
+2. Search any town, street, café, or fuel stop (or tap the map to preview a place), compare **Fastest / Curvy / Extra Curvy** with the elevation & twistiness sparkline, and tap **Ready to Ride**.
+3. Open **Settings (`⚙`) → Offline Maps** to download your current country (and pick **Light / Dark / System** theme or **Audio Output**).
+4. Make sure your phone's **Wi-Fi Hotspot is OFF**, switch to **Cockpit**, and tap **Connect H2 SX** (or let Bluetooth ignition wake connect automatically).
+5. Lock your phone and put it in your pocket — use the left handlebar switches to open **Quick Actions** (`UP`), **Fuel Along Route** (`DOWN`), or dismiss alerts (`OK`).
+
+---
+
+## Architecture & Documentation
+
+```text
+kawahari/
+├── app/                # Jetpack Compose UI, RideForegroundService, GNSS, Audio, Recorder, Stores
+├── core/model/         # Pure JVM immutable models: RideState, BikeTelemetry, BikeProfileInfo, NavState
+├── dash/
+│   ├── link/           # Read-only mySPIN 2.0.9 protocol (BT RFCOMM -> Wi-Fi Direct -> TCP)
+│   └── render/         # Zero-allocation 864×320 Canvas + offscreen MapLibre pipeline & JPEG encoder
+├── nav/
+│   ├── engine/         # Pure JVM guidance, route snapping, curve pace-notes, solar theme, handlebar state machine
+│   └── data/           # Embedded BRouter, Hybrid OSM/FTS5 geocoder, directional speed cameras, GPX, RegionCatalog
+├── tools/
+│   ├── fake-dash/      # Python desktop 864×320 dash simulator & handlebar key injector
+│   └── map-pipeline/   # OSM .pbf -> PMTiles + BRouter .rd5 + FTS5 search.db + directional hazards.db
+└── docs/
+    ├── ROADMAP.md      # Field checklist & future TODOs (incl. hosted offline pack CDN)
+    └── protocol/       # Physical bike verification checklist
+```
+
+- [Changelog](CHANGELOG.md) — version history and release notes
+- [Roadmap & Field Checklist](docs/ROADMAP.md) — H2 SX verification steps and planned upgrades
+- [Phase 0.1 Bike Checklist](docs/protocol/phase-0.1-checklist.md) — safe read-only first-connect verification
+
+---
+
+## Status & Roadmap
+
+Kawahari is currently at **`v0.9.0` (pre-1.0)** — feature-complete on Android and tested against the `fake_dash.py` simulator and unit suites, ready for full on-bike validation on the 2024 Ninja H2 SX SE.
+
+**Works today**
+- Full map-first planning, live multilingual OSM + offline FTS5 search, Favorites/Home/Work, GPX import/export, Share-to-Kawahari, Saved Rides, and `+ Via` shaping
+- Embedded 3-profile curvy BRouter routing, SRTM elevation/twistiness sparklines, and multi-country border merging
+- `864×320` TFT pipeline with solar themes, rally curve pace-notes, directional speed cameras, fuel range guardian, and handlebar quick menus
+- Full-screen standalone phone live navigation mode and high-precision ride recorder with optional CSV/GPX file logging
+
+**Planned next**
+- Physical H2 SX SE garage & road validation (`< 10 s` pocket auto-connect, chrome mode lock, switchgear keycode verification)
+- Hosted European offline PMTiles pack CDN with resumable `WorkManager` downloads ([ROADMAP.md](docs/ROADMAP.md))
+
+---
+
+## FAQ, Privacy & Safety
+
+**Can Kawahari accidentally change my bike's ECU or dash settings?**  
+**No.** Write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) do not exist in `:dash:link`, and `ReadOnlySafetyTest` fails CI if any write command is ever introduced.
+
+**What leaves my phone?**  
+When offline packs are installed, **nothing** is required for routing, maps, search, or speed cameras. When online and local packs aren't installed yet, map tiles stream from OpenFreeMap and live search queries OpenStreetMap Nominatim / Open-Meteo. Ride logs, favorites, and bike info stay strictly local on your device (and VIN is never stored).
+
+**Where is local data stored on Android?**
+
+| Data | App-Private Path (`filesDir`) |
+| --- | --- |
+| Offline region packs | `packs/<region>/` & `packs/_routing/` |
+| Active & saved routes | `active-plan.json`, `saved-rides.json` |
+| Favorites & recent picks | `places-memory.json` |
+| Ride summaries & telemetry logs | `ride-history.json`, `ride-logs/ride-*.{csv,gpx}` |
+
+---
+
+## License
+
+[WTFPL](LICENSE) — Do What The Fuck You Want To Public License.  
+Do **not** commit or redistribute Kawasaki/Bosch APKs, Bosch SDK binaries, third-party stock photos, or raw logs containing VINs or MAC addresses.

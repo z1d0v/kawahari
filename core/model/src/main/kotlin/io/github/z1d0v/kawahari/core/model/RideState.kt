@@ -1,0 +1,23 @@
+package io.github.z1d0v.kawahari.core.model
+
+enum class LinkStatus {
+    DISCONNECTED,
+    LISTENING_BT,
+    JOINING_WIFI_DIRECT,
+    CONNECTING_TCP,
+    CONNECTED,
+}
+
+data class RideState(
+    val linkStatus: LinkStatus = LinkStatus.DISCONNECTED,
+    val dashPeerLabel: String? = null,
+    val bike: BikeTelemetry = BikeTelemetry(),
+    val nav: NavState = NavState(),
+    val menu: MenuState = MenuState(),
+    val themeMode: DashThemeMode = DashThemeMode.AUTO_SOLAR,
+    val resolvedTheme: ResolvedTheme = ResolvedTheme.NIGHT,
+    val chromeMode: DashChromeMode = DashChromeMode.FULL_864x320,
+    val showTelemetry: Boolean = true,
+    val voiceMuted: Boolean = false,
+    val clockEpochMs: Long = 0L,
+)

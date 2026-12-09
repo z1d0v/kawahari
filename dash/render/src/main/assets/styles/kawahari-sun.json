@@ -1,0 +1,72 @@
+{
+  "version": 8,
+  "name": "Kawahari Sun High-Contrast (6px/mm JPEG-tuned)",
+  "sources": {
+    "openmaptiles": {
+      "type": "vector",
+      "url": "pmtiles://file://__PMTILES_PATH__"
+    },
+    "kawahari-route": {
+      "type": "geojson",
+      "data": { "type": "FeatureCollection", "features": [] }
+    }
+  },
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": { "background-color": "#FFFFFF" }
+    },
+    {
+      "id": "water",
+      "type": "fill",
+      "source": "openmaptiles",
+      "source-layer": "water",
+      "paint": { "fill-color": "#C2DCFF" }
+    },
+    {
+      "id": "road-minor",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "filter": ["in", "class", "minor", "service"],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#9AA4AE",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 12, 3, 16, 9]
+      }
+    },
+    {
+      "id": "road-major",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "filter": ["in", "class", "secondary", "tertiary", "primary", "trunk", "motorway"],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#26303A",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 8, 4.5, 16, 17]
+      }
+    },
+    {
+      "id": "route-casing",
+      "type": "line",
+      "source": "kawahari-route",
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#000000",
+        "line-width": 20
+      }
+    },
+    {
+      "id": "route-line",
+      "type": "line",
+      "source": "kawahari-route",
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#00B4FF",
+        "line-width": 12
+      }
+    }
+  ]
+}

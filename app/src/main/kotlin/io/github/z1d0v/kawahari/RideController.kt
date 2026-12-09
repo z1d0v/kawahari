@@ -1,0 +1,665 @@
+package io.github.z1d0v.kawahari
+
+import io.github.z1d0v.kawahari.core.model.BikeProfileInfo
+import io.github.z1d0v.kawahari.core.model.BikeTelemetry
+import io.github.z1d0v.kawahari.core.model.DashAction
+import io.github.z1d0v.kawahari.core.model.DashChromeMode
+import io.github.z1d0v.kawahari.core.model.DashScreen
+import io.github.z1d0v.kawahari.core.model.DashThemeMode
+import io.github.z1d0v.kawahari.core.model.DirtyFlags
+import io.github.z1d0v.kawahari.core.model.GeoPoint
+import io.github.z1d0v.kawahari.core.model.Maneuver
+import io.github.z1d0v.kawahari.core.model.MenuState
+import io.github.z1d0v.kawahari.core.model.NavState
+import io.github.z1d0v.kawahari.core.model.PlannedRoute
+import io.github.z1d0v.kawahari.core.model.RideState
+import io.github.z1d0v.kawahari.core.model.RouteProfile
+import io.github.z1d0v.kawahari.dash.link.DirectBikeLinkClient
+import io.github.z1d0v.kawahari.dash.link.InputMapper
+import io.github.z1d0v.kawahari.dash.render.DashFramePipeline
+import io.github.z1d0v.kawahari.dash.render.MapLibreOffscreenLayer
+import io.github.z1d0v.kawahari.dash.render.MapRendererBackend
+import io.github.z1d0v.kawahari.dash.render.SpikeTelemetryLogger
+import io.github.z1d0v.kawahari.nav.data.BRouterOfflineRouter
+import io.github.z1d0v.kawahari.nav.data.FuelStopRepository
+import io.github.z1d0v.kawahari.nav.data.MapPackManager
+import io.github.z1d0v.kawahari.nav.data.OfflineRouter
+import io.github.z1d0v.kawahari.nav.data.RouteOptions
+import io.github.z1d0v.kawahari.nav.data.SqliteHazardRepository
+import io.github.z1d0v.kawahari.nav.engine.GuidanceEngine
+import io.github.z1d0v.kawahari.nav.engine.GuidanceEvent
+import io.github.z1d0v.kawahari.nav.engine.InputController
+import io.github.z1d0v.kawahari.nav.engine.InputSideEffect
+import io.github.z1d0v.kawahari.nav.engine.SolarThemeResolver
+import io.github.z1d0v.kawahari.service.AudioOutputMode
+import io.github.z1d0v.kawahari.service.GnssLocationSource
+import io.github.z1d0v.kawahari.service.PlacesStore
+import io.github.z1d0v.kawahari.service.PlanStore
+import io.github.z1d0v.kawahari.service.PreferencesStore
+import io.github.z1d0v.kawahari.service.RideRecorder
+import io.github.z1d0v.kawahari.service.VoiceGuidanceEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+enum class AppThemeMode(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark"),
+}
+
+data class RiderPreferences(
+    val avoidMotorways: Boolean = true,
+    val avoidUnpaved: Boolean = true,
+    val camerasEnabled: Boolean = true,
+    val lessChattyVoice: Boolean = false,
+    val intercomLeadInMs: Long = 300L,
+    val useLiveGnss: Boolean = true,
+    val telemetryEnabled: Boolean = true,
+    val autoRecordRides: Boolean = true,
+    val logTelemetryToFile: Boolean = true,
+    val audioOutputMode: AudioOutputMode = AudioOutputMode.AUTO,
+    val appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val showBusinesses: Boolean = true,
+    val showDeveloperBench: Boolean = false,
+)
+
+/**
+ * Single source of truth for real-world ride, guidance, audio, and H2 SX dash state.
+ * Zero fake/simulated bike telemetry or demo routes — operates purely on real GNSS & mySPIN ECU data.
+ */
+class RideController(
+    val dashLink: DirectBikeLinkClient,
+    private val inputMapper: InputMapper,
+    private val inputController: InputController,
+    private val guidanceEngine: GuidanceEngine,
+    private val offlineRouter: OfflineRouter,
+    private val hazardRepository: SqliteHazardRepository,
+    private val fuelStopRepository: FuelStopRepository,
+    val gnssLocation: GnssLocationSource,
+    val voiceGuidance: VoiceGuidanceEngine,
+    private val preferencesStore: PreferencesStore,
+    private val placesStore: PlacesStore,
+    private val planStore: PlanStore,
+    val rideRecorder: RideRecorder,
+    val framePipeline: DashFramePipeline,
+    val mapLibreLayer: MapLibreOffscreenLayer,
+    private val mapPackManager: MapPackManager,
+    val spikeLogger: SpikeTelemetryLogger,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val _prefs = MutableStateFlow(preferencesStore.load())
+    val prefs: StateFlow<RiderPreferences> = _prefs
+
+    private val _state = MutableStateFlow(initialState(_prefs.value))
+    val state: StateFlow<RideState> = _state
+
+    private val _serviceRunning = MutableStateFlow(false)
+    val serviceRunning: StateFlow<Boolean> = _serviceRunning
+
+    private val _bikeInfo = MutableStateFlow(preferencesStore.loadBikeInfo())
+    val bikeInfo: StateFlow<BikeProfileInfo> = _bikeInfo
+
+    private var clockJob: Job? = null
+    private var rerouteJob: Job? = null
+    private var lastRerouteAtMs: Long = 0L
+
+    init {
+        val loaded = _prefs.value
+        voiceGuidance.intercomLeadInMs = loaded.intercomLeadInMs
+        voiceGuidance.setAudioOutputMode(loaded.audioOutputMode)
+        rideRecorder.setAutoTriggerEnabled(loaded.autoRecordRides)
+        rideRecorder.setLogToFileEnabled(loaded.logTelemetryToFile)
+
+        // Always use real MapLibre offscreen renderer (offline PMTiles first, online OSM fallback) — zero mock grid
+        mapLibreLayer.configure(MapRendererBackend.MAPLIBRE_SNAPSHOTTER, mapPackManager.firstAvailablePmTiles())
+        framePipeline.submitState(_state.value, DirtyFlags.ALL)
+
+        // Link status observer
+        scope.launch {
+            dashLink.linkStatus.collect { status ->
+                updateState(DirtyFlags.HUD) { it.copy(linkStatus = status, dashPeerLabel = dashLink.peerLabel.value) }
+            }
+        }
+        // Pull-protocol frame request observer
+        scope.launch {
+            dashLink.frameRequests.collect {
+                framePipeline.onDashFrameRequest()
+            }
+        }
+        // Handlebar key event observer
+        scope.launch {
+            dashLink.keyEvents.collect { raw ->
+                inputMapper.map(raw)?.let { action ->
+                    dispatchAction(action, raw.receivedAtNs)
+                }
+            }
+        }
+        // Bike identity, odometer, service reminders & firmware/protocol info observer (read-only, zero VIN)
+        scope.launch {
+            dashLink.bikeInfo.collect { incoming ->
+                if (!incoming.hasAnyData) return@collect
+                val prev = _bikeInfo.value
+                val merged = BikeProfileInfo(
+                    dashModel = incoming.dashModel ?: prev.dashModel,
+                    partNumber = incoming.partNumber ?: prev.partNumber,
+                    mySpinProtocolVersion = incoming.mySpinProtocolVersion ?: prev.mySpinProtocolVersion,
+                    odometerKm = incoming.odometerKm ?: prev.odometerKm,
+                    batteryVoltage = incoming.batteryVoltage ?: prev.batteryVoltage,
+                    coolantTempC = incoming.coolantTempC ?: prev.coolantTempC,
+                    fuelBars = incoming.fuelBars ?: prev.fuelBars,
+                    estimatedRangeKm = incoming.estimatedRangeKm ?: prev.estimatedRangeKm,
+                    serviceReminderText = incoming.serviceReminderText ?: prev.serviceReminderText,
+                    faultCodes = if (incoming.faultCodes.isNotEmpty()) incoming.faultCodes else prev.faultCodes,
+                    lastSyncedAtMs = incoming.lastSyncedAtMs.takeIf { it > 0L } ?: prev.lastSyncedAtMs,
+                )
+                _bikeInfo.value = merged
+                preferencesStore.saveBikeInfo(merged)
+            }
+        }
+        // Live 10 Hz real H2 SX ECU telemetry observer
+        scope.launch {
+            dashLink.telemetry.collect { live ->
+                val prev = _state.value.bike
+                val telemetryOn = _prefs.value.telemetryEnabled
+                val dirty = if (telemetryOn && (
+                        live.rpmBucket() != prev.rpmBucket() ||
+                            live.wheelSpeedKmh != prev.wheelSpeedKmh ||
+                            live.gear != prev.gear ||
+                            live.fuelBars != prev.fuelBars
+                        )
+                ) DirtyFlags.HUD else DirtyFlags.NONE
+                updateState(dirty) { it.copy(bike = live) }
+            }
+        }
+        // Real Fused + 1 Hz GNSS observer -> GuidanceEngine -> Hazards -> Helmet TTS -> Auto-reroute
+        scope.launch {
+            gnssLocation.location.filterNotNull().collect { fix ->
+                if (_prefs.value.useLiveGnss) {
+                    processLocationFix(fix)
+                }
+            }
+        }
+    }
+
+    fun updatePreferences(transform: (RiderPreferences) -> RiderPreferences) {
+        val next = transform(_prefs.value)
+        _prefs.value = next
+        preferencesStore.save(next)
+
+        voiceGuidance.intercomLeadInMs = next.intercomLeadInMs
+        voiceGuidance.setAudioOutputMode(next.audioOutputMode)
+        rideRecorder.setAutoTriggerEnabled(next.autoRecordRides)
+        rideRecorder.setLogToFileEnabled(next.logTelemetryToFile)
+
+        if (next.useLiveGnss) {
+            gnssLocation.start()
+        } else {
+            gnssLocation.stop()
+        }
+        updateState(DirtyFlags.HUD) {
+            it.copy(
+                showTelemetry = next.telemetryEnabled,
+                voiceMuted = next.audioOutputMode == AudioOutputMode.MUTED,
+            )
+        }
+    }
+
+    fun setAudioOutputMode(mode: AudioOutputMode) {
+        updatePreferences { it.copy(audioOutputMode = mode) }
+    }
+
+    fun toggleVoiceMuted() {
+        val cur = _prefs.value.audioOutputMode
+        val next = if (cur == AudioOutputMode.MUTED) AudioOutputMode.AUTO else AudioOutputMode.MUTED
+        setAudioOutputMode(next)
+    }
+
+    fun clearActiveRoute() {
+        planStore.clear()
+        guidanceEngine.reset(null)
+        updateState(DirtyFlags.ALL) { current ->
+            current.copy(
+                nav = current.nav.copy(
+                    activeRoute = null,
+                    currentManeuver = null,
+                    upcomingCurve = null,
+                    remainingDistanceMeters = 0,
+                    etaEpochMs = null,
+                    isOffRoute = false,
+                    isRerouting = false,
+                    lowFuelAlertKm = null,
+                ),
+            )
+        }
+    }
+
+    fun dispatchAction(action: DashAction, keyRxNs: Long = System.nanoTime()) {
+        val current = _state.value
+        val transition = inputController.onAction(current, action, System.currentTimeMillis())
+        _state.value = transition.newState
+
+        if (transition.newState.nav.activeAlert?.dismissed == true) {
+            guidanceEngine.dismissAlert(transition.newState.nav.activeAlert!!.id)
+        }
+        when (val fx = transition.sideEffect) {
+            InputSideEffect.RepeatLastVoiceCue -> voiceGuidance.repeatLast()
+            InputSideEffect.StartHomeRoute -> triggerHomeRoute()
+            InputSideEffect.StartQuickLoop -> triggerQuickLoopFromMenu()
+            InputSideEffect.SaveRide -> {
+                rideRecorder.finishAndSave(_state.value.nav.activeRoute?.title)
+                voiceGuidance.speak("Ride saved")
+            }
+            InputSideEffect.SaveParkingLocation -> {
+                val loc = gnssLocation.location.value ?: _state.value.nav.currentLocation
+                if (loc != null) {
+                    placesStore.toggleFavorite("Parked Bike", "Saved parking spot", loc)
+                    voiceGuidance.speak("Parking location saved")
+                }
+            }
+            InputSideEffect.Detour2Km -> triggerDetour2Km()
+            InputSideEffect.OpenFuelStops -> refreshFuelStopsAhead()
+            is InputSideEffect.AddFuelStop -> addFuelStopAtIndex(fx.index)
+            InputSideEffect.SkipNextWaypoint -> skipNextWaypoint()
+            InputSideEffect.ToggleVoiceMuted -> toggleVoiceMuted()
+            InputSideEffect.CycleDashTheme -> cycleThemeMode()
+            null -> Unit
+        }
+        if (transition.dirtyFlags != DirtyFlags.NONE) {
+            framePipeline.submitState(transition.newState, transition.dirtyFlags, keyRxNs)
+        }
+    }
+
+    fun cycleThemeMode() {
+        val modes = DashThemeMode.entries
+        val nextIdx = (modes.indexOf(_state.value.themeMode) + 1) % modes.size
+        setThemeMode(modes[nextIdx])
+    }
+
+    fun refreshFuelStopsAhead() {
+        val current = _state.value
+        val rider = gnssLocation.location.value ?: current.nav.currentLocation ?: return
+        val geom = current.nav.activeRoute?.geometry.orEmpty()
+        scope.launch {
+            val stops = fuelStopRepository.findAlongRoute(rider, geom)
+            updateState(DirtyFlags.MENU or DirtyFlags.HUD) {
+                it.copy(nav = it.nav.copy(nearbyFuelStops = stops))
+            }
+        }
+    }
+
+    private fun triggerHomeRoute() {
+        val home = placesStore.memory.value.home
+        if (home == null) {
+            voiceGuidance.speak("Home address not set")
+            return
+        }
+        val origin = gnssLocation.location.value ?: _state.value.nav.currentLocation ?: return
+        val prefsNow = _prefs.value
+        scope.launch {
+            runCatching {
+                val bm = offlineRouter.computeRoute(
+                    origin = origin,
+                    destination = home.location,
+                    options = RouteOptions(
+                        profile = RouteProfile.FASTEST,
+                        avoidMotorways = prefsNow.avoidMotorways,
+                        avoidUnpaved = prefsNow.avoidUnpaved,
+                    ),
+                )
+                applyPlannedRoute(bm.route.copy(title = "Home"), persist = true)
+            }
+        }
+    }
+
+    private fun addFuelStopAtIndex(index: Int) {
+        val current = _state.value
+        val stop = current.nav.nearbyFuelStops.getOrNull(index) ?: return
+        val origin = gnssLocation.location.value ?: current.nav.currentLocation ?: return
+        val active = current.nav.activeRoute
+        val dest = active?.waypoints?.lastOrNull() ?: active?.geometry?.lastOrNull() ?: stop.location
+        val remainingVias = if (dest == stop.location) emptyList() else listOf(stop.location) + active?.waypoints?.dropLast(1).orEmpty()
+        val profile = active?.profile ?: RouteProfile.CURVY
+        val prefsNow = _prefs.value
+
+        voiceGuidance.speak("Adding fuel stop at ${stop.name}")
+        scope.launch {
+            runCatching {
+                val bm = offlineRouter.computeRoute(
+                    origin = origin,
+                    destination = dest,
+                    viaPoints = remainingVias,
+                    options = RouteOptions(
+                        profile = profile,
+                        avoidMotorways = prefsNow.avoidMotorways,
+                        avoidUnpaved = prefsNow.avoidUnpaved,
+                    ),
+                )
+                applyPlannedRoute(bm.route.copy(title = active?.title ?: stop.name), persist = true)
+            }
+        }
+    }
+
+    private fun triggerDetour2Km() {
+        val current = _state.value
+        val origin = gnssLocation.location.value ?: current.nav.currentLocation ?: return
+        val active = current.nav.activeRoute ?: return
+        val dest = active.waypoints.lastOrNull() ?: active.geometry.lastOrNull() ?: return
+        val offsetHeading = ((origin.bearingDeg + 65f) % 360f).toDouble()
+        val detourAnchor = BRouterOfflineRouter.offsetPoint(origin, 2_200.0, offsetHeading)
+        val prefsNow = _prefs.value
+
+        voiceGuidance.speak("Calculating 2 kilometer detour")
+        scope.launch {
+            runCatching {
+                val bm = offlineRouter.computeRoute(
+                    origin = origin,
+                    destination = dest,
+                    viaPoints = listOf(detourAnchor),
+                    options = RouteOptions(
+                        profile = active.profile,
+                        avoidMotorways = prefsNow.avoidMotorways,
+                        avoidUnpaved = prefsNow.avoidUnpaved,
+                    ),
+                )
+                applyPlannedRoute(bm.route.copy(title = "${active.title} (Detour)"), persist = true)
+            }
+        }
+    }
+
+    private fun skipNextWaypoint() {
+        val current = _state.value
+        val active = current.nav.activeRoute ?: return
+        if (active.waypoints.size <= 1) {
+            voiceGuidance.speak("No intermediate waypoint to skip")
+            return
+        }
+        val origin = gnssLocation.location.value ?: current.nav.currentLocation ?: return
+        val trimmed = active.waypoints.drop(1)
+        val prefsNow = _prefs.value
+
+        voiceGuidance.speak("Skipping next waypoint")
+        scope.launch {
+            runCatching {
+                val bm = offlineRouter.computeRoute(
+                    origin = origin,
+                    destination = trimmed.last(),
+                    viaPoints = trimmed.dropLast(1),
+                    options = RouteOptions(
+                        profile = active.profile,
+                        avoidMotorways = prefsNow.avoidMotorways,
+                        avoidUnpaved = prefsNow.avoidUnpaved,
+                    ),
+                )
+                applyPlannedRoute(bm.route.copy(title = active.title), persist = true)
+            }
+        }
+    }
+
+    fun setThemeMode(mode: DashThemeMode) {
+        updateState(DirtyFlags.THEME or DirtyFlags.ALL) { current ->
+            val loc = current.nav.currentLocation
+            val now = System.currentTimeMillis()
+            current.copy(
+                themeMode = mode,
+                resolvedTheme = SolarThemeResolver.resolve(mode, loc?.lat, loc?.lon, now),
+                clockEpochMs = now,
+            )
+        }
+    }
+
+    fun setChromeMode(mode: DashChromeMode) {
+        updateState(DirtyFlags.ALL) { it.copy(chromeMode = mode) }
+    }
+
+    fun setMapBackend(backend: MapRendererBackend) {
+        val pmTiles = mapPackManager.firstAvailablePmTiles()
+        mapLibreLayer.configure(backend, pmTiles)
+        framePipeline.submitState(_state.value, DirtyFlags.MAP)
+    }
+
+    fun applyPlannedRoute(route: PlannedRoute, persist: Boolean = true) {
+        if (persist) {
+            runCatching { planStore.save(route) }
+        }
+        guidanceEngine.reset(route.id)
+        val now = System.currentTimeMillis()
+        val liveFix = gnssLocation.location.value
+        val startPt = liveFix ?: route.geometry.firstOrNull()
+        val bearing = liveFix?.bearingDeg ?: if (route.geometry.size >= 2) {
+            route.geometry[0].bearingDegreesTo(route.geometry[1])
+        } else 0f
+        val firstStep = route.steps.firstOrNull()
+        updateState(DirtyFlags.ALL) { current ->
+            current.copy(
+                nav = current.nav.copy(
+                    activeRoute = route,
+                    currentLocation = startPt?.copy(bearingDeg = bearing),
+                    snappedLocation = startPt?.copy(bearingDeg = bearing),
+                    currentManeuver = firstStep?.let {
+                        Maneuver(
+                            type = it.type,
+                            distanceMeters = it.distanceFromStartMeters,
+                            streetName = it.streetName,
+                            roundaboutExit = it.roundaboutExit,
+                        )
+                    },
+                    remainingDistanceMeters = route.totalDistanceMeters,
+                    etaEpochMs = now + route.estimatedDurationSec * 1000L,
+                    isOffRoute = false,
+                    isRerouting = false,
+                ),
+                menu = current.menu.copy(screen = DashScreen.GUIDANCE),
+            )
+        }
+    }
+
+    fun startDirectBikeLink() = dashLink.startDirectBikeListener()
+
+    fun connectFakeDash(host: String, port: Int = 7195) = dashLink.connectTcp(host, port)
+
+    fun disconnectDash() = dashLink.disconnect()
+
+    fun setServiceActive(enabled: Boolean) {
+        _serviceRunning.value = enabled
+        if (enabled && _prefs.value.useLiveGnss) {
+            gnssLocation.start()
+        }
+        clockJob?.cancel()
+        clockJob = null
+        if (enabled) {
+            // Keep dash status-bar clock fresh every 30 s while phone is locked (zero fake bike motion)
+            clockJob = scope.launch {
+                while (isActive) {
+                    delay(30_000L)
+                    val cur = _state.value
+                    if (cur.menu.screen == DashScreen.GUIDANCE) {
+                        val now = System.currentTimeMillis()
+                        val loc = cur.nav.currentLocation
+                        updateState(DirtyFlags.HUD) {
+                            it.copy(
+                                clockEpochMs = now,
+                                resolvedTheme = SolarThemeResolver.resolve(it.themeMode, loc?.lat, loc?.lon, now),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun processLocationFix(fix: GeoPoint) {
+        val current = _state.value
+        val prefsNow = _prefs.value
+        val hazard = if (prefsNow.camerasEnabled) {
+            val lookaheadM = (fix.speedMps * 15.0).coerceIn(300.0, 900.0)
+            hazardRepository.findNearestAhead(fix, lookaheadMeters = lookaheadM)
+        } else null
+
+        val update = guidanceEngine.onLocationUpdate(
+            fix = fix,
+            currentNav = current.nav,
+            nearbyHazard = hazard,
+            lessChatty = prefsNow.lessChattyVoice,
+            nowMs = System.currentTimeMillis(),
+        )
+
+        var nextMenu = current.menu
+        for (ev in update.events) {
+            when (ev) {
+                is GuidanceEvent.Speak -> voiceGuidance.speak(ev.phrase)
+                is GuidanceEvent.Arrived -> nextMenu = current.menu.copy(screen = DashScreen.ARRIVAL, focusedIndex = 0)
+                is GuidanceEvent.RerouteNeeded -> triggerAutoReroute(ev.from, ev.remainingWaypoints)
+            }
+        }
+
+        val now = System.currentTimeMillis()
+        val resolvedTheme = SolarThemeResolver.resolve(current.themeMode, fix.lat, fix.lon, now)
+        val liveBike = current.bike
+        val hasRealBikeTelemetry = liveBike.timestampMs > 0L
+
+        if (prefsNow.autoRecordRides || rideRecorder.active.value.isRecording) {
+            rideRecorder.onTelemetrySample(fix, liveBike)
+        }
+
+        // Fuel Range Guardian only fires on real bike telemetry
+        val lowFuelRange = if (prefsNow.telemetryEnabled && hasRealBikeTelemetry) {
+            val estRangeKm = liveBike.estimatedRangeKm
+            val remKm = update.navState.remainingDistanceMeters / 1000
+            if (liveBike.isLowFuel || (remKm > 10 && estRangeKm < remKm + 15)) estRangeKm else null
+        } else null
+
+        val fuelStops = if (lowFuelRange != null && current.nav.nearbyFuelStops.isEmpty()) {
+            fuelStopRepository.findAlongRoute(fix, update.navState.activeRoute?.geometry.orEmpty())
+        } else {
+            current.nav.nearbyFuelStops
+        }
+
+        updateState(DirtyFlags.MAP or DirtyFlags.HUD) {
+            it.copy(
+                nav = update.navState.copy(
+                    lowFuelAlertKm = lowFuelRange,
+                    nearbyFuelStops = fuelStops,
+                ),
+                menu = nextMenu,
+                resolvedTheme = resolvedTheme,
+                clockEpochMs = now,
+            )
+        }
+    }
+
+    private fun triggerAutoReroute(from: GeoPoint, remainingWaypoints: List<GeoPoint>) {
+        val now = System.currentTimeMillis()
+        if (rerouteJob?.isActive == true || remainingWaypoints.isEmpty()) return
+        if (now - lastRerouteAtMs < 12_000L) return
+        lastRerouteAtMs = now
+
+        val activeRoute = _state.value.nav.activeRoute
+        val activeProfile = activeRoute?.profile ?: RouteProfile.CURVY
+        val activeTitle = activeRoute?.title
+        val prefsNow = _prefs.value
+
+        updateState(DirtyFlags.HUD) { cur ->
+            cur.copy(nav = cur.nav.copy(isRerouting = true))
+        }
+        voiceGuidance.speak("Recalculating")
+
+        rerouteJob = scope.launch {
+            val result = runCatching {
+                val dest = remainingWaypoints.last()
+                val vias = remainingWaypoints.dropLast(1)
+                offlineRouter.computeRoute(
+                    origin = from,
+                    destination = dest,
+                    viaPoints = vias,
+                    options = RouteOptions(
+                        profile = activeProfile,
+                        avoidMotorways = prefsNow.avoidMotorways,
+                        avoidUnpaved = prefsNow.avoidUnpaved,
+                    ),
+                )
+            }
+            result.onSuccess { bm ->
+                val renamed = if (!activeTitle.isNullOrBlank()) bm.route.copy(title = activeTitle) else bm.route
+                applyPlannedRoute(renamed, persist = true)
+                voiceGuidance.speak("Route recalculated")
+            }.onFailure {
+                updateState(DirtyFlags.HUD) { cur ->
+                    cur.copy(nav = cur.nav.copy(isRerouting = false))
+                }
+            }
+        }
+    }
+
+    private fun triggerQuickLoopFromMenu() {
+        val cfg = _state.value.menu.quickLoop
+        val origin = gnssLocation.location.value ?: _state.value.nav.currentLocation ?: return
+        val headingDeg = when (cfg.headingLabel) {
+            "North" -> 0f
+            "East" -> 90f
+            "South" -> 180f
+            "West" -> 270f
+            else -> null
+        }
+        scope.launch {
+            runCatching {
+                val bm = offlineRouter.computeQuickLoop(
+                    origin = origin,
+                    targetDistanceKm = cfg.distanceKm,
+                    headingDegrees = headingDeg,
+                    options = RouteOptions(profile = cfg.profile, avoidMotorways = cfg.avoidMotorways),
+                )
+                applyPlannedRoute(bm.route, persist = true)
+            }
+        }
+    }
+
+    private fun updateState(dirtyFlags: Int, transform: (RideState) -> RideState) {
+        val next = transform(_state.value)
+        _state.value = next
+        if (dirtyFlags != DirtyFlags.NONE) {
+            framePipeline.submitState(next, dirtyFlags)
+        }
+    }
+
+    private fun initialState(prefs: RiderPreferences): RideState {
+        val now = System.currentTimeMillis()
+        val savedPlan = planStore.load()
+        val liveLoc = gnssLocation.location.value
+        val firstStep = savedPlan?.steps?.firstOrNull()
+
+        return RideState(
+            bike = BikeTelemetry(),
+            nav = NavState(
+                activeRoute = savedPlan,
+                currentLocation = liveLoc ?: savedPlan?.geometry?.firstOrNull(),
+                snappedLocation = liveLoc ?: savedPlan?.geometry?.firstOrNull(),
+                currentManeuver = firstStep?.let {
+                    Maneuver(
+                        type = it.type,
+                        distanceMeters = it.distanceFromStartMeters,
+                        streetName = it.streetName,
+                        roundaboutExit = it.roundaboutExit,
+                    )
+                },
+                remainingDistanceMeters = savedPlan?.totalDistanceMeters ?: 0,
+                etaEpochMs = savedPlan?.let { now + it.estimatedDurationSec * 1000L },
+            ),
+            menu = MenuState(screen = DashScreen.GUIDANCE, focusedIndex = 0),
+            themeMode = DashThemeMode.AUTO_SOLAR,
+            resolvedTheme = SolarThemeResolver.resolve(DashThemeMode.AUTO_SOLAR, liveLoc?.lat, liveLoc?.lon, now),
+            chromeMode = DashChromeMode.FULL_864x320,
+            showTelemetry = prefs.telemetryEnabled,
+            voiceMuted = prefs.audioOutputMode == AudioOutputMode.MUTED,
+            clockEpochMs = now,
+        )
+    }
+}

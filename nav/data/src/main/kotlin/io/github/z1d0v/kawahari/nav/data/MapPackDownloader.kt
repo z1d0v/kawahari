@@ -1,0 +1,252 @@
+package io.github.z1d0v.kawahari.nav.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+data class DownloadProgress(
+    val active: Boolean = false,
+    val activeRegionId: String? = null,
+    val label: String = "",
+    val bytesDownloaded: Long = 0L,
+    val totalBytes: Long = -1L,
+    val stepIndex: Int = 0,
+    val totalSteps: Int = 0,
+    val error: String? = null,
+) {
+    val fraction: Float
+        get() = if (totalBytes > 0L) (bytesDownloaded.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
+}
+
+/**
+ * Streams offline region packs & BRouter routing tiles over HTTP/HTTPS with atomic temp-file swap.
+ * Shared BRouter .rd5 tiles are downloaded into packs/_routing/ so adjacent countries (e.g. Portugal + Spain + France)
+ * automatically reuse overlapping border tiles and route seamlessly across borders.
+ */
+class MapPackDownloader(
+    private val packsRoot: File,
+) {
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+    private val _progress = MutableStateFlow(DownloadProgress())
+    val progress: StateFlow<DownloadProgress> = _progress
+
+    /**
+     * One-tap region download.
+     * - If [customServerUrl] is blank (default), downloads the region's BRouter .rd5 routing tiles
+     *   directly into the shared cross-border routing pool (skipping tiles already installed).
+     * - If [customServerUrl] is provided, syncs the full region pack (map.pmtiles, search.db,
+     *   hazards.db, routing) from the server's manifest.json.
+     */
+    suspend fun downloadRegion(
+        region: RegionSpec,
+        customServerUrl: String? = null,
+    ): Result<File> {
+        val server = customServerUrl?.trim().orEmpty()
+        if (server.isNotEmpty()) {
+            val manifestUrl = when {
+                server.endsWith(".json") -> server
+                else -> "${server.trimEnd('/')}/manifest.json"
+            }
+            return downloadFullPackFromManifest(manifestUrl, activeRegionId = region.id)
+        }
+        return downloadRoutingTilesToSharedPool(region)
+    }
+
+    suspend fun downloadPortugalRoutingPack(): Result<File> =
+        downloadRoutingTilesToSharedPool(RegionCatalog.findById("portugal")!!)
+
+    suspend fun downloadIberiaRoutingPack(): Result<File> =
+        downloadRoutingTilesToSharedPool(RegionCatalog.findById("spain")!!)
+
+    private suspend fun downloadRoutingTilesToSharedPool(region: RegionSpec): Result<File> =
+        withContext(Dispatchers.IO) {
+            val poolDir = File(packsRoot, MapPackManager.SHARED_ROUTING_DIR).apply { mkdirs() }
+            val packManager = MapPackManager(packsRoot)
+            // Merge any existing per-pack .rd5 tiles into the pool first so we never re-download shared border tiles
+            packManager.ensureMergedRoutingDir()
+
+            val tileTargets = region.rd5Tiles.map { tile ->
+                "https://brouter.de/brouter/segments4/$tile" to File(poolDir, tile)
+            } + ("https://raw.githubusercontent.com/abrensch/brouter/master/misc/profiles2/lookups.dat" to File(poolDir, "lookups.dat"))
+
+            val pending = tileTargets.filter { (_, target) -> !target.isFile || target.length() == 0L }
+
+            runCatching {
+                val totalSteps = pending.size.coerceAtLeast(1)
+                pending.forEachIndexed { idx, (url, target) ->
+                    downloadSingleFile(
+                        url = url,
+                        target = target,
+                        label = "${region.displayName} (${idx + 1}/$totalSteps) · ${target.name}",
+                        activeRegionId = region.id,
+                        stepIndex = idx + 1,
+                        totalSteps = totalSteps,
+                    )
+                }
+                val markerDir = File(packsRoot, region.id).apply { mkdirs() }
+                File(markerDir, MapPackManager.ROUTING_MARKER_FILE).writeText(region.rd5Tiles.joinToString("\n"))
+
+                _progress.value = DownloadProgress(
+                    active = false,
+                    activeRegionId = null,
+                    label = "${region.displayName} offline routing ready",
+                )
+                poolDir
+            }.onFailure { err ->
+                _progress.value = DownloadProgress(
+                    active = false,
+                    activeRegionId = null,
+                    error = err.message ?: "Download failed",
+                )
+            }
+        }
+
+    /**
+     * Downloads an entire region pack (map.pmtiles, routing .rd5 tiles, search.db, hazards.db)
+     * from a manifest.json served by `tools/map-pipeline/build_pack.py --serve` or any static host,
+     * skipping files already installed with matching byte size.
+     */
+    suspend fun downloadFullPackFromManifest(
+        manifestUrl: String,
+        activeRegionId: String? = null,
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val baseUrl = manifestUrl.substringBeforeLast('/')
+            _progress.value = DownloadProgress(
+                active = true,
+                activeRegionId = activeRegionId,
+                label = "Connecting to pack server…",
+            )
+            val bodyText = httpClient.newCall(Request.Builder().url(manifestUrl).build()).execute().use { resp ->
+                check(resp.isSuccessful) { "HTTP ${resp.code} fetching $manifestUrl" }
+                resp.body?.string() ?: error("Empty manifest")
+            }
+            val root = JSONObject(bodyText)
+            val region = root.optString("region", "iberia")
+            val filesObj = root.getJSONObject("files")
+            val regionDir = File(packsRoot, region).apply { mkdirs() }
+
+            val keys = filesObj.keys().asSequence().toList().sorted()
+            val pending = keys.filter { relPath ->
+                val expectedBytes = filesObj.getJSONObject(relPath).optLong("bytes", -1L)
+                val target = File(regionDir, relPath)
+                !(target.isFile && expectedBytes > 0L && target.length() == expectedBytes)
+            }
+
+            pending.forEachIndexed { idx, relPath ->
+                val target = File(regionDir, relPath)
+                target.parentFile?.mkdirs()
+                downloadSingleFile(
+                    url = "$baseUrl/$relPath",
+                    target = target,
+                    label = "$region (${idx + 1}/${pending.size}) · ${target.name}",
+                    activeRegionId = activeRegionId ?: region,
+                    stepIndex = idx + 1,
+                    totalSteps = pending.size,
+                )
+            }
+            MapPackManager(packsRoot).ensureMergedRoutingDir()
+            _progress.value = DownloadProgress(
+                active = false,
+                activeRegionId = null,
+                label = "Full $region pack synced",
+            )
+            regionDir
+        }.onFailure { err ->
+            _progress.value = DownloadProgress(
+                active = false,
+                activeRegionId = null,
+                error = err.message ?: "Pack sync failed",
+            )
+        }
+    }
+
+    suspend fun downloadFileToRegion(
+        regionId: String,
+        relativePath: String,
+        url: String,
+        expectedSha256: String? = null,
+    ): Result<File> = withContext(Dispatchers.IO) {
+        val target = File(File(packsRoot, regionId), relativePath)
+        target.parentFile?.mkdirs()
+        runCatching {
+            downloadSingleFile(
+                url = url,
+                target = target,
+                label = "$regionId/$relativePath",
+                activeRegionId = regionId,
+                stepIndex = 1,
+                totalSteps = 1,
+            )
+            if (!expectedSha256.isNullOrBlank()) {
+                val actual = MapPackManager(packsRoot).sha256Hex(target)
+                check(actual.equals(expectedSha256, ignoreCase = true)) {
+                    "SHA-256 mismatch for ${target.name}: expected $expectedSha256 got $actual"
+                }
+            }
+            _progress.value = DownloadProgress(active = false, label = "Downloaded ${target.name}")
+            target
+        }.onFailure { err ->
+            _progress.value = DownloadProgress(active = false, error = err.message ?: "Download failed")
+        }
+    }
+
+    private fun downloadSingleFile(
+        url: String,
+        target: File,
+        label: String,
+        activeRegionId: String?,
+        stepIndex: Int,
+        totalSteps: Int,
+    ) {
+        val tmp = File(target.parentFile, "${target.name}.part")
+        val req = Request.Builder().url(url).build()
+        httpClient.newCall(req).execute().use { resp ->
+            check(resp.isSuccessful) { "HTTP ${resp.code} fetching $url" }
+            val body = resp.body ?: error("Empty response body for $url")
+            val total = body.contentLength()
+            var readTotal = 0L
+            val buf = ByteArray(64 * 1024)
+
+            _progress.value = DownloadProgress(
+                active = true,
+                activeRegionId = activeRegionId,
+                label = label,
+                bytesDownloaded = 0L,
+                totalBytes = total,
+                stepIndex = stepIndex,
+                totalSteps = totalSteps,
+            )
+            body.byteStream().use { input ->
+                tmp.outputStream().use { output ->
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        output.write(buf, 0, n)
+                        readTotal += n
+                        _progress.value = DownloadProgress(
+                            active = true,
+                            activeRegionId = activeRegionId,
+                            label = label,
+                            bytesDownloaded = readTotal,
+                            totalBytes = total,
+                            stepIndex = stepIndex,
+                            totalSteps = totalSteps,
+                        )
+                    }
+                }
+            }
+        }
+        if (target.exists()) target.delete()
+        check(tmp.renameTo(target)) { "Failed to commit ${target.name}" }
+    }
+}

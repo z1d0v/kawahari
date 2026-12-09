@@ -1,0 +1,630 @@
+package io.github.z1d0v.kawahari.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocalGasStation
+import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarOutline
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.z1d0v.kawahari.core.model.BikeTelemetry
+import io.github.z1d0v.kawahari.core.model.GeoPoint
+import io.github.z1d0v.kawahari.core.model.RouteProfile
+import io.github.z1d0v.kawahari.nav.data.PlaceSearchResult
+import io.github.z1d0v.kawahari.nav.data.RegionSpec
+import io.github.z1d0v.kawahari.nav.data.RouteBenchmark
+import java.util.Locale
+
+@Composable
+internal fun PlacePreviewBottomCard(
+    place: PlaceSearchResult,
+    origin: GeoPoint,
+    isStarred: Boolean,
+    onClose: () -> Unit,
+    onRoute: () -> Unit,
+    onToggleStar: () -> Unit,
+    onSetHome: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val distKm = origin.distanceMetersTo(place.location) / 1000.0
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(KawahariPalette.GlassSurface)
+            .border(1.dp, KawahariPalette.KawasakiGreen.copy(alpha = 0.7f), RoundedCornerShape(22.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = place.name,
+                    fontFamily = KawahariFonts.Display,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = KawahariPalette.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "${place.subtitle} • ${String.format(Locale.US, "%.1f km away", distKm)}",
+                    fontSize = 11.sp,
+                    color = KawahariPalette.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {
+                Icon(Icons.Rounded.Close, contentDescription = "Close preview", tint = KawahariPalette.TextMuted, modifier = Modifier.size(18.dp))
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onRoute()
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = KawahariPalette.KawasakiBright, contentColor = Color.Black),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1.35f).height(44.dp),
+            ) {
+                Icon(Icons.Rounded.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("ROUTE", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold, letterSpacing = 1.0.sp)
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(0.8f)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(KawahariPalette.CarbonSurface)
+                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleStar()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = if (isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                        contentDescription = "Save favorite",
+                        tint = if (isStarred) KawahariPalette.AmberAlert else KawahariPalette.TextPrimary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (isStarred) "Saved" else "Star", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(0.8f)
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(KawahariPalette.CarbonSurface)
+                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSetHome()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Home, contentDescription = "Set Home", tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Home", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun RouteCommandBottomSheet(
+    routingState: PlanRoutingState,
+    bikeTelemetry: BikeTelemetry,
+    addViaMode: Boolean,
+    sheetCollapsed: Boolean,
+    isCurrentStarred: Boolean,
+    isCurrentSaved: Boolean,
+    downloadActive: Boolean,
+    downloadLabel: String,
+    avoidMotorways: Boolean,
+    avoidUnpaved: Boolean,
+    camerasEnabled: Boolean,
+    onToggleCollapse: () -> Unit,
+    onToggleStar: () -> Unit,
+    onToggleSaveRide: () -> Unit,
+    onClearRoute: () -> Unit,
+    onCancelRouting: () -> Unit,
+    onDownloadMissingRegion: (RegionSpec) -> Unit,
+    onSelectProfile: (Int) -> Unit,
+    onComputeProfileOnDemand: (RouteProfile) -> Unit,
+    onToggleAvoidMotorways: () -> Unit,
+    onToggleAvoidUnpaved: () -> Unit,
+    onToggleCameras: () -> Unit,
+    onStartRide: (RouteBenchmark) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val chosen = routingState.chosen
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(KawahariPalette.GlassSurface)
+            .border(
+                1.dp,
+                Brush.verticalGradient(listOf(Color(0xFF33475A), KawahariPalette.HairlineBorder)),
+                RoundedCornerShape(22.dp),
+            )
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // Sheet Header (tap to collapse/expand so rider can inspect zoomed map freely)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleCollapse()
+                },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = routingState.selectedDestName.ifBlank { "Route" },
+                    fontFamily = KawahariFonts.Display,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    color = KawahariPalette.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val meta = when {
+                    chosen != null && routingState.routingStage != null -> {
+                        val km = chosen.route.totalDistanceMeters / 1000.0
+                        val mins = chosen.route.estimatedDurationSec / 60
+                        val dur = if (mins >= 60) "${mins / 60}h${String.format(Locale.US, "%02d", mins % 60)}" else "${mins}m"
+                        "${chosen.route.profile.label} • ${String.format(Locale.US, "%.0f km", km)} • $dur • updating…"
+                    }
+                    chosen != null -> {
+                        val km = chosen.route.totalDistanceMeters / 1000.0
+                        val mins = chosen.route.estimatedDurationSec / 60
+                        val dur = if (mins >= 60) "${mins / 60}h${String.format(Locale.US, "%02d", mins % 60)}" else "${mins}m"
+                        "${chosen.route.profile.label} • ${String.format(Locale.US, "%.0f km", km)} • $dur"
+                    }
+                    addViaMode -> "TAP MAP TO ADD VIA POINT"
+                    routingState.routingStage != null -> routingState.routingStage
+                    else -> "CALCULATING…"
+                }
+                Text(
+                    text = meta,
+                    fontFamily = KawahariFonts.Mono,
+                    fontSize = 10.sp,
+                    color = KawahariPalette.KawasakiBright,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (routingState.selectedDestPoint != null && !sheetCollapsed) {
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleStar()
+                        },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isCurrentStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                            contentDescription = "Favorite destination",
+                            tint = if (isCurrentStarred) KawahariPalette.AmberAlert else KawahariPalette.TextSecondary,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+                if (chosen != null && !sheetCollapsed) {
+                    IconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleSaveRide()
+                        },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isCurrentSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                            contentDescription = "Save ride",
+                            tint = if (isCurrentSaved) KawahariPalette.KawasakiBright else KawahariPalette.TextSecondary,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleCollapse()
+                    },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        imageVector = if (sheetCollapsed) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (sheetCollapsed) "Expand sheet" else "Collapse sheet",
+                        tint = KawahariPalette.TextSecondary,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+                IconButton(
+                    onClick = onClearRoute,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Clear route", tint = KawahariPalette.TextMuted, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+
+        // Collapsed compact Ride CTA
+        if (sheetCollapsed && chosen != null) {
+            Button(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onStartRide(chosen)
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = KawahariPalette.KawasakiBright, contentColor = Color.Black),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().height(42.dp),
+            ) {
+                Icon(Icons.Rounded.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("READY TO RIDE", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+            }
+        }
+
+        // Expanded route sheet
+        AnimatedVisibility(visible = !sheetCollapsed) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (routingState.busy || routingState.loadingProfiles.isNotEmpty() || downloadActive) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LinearProgressIndicator(
+                            color = KawahariPalette.KawasakiBright,
+                            trackColor = KawahariPalette.ElevatedSlate,
+                            modifier = Modifier.weight(1f).clip(CircleShape),
+                        )
+                        if (routingState.busy && chosen == null) {
+                            Text(
+                                text = "CANCEL",
+                                fontFamily = KawahariFonts.Display,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                                color = KawahariPalette.TextSecondary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(onClick = onCancelRouting)
+                                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                }
+                routingState.errorMsg?.let { Text(it, color = KawahariPalette.Redline, fontSize = 12.sp) }
+
+                routingState.missingRegionNudge?.let { missing ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(KawahariPalette.KawasakiTint)
+                            .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(12.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = KawahariPalette.AmberAlert, modifier = Modifier.size(18.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Crosses into ${missing.displayName}",
+                                fontFamily = KawahariFonts.Display,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                color = KawahariPalette.TextPrimary,
+                            )
+                            Text(
+                                text = if (downloadActive) downloadLabel else "Download ~${missing.approxRoutingMb} MB to route seamlessly",
+                                fontSize = 10.sp,
+                                color = KawahariPalette.TextSecondary,
+                                maxLines = 1,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(KawahariPalette.KawasakiBright)
+                                .clickable(enabled = !downloadActive) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onDownloadMissingRegion(missing)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Download, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (downloadActive) "…" else "GET",
+                                    fontFamily = KawahariFonts.Display,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = Color.Black,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (chosen != null && chosen.route.geometry.size >= 4) {
+                    RouteSparklineStrip(geometry = chosen.route.geometry)
+                }
+
+                // H2 SX SE 19.0 L Tank Reserve Preview Strip
+                if (chosen != null) {
+                    val fuelEst = bikeTelemetry.estimateArrivalFuel(chosen.route.totalDistanceMeters)
+                    val fuelColor = if (fuelEst.needsFuelStop) KawahariPalette.AmberAlert else KawahariPalette.KawasakiBright
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(KawahariPalette.VoidBlack.copy(alpha = 0.55f))
+                            .border(1.dp, fuelColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.LocalGasStation,
+                            contentDescription = "Fuel reserve",
+                            tint = fuelColor,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        val fuelText = if (fuelEst.needsFuelStop) {
+                            if (fuelEst.remainingRangeKm < 0) {
+                                "H2 SX 19 L tank: fuel stop needed (~${-fuelEst.remainingRangeKm} km beyond range)"
+                            } else {
+                                "H2 SX 19 L tank: arrives on reserve (~${String.format(Locale.US, "%.1f", fuelEst.remainingLiters)} L)"
+                            }
+                        } else {
+                            "H2 SX 19 L tank: arrives with ~${String.format(Locale.US, "%.1f", fuelEst.remainingLiters)} L (${fuelEst.remainingRangeKm} km reserve)"
+                        }
+                        Text(
+                            text = fuelText,
+                            fontFamily = KawahariFonts.Mono,
+                            fontSize = 10.sp,
+                            color = fuelColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                // Progressive 3-profile comparison cards
+                if (routingState.benchmarks.isNotEmpty() || routingState.loadingProfiles.isNotEmpty()) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RouteProfile.entries.forEach { profile ->
+                            val bmIndex = routingState.benchmarks.indexOfFirst { it.route.profile == profile }
+                            val bm = routingState.benchmarks.getOrNull(bmIndex)
+                            val active = bm != null && bmIndex == routingState.selectedIndex
+                            val isComputing = routingState.loadingProfiles.contains(profile)
+
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (active) Brush.verticalGradient(listOf(Color(0xFF148E45), KawahariPalette.KawasakiDeep))
+                                        else Brush.verticalGradient(listOf(KawahariPalette.ElevatedSlate, KawahariPalette.CarbonSurface)),
+                                    )
+                                    .border(
+                                        width = if (active) 1.5.dp else 1.dp,
+                                        color = if (active) KawahariPalette.KawasakiBright else KawahariPalette.HairlineBorder,
+                                        shape = RoundedCornerShape(14.dp),
+                                    )
+                                    .clickable(enabled = !isComputing) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (bm != null) {
+                                            onSelectProfile(bmIndex)
+                                        } else {
+                                            onComputeProfileOnDemand(profile)
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(1.dp),
+                            ) {
+                                Text(
+                                    text = profile.label.uppercase(),
+                                    fontFamily = KawahariFonts.Display,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.sp,
+                                    color = if (active) Color(0xFFD8FFCA) else KawahariPalette.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                when {
+                                    bm != null -> {
+                                        val km = bm.route.totalDistanceMeters / 1000.0
+                                        val mins = bm.route.estimatedDurationSec / 60
+                                        val dur = if (mins >= 60) "${mins / 60}h${String.format(Locale.US, "%02d", mins % 60)}" else "${mins}m"
+                                        Text(
+                                            text = String.format(Locale.US, "%.0f km", km),
+                                            fontFamily = KawahariFonts.Numeric,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 21.sp,
+                                            color = Color.White,
+                                        )
+                                        Text(
+                                            text = dur,
+                                            fontFamily = KawahariFonts.Mono,
+                                            fontSize = 10.sp,
+                                            color = if (active) Color(0xFFE7FFE0) else KawahariPalette.TextMuted,
+                                        )
+                                    }
+                                    isComputing -> {
+                                        Text(
+                                            text = "…",
+                                            fontFamily = KawahariFonts.Numeric,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 21.sp,
+                                            color = KawahariPalette.KawasakiBright,
+                                        )
+                                        Text(
+                                            text = "Calculating",
+                                            fontFamily = KawahariFonts.Mono,
+                                            fontSize = 9.sp,
+                                            color = KawahariPalette.TextSecondary,
+                                        )
+                                    }
+                                    else -> {
+                                        Text(
+                                            text = "TAP",
+                                            fontFamily = KawahariFonts.Display,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 15.sp,
+                                            color = KawahariPalette.TextSecondary,
+                                            modifier = Modifier.padding(top = 4.dp),
+                                        )
+                                        Text(
+                                            text = "On demand",
+                                            fontFamily = KawahariFonts.Mono,
+                                            fontSize = 9.sp,
+                                            color = KawahariPalette.TextMuted,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CompactTogglePill("No Hwy", avoidMotorways, Modifier.weight(1f), onToggleAvoidMotorways)
+                    CompactTogglePill("No Dirt", avoidUnpaved, Modifier.weight(1f), onToggleAvoidUnpaved)
+                    CompactTogglePill("Cameras", camerasEnabled, Modifier.weight(1f), onToggleCameras)
+                }
+
+                Button(
+                    enabled = chosen != null,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        chosen?.let(onStartRide)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = KawahariPalette.KawasakiBright,
+                        contentColor = Color.Black,
+                        disabledContainerColor = KawahariPalette.ElevatedSlate,
+                        disabledContentColor = KawahariPalette.TextMuted,
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                ) {
+                    Icon(Icons.Rounded.Navigation, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (chosen == null && routingState.busy) "CALCULATING ROUTE…" else "READY TO RIDE",
+                        fontFamily = KawahariFonts.Display,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        letterSpacing = 1.4.sp,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CompactTogglePill(
+    label: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) KawahariPalette.KawasakiTint else KawahariPalette.VoidBlack)
+            .border(
+                1.dp,
+                if (active) KawahariPalette.KawasakiGreen else KawahariPalette.HairlineBorder,
+                RoundedCornerShape(10.dp),
+            )
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontFamily = KawahariFonts.Display,
+            fontSize = 11.sp,
+            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+            color = if (active) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
+        )
+    }
+}

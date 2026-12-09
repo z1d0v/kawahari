@@ -1,0 +1,52 @@
+# Kawahari — Motorcycle Fastest (BRouter .brf profile)
+# Paved roads, prefers motorways/trunk/primary for quick point-to-point transit.
+
+---context:global
+assign validForCars = true
+assign turnInstructionMode = 2
+assign pass1coefficient = 1.5
+assign avoid_motorways = false
+assign avoid_unpaved = false
+
+---context:way
+assign ispaved = or surface=asphalt or surface=paved or surface=concrete or surface=paving_stones surface=
+assign isunpaved = or surface=gravel or surface=dirt or surface=unpaved or surface=sand or surface=mud surface=grass
+assign ismotorway = or highway=motorway highway=motorway_link
+assign istrunk = or highway=trunk highway=trunk_link
+assign isprimary = or highway=primary highway=primary_link
+assign issecondary = or highway=secondary highway=secondary_link
+assign istertiary = or highway=tertiary highway=tertiary_link
+assign isminor = or highway=unclassified highway=residential
+
+assign access_ok =
+  if or motor_vehicle=no or motor_vehicle=private or vehicle=no or vehicle=private access=private then false
+  else if or highway=footway or highway=cycleway or highway=path or highway=pedestrian highway=steps then false
+  else if and highway=track not ispaved then false
+  else true
+
+assign oneway_block = if reversedirection=yes then ( or oneway=yes or oneway=true junction=roundabout ) else false
+
+assign turncost = if ismotorway then 20 else 60
+assign initialcost = 0
+
+assign costfactor =
+  if not access_ok then 10000
+  else if oneway_block then 10000
+  else if and avoid_unpaved ( or isunpaved not ispaved ) then 10000
+  else if not ispaved then 12.0
+  else if and avoid_motorways ismotorway then 10000
+  else if and avoid_motorways istrunk then 2.8
+  else if ismotorway then 1.0
+  else if istrunk then 1.1
+  else if isprimary then 1.25
+  else if issecondary then 1.45
+  else if istertiary then 1.7
+  else if isminor then 2.4
+  else 10000
+
+---context:node
+assign initialcost =
+  if or barrier=gate or barrier=bollard barrier=lift_gate then 1000000
+  else if highway=traffic_signals then 80
+  else if highway=stop then 40
+  else 0

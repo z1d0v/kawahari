@@ -1,0 +1,35 @@
+# Gradle / Android build outputs
+.gradle/
+build/
+**/build/
+local.properties
+*.iml
+.idea/
+.cxx/
+captures/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Third-party stock photos & private bike logs (never commit/publish!)
+docs/handover/images/stock-dash-*.png
+docs/protocol/raw/
+*.pcap
+*.btsnoop
+*.log
+
+# Offline map packs & local data
+*.pmtiles
+*.mbtiles
+*.osm.pbf
+*.rd5
+tools/map-pipeline/work/
+tools/map-pipeline/out/
+
+# Python / OS
+.venv/
+tools/map-pipeline/.venv/
+__pycache__/
+*.pyc
+.DS_Store

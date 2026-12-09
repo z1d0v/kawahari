@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.z1d0v.kawahari"
         minSdk = 29
         targetSdk = 35
-        versionCode = 903
-        versionName = "0.9.3"
+        versionCode = 904
+        versionName = "0.9.4"
     }
 
     applicationVariants.all {

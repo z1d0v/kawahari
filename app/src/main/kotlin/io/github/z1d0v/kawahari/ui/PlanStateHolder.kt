@@ -174,12 +174,13 @@ class PlanStateHolder(
                     collected += curvy
                     val sorted = collected.sortedBy { it.route.profile.ordinal }
                     _state.update { cur ->
-                        val nextIdx = if (!cur.userPickedProfile) {
-                            sorted.indexOfFirst { it.route.profile == RouteProfile.CURVY }.coerceAtLeast(0)
+                        // Keep Fastest selected by default unless the rider already picked another profile
+                        val targetProfile = if (cur.userPickedProfile) {
+                            cur.chosen?.route?.profile ?: RouteProfile.FASTEST
                         } else {
-                            val currentProfile = cur.chosen?.route?.profile
-                            sorted.indexOfFirst { it.route.profile == currentProfile }.coerceAtLeast(0)
+                            RouteProfile.FASTEST
                         }
+                        val nextIdx = sorted.indexOfFirst { it.route.profile == targetProfile }.coerceAtLeast(0)
                         cur.copy(benchmarks = sorted, selectedIndex = nextIdx)
                     }
                 } catch (ce: CancellationException) {

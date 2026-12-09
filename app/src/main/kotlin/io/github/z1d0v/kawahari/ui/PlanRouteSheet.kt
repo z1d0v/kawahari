@@ -529,7 +529,7 @@ internal fun RouteCommandBottomSheet(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     CompactTogglePill("No Hwy", avoidMotorways, Modifier.weight(1f), onToggleAvoidMotorways)
                     CompactTogglePill("No Dirt", avoidUnpaved, Modifier.weight(1f), onToggleAvoidUnpaved)
-                    CompactTogglePill("Cameras", camerasEnabled, Modifier.weight(1f), onToggleCameras)
+                    CompactTogglePill("Speed Cams", camerasEnabled, Modifier.weight(1f), onToggleCameras)
                 }
 
                 Button(

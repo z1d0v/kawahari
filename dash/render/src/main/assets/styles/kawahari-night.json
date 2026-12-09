@@ -33,6 +33,18 @@
       "paint": { "fill-color": "#0A1E33" }
     },
     {
+      "id": "building",
+      "type": "fill",
+      "source": "openmaptiles",
+      "source-layer": "building",
+      "minzoom": 13,
+      "paint": {
+        "fill-color": "#1E2936",
+        "fill-outline-color": "#324458",
+        "fill-opacity": 0.9
+      }
+    },
+    {
       "id": "road-minor",
       "type": "line",
       "source": "openmaptiles",

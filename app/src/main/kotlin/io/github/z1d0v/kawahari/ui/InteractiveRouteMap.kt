@@ -61,6 +61,7 @@ import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
@@ -195,6 +196,7 @@ fun InteractiveRouteMap(
             Style.Builder().fromUri(if (isDarkTheme) ONLINE_DARK_STYLE_URL else ONLINE_LIGHT_STYLE_URL)
         }
         map.setStyle(builder) { style ->
+            enhanceBuildingVisibility(style, isDarkTheme)
             ensureOverlayLayers(style, routeLineHex, routeCasingHex)
             applyBusinessPoiVisibility(style, showBusinesses)
             styleReady = true
@@ -592,6 +594,45 @@ private fun ensureOverlayLayers(
                 PropertyFactory.circleColor("#39C5F4"),
             ),
         )
+    }
+}
+
+internal fun enhanceBuildingVisibility(style: Style, isDarkTheme: Boolean) {
+    val fillHex = if (isDarkTheme) "#24303E" else "#D8CFC7"
+    val outlineHex = if (isDarkTheme) "#3A4D63" else "#B4A89D"
+    val existing = style.getLayerAs<FillLayer>("building")
+    if (existing != null) {
+        existing.setMinZoom(13f)
+        existing.setProperties(
+            PropertyFactory.visibility(Property.VISIBLE),
+            PropertyFactory.fillColor(fillHex),
+            PropertyFactory.fillOutlineColor(outlineHex),
+            PropertyFactory.fillOpacity(0.92f),
+            PropertyFactory.fillAntialias(true),
+        )
+        return
+    }
+    // If a custom style lacks a building layer, add one from openmaptiles cleanly below road overlays
+    if (style.getSource("openmaptiles") != null) {
+        val layer = FillLayer("kawahari-buildings", "openmaptiles").apply {
+            sourceLayer = "building"
+            minZoom = 13f
+            setProperties(
+                PropertyFactory.fillColor(fillHex),
+                PropertyFactory.fillOutlineColor(outlineHex),
+                PropertyFactory.fillOpacity(0.92f),
+                PropertyFactory.fillAntialias(true),
+            )
+        }
+        val firstRoadId = style.layers.firstOrNull {
+            val id = it.id.lowercase()
+            id.contains("road") || id.contains("highway") || id.contains("tunnel") || id.contains("bridge")
+        }?.id
+        if (firstRoadId != null) {
+            style.addLayerBelow(layer, firstRoadId)
+        } else {
+            style.addLayer(layer)
+        }
     }
 }
 

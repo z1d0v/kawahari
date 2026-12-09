@@ -174,6 +174,7 @@ fun LiveRideScreen(
             )
         }
         map.setStyle(builder) { style ->
+            enhanceBuildingVisibility(style, isDark)
             ensureLiveNavLayers(style)
             val vis = if (prefs.showBusinesses) Property.VISIBLE else Property.NONE
             for (layer in style.layers) {

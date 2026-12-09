@@ -2,6 +2,14 @@
 
 All notable changes to **Kawahari (川針)** are documented in this file.
 
+## [0.9.4] - 2026-12-09
+
+### Changed
+
+- **Fastest Route Selected by Default:** Route planning now keeps **Fastest** selected by default while **Curvy** computes in the background (1 tap to switch to Curvy or Extra Curvy).
+- **Crisp OpenStreetMap Building Footprints:** Boosted dark-mode building contrast on OpenFreeMap Dark (`#24303E` fill + `#3A4D63` outline) and Light mode (`#D8CFC7` + `#B4A89D`) across Plan and Live Ride View, and added dedicated `building` vector layers to offline PMTiles `kawahari-night.json` and `kawahari-day.json` styles.
+- **Clearer Speed Camera Pill:** Renamed the `Cameras` toggle pill on the route sheet to **`Speed Cams`**.
+
 ## [0.9.3] - 2026-12-09
 
 ### Fixed
@@ -63,6 +71,7 @@ First public pre-1.0 release of **Kawahari (川針)** — offline-first Android 
 - **Read-Only Bike Invariant:** Write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
 - **Zero VIN Storage:** Hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
 
+[0.9.4]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.4
 [0.9.3]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.3
 [0.9.2]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.2
 [0.9.1]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.1

@@ -227,48 +227,56 @@ class MapLibreOffscreenLayer(
 
         val routeGeom = state.nav.activeRoute?.geometry.orEmpty()
         val cam = buildCameraPosition(state)
-        val styleBuilder = if (tiles != null) {
-            val styleJson = OfflineStyleLoader.buildStyleJson(
+        // Precompute plain JSON strings off the UI thread; construct MapLibre Style/Source/Layer strictly on mainHandler!
+        val offlineStyleJson = if (tiles != null) {
+            OfflineStyleLoader.buildStyleJson(
                 context = appContext,
                 theme = state.resolvedTheme,
                 pmTilesFile = tiles,
                 routeGeometry = routeGeom,
             )
-            Style.Builder().fromJson(styleJson)
-        } else {
-            val url = if (state.resolvedTheme == ResolvedTheme.NIGHT) {
+        } else null
+        val onlineStyleUrl = if (tiles == null) {
+            if (state.resolvedTheme == ResolvedTheme.NIGHT) {
                 "https://tiles.openfreemap.org/styles/dark"
             } else {
                 "https://tiles.openfreemap.org/styles/liberty"
             }
-            val builder = Style.Builder().fromUri(url)
-            if (routeGeom.size >= 2) {
-                val routeGeoJson = buildDashRouteGeoJson(routeGeom)
-                builder
-                    .withSource(GeoJsonSource("kawahari-dash-route", routeGeoJson))
-                    .withLayer(
-                        LineLayer("kawahari-dash-route-casing", "kawahari-dash-route").withProperties(
-                            PropertyFactory.lineColor(routeCasingHex),
-                            PropertyFactory.lineWidth(13f),
-                            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                        ),
-                    )
-                    .withLayer(
-                        LineLayer("kawahari-dash-route-line", "kawahari-dash-route").withProperties(
-                            PropertyFactory.lineColor(routeLineHex),
-                            PropertyFactory.lineWidth(7.5f),
-                            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                        ),
-                    )
-            }
-            builder
-        }
+        } else null
+        val routeGeoJson = if (tiles == null && routeGeom.size >= 2) buildDashRouteGeoJson(routeGeom) else null
+        val lineHex = routeLineHex
+        val casingHex = routeCasingHex
 
         mainHandler.post {
             val startNs = System.nanoTime()
             try {
+                val styleBuilder = if (offlineStyleJson != null) {
+                    Style.Builder().fromJson(offlineStyleJson)
+                } else {
+                    val builder = Style.Builder().fromUri(onlineStyleUrl!!)
+                    if (routeGeoJson != null) {
+                        builder
+                            .withSource(GeoJsonSource("kawahari-dash-route", routeGeoJson))
+                            .withLayer(
+                                LineLayer("kawahari-dash-route-casing", "kawahari-dash-route").withProperties(
+                                    PropertyFactory.lineColor(casingHex),
+                                    PropertyFactory.lineWidth(13f),
+                                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                                ),
+                            )
+                            .withLayer(
+                                LineLayer("kawahari-dash-route-line", "kawahari-dash-route").withProperties(
+                                    PropertyFactory.lineColor(lineHex),
+                                    PropertyFactory.lineWidth(7.5f),
+                                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                                ),
+                            )
+                    }
+                    builder
+                }
+
                 snapshotter?.cancel()
                 val options = MapSnapshotter.Options(DashSpec.WIDTH, DashSpec.MAP_HEIGHT_WITH_BAR)
                     .withStyleBuilder(styleBuilder)

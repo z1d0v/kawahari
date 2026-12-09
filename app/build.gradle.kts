@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.z1d0v.kawahari"
         minSdk = 29
         targetSdk = 35
-        versionCode = 902
-        versionName = "0.9.2"
+        versionCode = 903
+        versionName = "0.9.3"
     }
 
     applicationVariants.all {
@@ -79,5 +79,4 @@ dependencies {
     implementation(libs.maplibre.android)
 
     testImplementation(libs.junit)
-    testImplementation("org.json:json:20240303")
 }

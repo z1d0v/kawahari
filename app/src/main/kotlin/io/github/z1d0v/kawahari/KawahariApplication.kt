@@ -21,7 +21,6 @@ import io.github.z1d0v.kawahari.nav.data.SqliteFtsGeocoder
 import io.github.z1d0v.kawahari.nav.data.SqliteHazardRepository
 import io.github.z1d0v.kawahari.nav.engine.GuidanceEngine
 import io.github.z1d0v.kawahari.nav.engine.InputController
-import io.github.z1d0v.kawahari.service.AppUpdateManager
 import io.github.z1d0v.kawahari.service.GnssLocationSource
 import io.github.z1d0v.kawahari.service.PlacesStore
 import io.github.z1d0v.kawahari.service.PlanStore
@@ -48,7 +47,6 @@ class AppContainer(app: Application) {
 
     val mapPackManager = MapPackManager(packsRoot)
     val mapPackDownloader = MapPackDownloader(packsRoot)
-    val appUpdateManager = AppUpdateManager(app)
     val preferencesStore = PreferencesStore(app)
     val placesStore = PlacesStore(File(app.filesDir, "places-memory.json"))
     val planStore = PlanStore(File(app.filesDir, "active-plan.json"))

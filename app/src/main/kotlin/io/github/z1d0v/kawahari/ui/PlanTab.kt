@@ -5,7 +5,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -74,7 +73,6 @@ fun PlanTab(
     val audioStatus by controller.voiceGuidance.routeStatus.collectAsState()
     val pendingShare by container.pendingShare.collectAsState()
     val liveGps by controller.gnssLocation.location.collectAsState()
-    val updateState by container.appUpdateManager.state.collectAsState()
 
     val planner = remember(container, scope) { PlanStateHolder(container, scope) }
     val routingState by planner.state.collectAsState()
@@ -501,32 +499,22 @@ fun PlanTab(
         // 3. Bottom Area: Idle Pill, Map-Tap/Long-Press Place Preview Card, or Route Command Sheet
         val activePreview = previewPlace
         if (!hasActiveSheet) {
-            val availUpdate = updateState.available
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 14.dp)
                     .clip(CircleShape)
                     .background(KawahariPalette.GlassSurface)
-                    .border(
-                        1.dp,
-                        if (availUpdate != null) KawahariPalette.KawasakiGreen else KawahariPalette.HairlineBorder,
-                        CircleShape,
-                    )
-                    .clickable(enabled = availUpdate != null) { onOpenSettings(null) }
+                    .border(1.dp, KawahariPalette.HairlineBorder, CircleShape)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
                 Text(
-                    text = if (availUpdate != null) {
-                        "UPDATE ${availUpdate.tagName} AVAILABLE  •  TAP TO INSTALL"
-                    } else {
-                        "LONG-PRESS MAP TO PIN  •  PINCH TO ZOOM"
-                    },
+                    text = "LONG-PRESS MAP TO PIN  •  PINCH TO ZOOM",
                     fontFamily = KawahariFonts.Display,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.1.sp,
-                    color = if (availUpdate != null) KawahariPalette.KawasakiBright else KawahariPalette.TextSecondary,
+                    color = KawahariPalette.TextSecondary,
                 )
             }
         } else if (activePreview != null) {

@@ -2,6 +2,16 @@
 
 All notable changes to **Kawahari (川針)** are documented in this file.
 
+## [0.9.3] - 2026-12-09
+
+### Fixed
+
+- **Crash on Route Rendering (`CalledFromWorkerThreadException`):** Moved `MapLibre` `Style.Builder`, `GeoJsonSource`, and `LineLayer` instantiation inside `mainHandler.post` in `MapLibreOffscreenLayer` so the `864×320` Cockpit dash mirror draws the active route cleanly on the UI thread without crashing.
+
+### Changed
+
+- **Obtainium-Only Updates:** Removed the built-in self-updater, `FileProvider`, and `REQUEST_INSTALL_PACKAGES` permission to keep permissions minimal and let **Obtainium** manage GitHub Release updates cleanly.
+
 ## [0.9.2] - 2026-12-09
 
 ### Added
@@ -53,6 +63,7 @@ First public pre-1.0 release of **Kawahari (川針)** — offline-first Android 
 - **Read-Only Bike Invariant:** Write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
 - **Zero VIN Storage:** Hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
 
+[0.9.3]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.3
 [0.9.2]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.2
 [0.9.1]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.1
 [0.9.0]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.0

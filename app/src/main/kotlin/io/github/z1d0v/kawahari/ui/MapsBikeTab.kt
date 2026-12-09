@@ -65,6 +65,7 @@ import androidx.core.content.ContextCompat
 import io.github.z1d0v.kawahari.AppContainer
 import io.github.z1d0v.kawahari.AppThemeMode
 import io.github.z1d0v.kawahari.BuildConfig
+import io.github.z1d0v.kawahari.RouteLineColor
 import io.github.z1d0v.kawahari.core.model.BikeProfileInfo
 import io.github.z1d0v.kawahari.core.model.DashChromeMode
 import io.github.z1d0v.kawahari.dash.render.MapRendererBackend
@@ -210,7 +211,7 @@ fun SettingsAndMapsScreen(
             }
         }
 
-        // 1. Appearance (Light / Dark / System) & Phone Map Detail
+        // 1. Appearance (Light / Dark / System), Route Line Color & Phone Map Detail
         MachinedCard {
             SectionLabel("Screen Appearance")
             SegmentedPillRow(
@@ -219,6 +220,47 @@ fun SettingsAndMapsScreen(
                 labelOf = { it.label },
                 onSelect = { mode -> controller.updatePreferences { it.copy(appThemeMode = mode) } },
             )
+
+            SectionLabel("Route Line Color")
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RouteLineColor.entries.forEach { colorOpt ->
+                    val selected = prefs.routeLineColor == colorOpt
+                    val swatch = if (colorOpt == RouteLineColor.BLUE) KawahariPalette.RouteCyan else KawahariPalette.KawasakiBright
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) KawahariPalette.KawasakiTint else KawahariPalette.VoidBlack)
+                            .border(
+                                1.dp,
+                                if (selected) swatch else KawahariPalette.HairlineBorder,
+                                RoundedCornerShape(10.dp),
+                            )
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                controller.updatePreferences { it.copy(routeLineColor = colorOpt) }
+                            }
+                            .padding(vertical = 9.dp, horizontal = 10.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(swatch),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = colorOpt.label,
+                            fontFamily = KawahariFonts.Display,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) KawahariPalette.TextPrimary else KawahariPalette.TextMuted,
+                        )
+                    }
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

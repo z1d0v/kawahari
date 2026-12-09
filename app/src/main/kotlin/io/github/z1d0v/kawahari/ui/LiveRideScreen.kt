@@ -110,6 +110,13 @@ fun LiveRideScreen(
     var styleReady by remember { mutableStateOf(false) }
     var followingRider by remember { mutableStateOf(true) }
 
+    LaunchedEffect(prefs.routeLineColor, styleReady) {
+        val style = mapRef?.style ?: return@LaunchedEffect
+        if (!styleReady) return@LaunchedEffect
+        style.getLayerAs<LineLayer>("live-route-line")?.setProperties(PropertyFactory.lineColor(prefs.routeLineColor.lineHex))
+        style.getLayerAs<LineLayer>("live-route-casing")?.setProperties(PropertyFactory.lineColor(prefs.routeLineColor.casingHex))
+    }
+
     // Keep phone screen awake while full-screen phone ride view is open
     DisposableEffect(context) {
         val window = (context as? Activity)?.window
@@ -505,7 +512,7 @@ private fun ensureLiveNavLayers(style: Style) {
         style.addSource(GeoJsonSource("live-route", empty))
         style.addLayer(
             LineLayer("live-route-casing", "live-route").withProperties(
-                PropertyFactory.lineColor("#05170B"),
+                PropertyFactory.lineColor("#061E3A"),
                 PropertyFactory.lineWidth(14f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
@@ -513,7 +520,7 @@ private fun ensureLiveNavLayers(style: Style) {
         )
         style.addLayer(
             LineLayer("live-route-line", "live-route").withProperties(
-                PropertyFactory.lineColor("#79F247"),
+                PropertyFactory.lineColor("#1EA7FF"),
                 PropertyFactory.lineWidth(8f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),

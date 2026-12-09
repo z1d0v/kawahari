@@ -2,6 +2,20 @@
 
 All notable changes to **Kawahari (川針)** are documented in this file.
 
+## [0.9.2] - 2026-12-09
+
+### Added
+
+- **First-Open Permission Onboarding & Predictive Local Map Setup:** Automatically requests location, notification, and Bluetooth/Wi-Fi permissions on first install so GPS locks immediately, detects your country, prompts to download the local offline map, and auto-computes any pending route the instant the download completes.
+- **Launch Update Prompt Dialog:** Quietly checks GitHub Releases in the background on app open and immediately prompts with a 1-tap `UPDATE NOW` / `Later` dialog (with live `%` + MB download bar and SHA-256 verification) whenever a newer release is available.
+- **Route Line Color Setting:** Added **Settings → Route Line Color** (`Nav Blue` default / `Kawasaki Green`) that updates live across Plan, Cockpit `864×320` dash mirror, and Live Ride View.
+- **Persistent Active Ride HUD on Plan (`ActiveRideBottomHudCard`):** While a route is active, Plan keeps the vivid route line visible across tab switches and displays core live ride info (**ETA**, **Time Left**, **Distance Remaining**, next maneuver, plus 1-tap `LIVE RIDE VIEW`, `COCKPIT`, and `END`).
+
+### Fixed
+
+- **Blue Route Line on Cockpit `864×320` Dash Mirror (Online & Offline):** Added the electric-blue (`#1EA7FF`) route GeoJSON source and casing/line layers to `MapLibreOffscreenLayer` when rendering online OpenFreeMap styles, immediately refreshes snapshots on route change, aligns stationary start bearing down the route, and unified all maps (`Plan`, `Cockpit`, `LiveRideScreen`) on vivid navigation blue.
+- **Obtainium Release Compatibility:** Published tagged releases as non-prerelease (`prerelease: false`) so GitHub's `/releases/latest` API works out of the box with Obtainium.
+
 ## [0.9.1] - 2026-12-09
 
 ### Added
@@ -39,5 +53,6 @@ First public pre-1.0 release of **Kawahari (川針)** — offline-first Android 
 - **Read-Only Bike Invariant:** Write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
 - **Zero VIN Storage:** Hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
 
+[0.9.2]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.2
 [0.9.1]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.1
 [0.9.0]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.0

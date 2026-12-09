@@ -31,7 +31,12 @@ import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.snapshotter.MapSnapshotter
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.sources.GeoJsonSource
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -83,8 +88,22 @@ class MapLibreOffscreenLayer(
     @Volatile
     private var lastRideState: RideState? = null
 
+    @Volatile
+    private var routeLineHex: String = "#1EA7FF"
+
+    @Volatile
+    private var routeCasingHex: String = "#061E3A"
+
+    fun setRouteLineColor(lineHex: String, casingHex: String) {
+        routeLineHex = lineHex
+        routeCasingHex = casingHex
+        lastSnapshotRouteId = null
+        lastRideState?.let { triggerSnapshotIfDue(it, force = true) }
+    }
+
     private var lastLoadedTheme: ResolvedTheme? = null
     private var lastLoadedRouteId: String? = null
+    private var lastSnapshotRouteId: String? = null
     private var lastRequestNs: Long = 0L
     private var mapFpsWindowStartNs: Long = System.nanoTime()
     private var mapFpsFrames: Int = 0
@@ -197,19 +216,23 @@ class MapLibreOffscreenLayer(
 
     private fun triggerSnapshotIfDue(state: RideState, force: Boolean) {
         val tiles = pmTilesFile
+        val routeId = state.nav.activeRoute?.id
+        val routeChanged = routeId != lastSnapshotRouteId
         val minIntervalNs = 1_000_000_000L / targetMapFps.coerceIn(1, 15)
         val now = System.nanoTime()
-        if (!force && (now - lastRequestNs) < minIntervalNs) return
+        if (!force && !routeChanged && (now - lastRequestNs) < minIntervalNs) return
         if (!snapshotInFlight.compareAndSet(false, true)) return
         lastRequestNs = now
+        lastSnapshotRouteId = routeId
 
+        val routeGeom = state.nav.activeRoute?.geometry.orEmpty()
         val cam = buildCameraPosition(state)
         val styleBuilder = if (tiles != null) {
             val styleJson = OfflineStyleLoader.buildStyleJson(
                 context = appContext,
                 theme = state.resolvedTheme,
                 pmTilesFile = tiles,
-                routeGeometry = state.nav.activeRoute?.geometry.orEmpty(),
+                routeGeometry = routeGeom,
             )
             Style.Builder().fromJson(styleJson)
         } else {
@@ -218,7 +241,29 @@ class MapLibreOffscreenLayer(
             } else {
                 "https://tiles.openfreemap.org/styles/liberty"
             }
-            Style.Builder().fromUri(url)
+            val builder = Style.Builder().fromUri(url)
+            if (routeGeom.size >= 2) {
+                val routeGeoJson = buildDashRouteGeoJson(routeGeom)
+                builder
+                    .withSource(GeoJsonSource("kawahari-dash-route", routeGeoJson))
+                    .withLayer(
+                        LineLayer("kawahari-dash-route-casing", "kawahari-dash-route").withProperties(
+                            PropertyFactory.lineColor(routeCasingHex),
+                            PropertyFactory.lineWidth(13f),
+                            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                        ),
+                    )
+                    .withLayer(
+                        LineLayer("kawahari-dash-route-line", "kawahari-dash-route").withProperties(
+                            PropertyFactory.lineColor(routeLineHex),
+                            PropertyFactory.lineWidth(7.5f),
+                            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                        ),
+                    )
+            }
+            builder
         }
 
         mainHandler.post {
@@ -354,7 +399,10 @@ class MapLibreOffscreenLayer(
     }
 
     private fun buildCameraPosition(state: RideState): CameraPosition {
-        val loc = state.nav.snappedLocation ?: state.nav.currentLocation ?: GeoPoint(38.7223, -9.1393)
+        val loc = state.nav.snappedLocation
+            ?: state.nav.currentLocation
+            ?: state.nav.activeRoute?.geometry?.firstOrNull()
+            ?: GeoPoint(38.7223, -9.1393)
         val zoom = OfflineStyleLoader.autoZoomFor(
             speedKmh = state.bike.wheelSpeedKmh,
             distanceToTurnMeters = state.nav.currentManeuver?.distanceMeters,
@@ -365,6 +413,27 @@ class MapLibreOffscreenLayer(
             .bearing(loc.bearingDeg.toDouble())
             .tilt(35.0)
             .build()
+    }
+
+    private fun buildDashRouteGeoJson(geometry: List<GeoPoint>): String {
+        val step = (geometry.size / 300).coerceAtLeast(1)
+        val coords = buildString {
+            append('[')
+            var first = true
+            var i = 0
+            while (i < geometry.size) {
+                if (!first) append(',')
+                first = false
+                append(String.format(Locale.US, "[%.5f,%.5f]", geometry[i].lon, geometry[i].lat))
+                i += step
+            }
+            if ((geometry.size - 1) % step != 0) {
+                val last = geometry.last()
+                append(String.format(Locale.US, ",[%.5f,%.5f]", last.lon, last.lat))
+            }
+            append(']')
+        }
+        return """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":$coords}}]}"""
     }
 
     private fun recordMapFrame(activeBackend: MapRendererBackend, renderMs: Float, note: String) {

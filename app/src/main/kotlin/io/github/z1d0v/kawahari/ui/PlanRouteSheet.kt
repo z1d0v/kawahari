@@ -51,11 +51,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.z1d0v.kawahari.core.model.BikeTelemetry
 import io.github.z1d0v.kawahari.core.model.GeoPoint
+import io.github.z1d0v.kawahari.core.model.NavState
 import io.github.z1d0v.kawahari.core.model.RouteProfile
 import io.github.z1d0v.kawahari.nav.data.DownloadProgress
 import io.github.z1d0v.kawahari.nav.data.PlaceSearchResult
 import io.github.z1d0v.kawahari.nav.data.RegionSpec
 import io.github.z1d0v.kawahari.nav.data.RouteBenchmark
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 @Composable
@@ -370,8 +373,8 @@ internal fun RouteCommandBottomSheet(
 
                 routingState.missingRegionNudge?.let { missing ->
                     InlineRegionDownloadCard(
-                        title = "Crosses into ${missing.displayName}",
-                        idleSubtitle = "Download ~${missing.approxRoutingMb} MB for seamless offline routing",
+                        title = "Need ${missing.displayName} map to route",
+                        idleSubtitle = "Download ~${missing.approxRoutingMb} MB — route computes automatically",
                         region = missing,
                         dlProgress = dlProgress,
                         showWarningIcon = true,
@@ -556,6 +559,175 @@ internal fun RouteCommandBottomSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun ActiveRideBottomHudCard(
+    nav: NavState,
+    onOpenLiveRide: () -> Unit,
+    onOpenCockpit: () -> Unit,
+    onEndRide: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val route = nav.activeRoute ?: return
+    val remMeters = if (nav.remainingDistanceMeters > 0) nav.remainingDistanceMeters else route.totalDistanceMeters
+    val remKmText = if (remMeters >= 1000) {
+        String.format(Locale.US, "%.1f km", remMeters / 1000.0)
+    } else {
+        "$remMeters m"
+    }
+    val nowMs = System.currentTimeMillis()
+    val etaMs = nav.etaEpochMs ?: (nowMs + route.estimatedDurationSec * 1000L)
+    val etaText = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(etaMs))
+    val remMin = ((etaMs - nowMs) / 60_000L).coerceAtLeast(1L)
+    val timeLeftText = if (remMin >= 60L) {
+        "${remMin / 60L}h ${String.format(Locale.US, "%02d", remMin % 60L)}m"
+    } else {
+        "${remMin} min"
+    }
+    val maneuver = nav.currentManeuver
+    val nextHint = when {
+        nav.isRerouting -> "Recalculating route…"
+        maneuver != null -> {
+            val d = if (maneuver.distanceMeters >= 1000) {
+                String.format(Locale.US, "%.1f km", maneuver.distanceMeters / 1000.0)
+            } else {
+                "${maneuver.distanceMeters} m"
+            }
+            "In $d • ${maneuver.streetName}"
+        }
+        else -> "${route.profile.label} • Active route"
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(KawahariPalette.GlassSurface)
+            .border(1.2.dp, KawahariPalette.RouteCyan.copy(alpha = 0.75f), RoundedCornerShape(22.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = route.title.ifBlank { "Active Ride" },
+                    fontFamily = KawahariFonts.Display,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = KawahariPalette.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = nextHint,
+                    fontFamily = KawahariFonts.Mono,
+                    fontSize = 11.sp,
+                    color = KawahariPalette.RouteCyan,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(KawahariPalette.Redline.copy(alpha = 0.16f))
+                    .border(1.dp, KawahariPalette.Redline.copy(alpha = 0.6f), RoundedCornerShape(9.dp))
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onEndRide()
+                    }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = "END",
+                    fontFamily = KawahariFonts.Display,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 10.sp,
+                    letterSpacing = 0.8.sp,
+                    color = KawahariPalette.Redline,
+                )
+            }
+        }
+
+        // Core ride telemetry pills: ETA | TIME LEFT | DISTANCE
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RideKpiPill(label = "ETA", value = etaText, accent = KawahariPalette.KawasakiBright, modifier = Modifier.weight(1f))
+            RideKpiPill(label = "TIME LEFT", value = timeLeftText, accent = KawahariPalette.TextPrimary, modifier = Modifier.weight(1f))
+            RideKpiPill(label = "DISTANCE", value = remKmText, accent = KawahariPalette.RouteCyan, modifier = Modifier.weight(1f))
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOpenLiveRide()
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = KawahariPalette.KawasakiBright, contentColor = Color.Black),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1.3f).height(42.dp),
+            ) {
+                Icon(Icons.Rounded.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("LIVE RIDE VIEW", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.8.sp)
+            }
+            Box(
+                modifier = Modifier
+                    .weight(0.9f)
+                    .height(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(KawahariPalette.CarbonSurface)
+                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenCockpit()
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("COCKPIT", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.8.sp, color = KawahariPalette.TextPrimary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RideKpiPill(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(KawahariPalette.VoidBlack.copy(alpha = 0.65f))
+            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = label,
+            fontFamily = KawahariFonts.Display,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.9.sp,
+            color = KawahariPalette.TextMuted,
+        )
+        Text(
+            text = value,
+            fontFamily = KawahariFonts.Numeric,
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp,
+            color = accent,
+            maxLines = 1,
+        )
     }
 }
 

@@ -56,6 +56,7 @@ import java.util.Locale
 fun PlanTab(
     container: AppContainer,
     onRouteReady: () -> Unit,
+    onOpenPhoneRideView: () -> Unit = {},
     onOpenSettings: (regionId: String?) -> Unit,
     onRequestLocationPermission: () -> Unit,
 ) {
@@ -74,11 +75,6 @@ fun PlanTab(
     val pendingShare by container.pendingShare.collectAsState()
     val liveGps by controller.gnssLocation.location.collectAsState()
     val updateState by container.appUpdateManager.state.collectAsState()
-
-    // Quietly check GitHub Releases once on startup for a newer APK
-    LaunchedEffect(Unit) {
-        container.appUpdateManager.checkForUpdates(silent = true)
-    }
 
     val planner = remember(container, scope) { PlanStateHolder(container, scope) }
     val routingState by planner.state.collectAsState()
@@ -225,12 +221,32 @@ fun PlanTab(
         previewResolving = false
     }
 
-    // Border-arrival offline map prompt
+    // Border-arrival / first-open local map prompt whenever GPS detects a country without offline routing
     val missingCurrentRegion = remember(liveGps?.lat, liveGps?.lon, dlProgress.active, dismissedBorderRegionId) {
         val loc = liveGps ?: return@remember null
         val reg = RegionCatalog.detectRegion(loc) ?: return@remember null
         if (reg.id == dismissedBorderRegionId) return@remember null
         if (container.mapPackManager.statusFor(reg).hasRouting) null else reg
+    }
+
+    // Predictive auto-route: if rider picked a destination while a regional map download was running,
+    // automatically compute the route the millisecond that download completes!
+    var wasDownloading by remember { mutableStateOf(false) }
+    LaunchedEffect(dlProgress.active) {
+        if (wasDownloading && !dlProgress.active && dlProgress.error == null) {
+            val pendingDest = routingState.selectedDestPoint
+            if (pendingDest != null && routingState.missingRegionNudge != null) {
+                planner.clearMissingRegionNudge()
+                planner.computeRoutesProgressively(
+                    origin = origin,
+                    destName = routingState.selectedDestName,
+                    dest = pendingDest,
+                    subtitle = routingState.selectedDestSubtitle,
+                    vias = routingState.viaPoints,
+                )
+            }
+        }
+        wasDownloading = dlProgress.active
     }
 
     // Incoming Android Share Sheet / geo: / GPX intents
@@ -259,19 +275,33 @@ fun PlanTab(
         }
     }
 
+    val activeRideRoute = rideState.nav.activeRoute
+    val displayedRoutes = remember(routingState.benchmarks, activeRideRoute?.id) {
+        when {
+            routingState.benchmarks.isNotEmpty() -> routingState.benchmarks
+            activeRideRoute != null -> listOf(RouteBenchmark(engineName = "Active", computeMs = 0L, route = activeRideRoute))
+            else -> emptyList()
+        }
+    }
+    val displayedSelectedIndex = if (routingState.benchmarks.isNotEmpty()) routingState.selectedIndex else 0
+    val displayedDestPin = routingState.selectedDestPoint
+        ?: activeRideRoute?.waypoints?.lastOrNull()
+        ?: activeRideRoute?.geometry?.lastOrNull()
+
     val chosen = routingState.chosen
     val isCurrentSaved = chosen != null && savedRides.any { it.id == chosen.route.id }
     val isCurrentStarred = routingState.selectedDestPoint != null && container.placesStore.isFavorite(routingState.selectedDestPoint!!)
-    val hasActiveSheet = routingState.benchmarks.isNotEmpty() ||
+    val hasPlanningSheet = routingState.benchmarks.isNotEmpty() ||
         routingState.busy ||
         routingState.errorMsg != null ||
-        routingState.missingRegionNudge != null ||
-        previewPlace != null
+        routingState.missingRegionNudge != null
+    val hasActiveSheet = hasPlanningSheet || previewPlace != null || activeRideRoute != null
 
     val mapControlsBottomPad by animateDpAsState(
         targetValue = when {
             !hasActiveSheet -> 72.dp
-            previewPlace != null && routingState.benchmarks.isEmpty() -> 182.dp
+            previewPlace != null -> 182.dp
+            !hasPlanningSheet && activeRideRoute != null -> 208.dp
             sheetCollapsed -> 96.dp
             else -> 338.dp
         },
@@ -279,18 +309,20 @@ fun PlanTab(
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // 1. Interactive full-bleed MapLibre map
+        // 1. Interactive full-bleed MapLibre map (shows planned OR active blue route line continuously!)
         InteractiveRouteMap(
             pmTilesFile = pmTiles,
             userLocation = liveGps,
             fallbackCenter = fallbackCenter,
-            routes = routingState.benchmarks,
-            selectedIndex = routingState.selectedIndex,
+            routes = displayedRoutes,
+            selectedIndex = displayedSelectedIndex,
             viaPoints = routingState.viaPoints,
-            destinationPin = routingState.selectedDestPoint,
+            destinationPin = displayedDestPin,
             previewPin = previewPlace?.location,
             isDarkTheme = KawahariPalette.isDark,
             showBusinesses = prefs.showBusinesses,
+            routeLineHex = prefs.routeLineColor.lineHex,
+            routeCasingHex = prefs.routeLineColor.casingHex,
             controlsBottomPadding = mapControlsBottomPad,
             onMapTap = { tapped ->
                 val slot = pickingFavoriteSlot
@@ -513,6 +545,14 @@ fun PlanTab(
                     container.placesStore.setHome(SavedPlace(name = "Home", subtitle = activePreview.name, location = activePreview.location))
                     previewPlace = null
                 },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        } else if (!hasPlanningSheet && activeRideRoute != null) {
+            ActiveRideBottomHudCard(
+                nav = rideState.nav,
+                onOpenLiveRide = onOpenPhoneRideView,
+                onOpenCockpit = onRouteReady,
+                onEndRide = { controller.clearActiveRoute() },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         } else {

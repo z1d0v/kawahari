@@ -3,6 +3,7 @@ package io.github.z1d0v.kawahari.service
 import android.content.Context
 import io.github.z1d0v.kawahari.AppThemeMode
 import io.github.z1d0v.kawahari.RiderPreferences
+import io.github.z1d0v.kawahari.RouteLineColor
 import io.github.z1d0v.kawahari.core.model.BikeProfileInfo
 
 /**
@@ -28,6 +29,9 @@ class PreferencesStore(context: Context) {
         appThemeMode = runCatching {
             AppThemeMode.valueOf(sp.getString("appThemeMode", AppThemeMode.SYSTEM.name)!!)
         }.getOrDefault(AppThemeMode.SYSTEM),
+        routeLineColor = runCatching {
+            RouteLineColor.valueOf(sp.getString("routeLineColor", RouteLineColor.BLUE.name)!!)
+        }.getOrDefault(RouteLineColor.BLUE),
         showBusinesses = sp.getBoolean("showBusinesses", true),
         showDeveloperBench = sp.getBoolean("showDeveloperBench", false),
     )
@@ -45,6 +49,7 @@ class PreferencesStore(context: Context) {
             .putBoolean("logTelemetryToFile", p.logTelemetryToFile)
             .putString("audioOutputMode", p.audioOutputMode.name)
             .putString("appThemeMode", p.appThemeMode.name)
+            .putString("routeLineColor", p.routeLineColor.name)
             .putBoolean("showBusinesses", p.showBusinesses)
             .putBoolean("showDeveloperBench", p.showDeveloperBench)
             .apply()

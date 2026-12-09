@@ -90,6 +90,8 @@ fun InteractiveRouteMap(
     previewPin: GeoPoint? = null,
     isDarkTheme: Boolean = true,
     showBusinesses: Boolean = true,
+    routeLineHex: String = "#1EA7FF",
+    routeCasingHex: String = "#061E3A",
     controlsBottomPadding: Dp = 200.dp,
     onMapTap: (GeoPoint) -> Unit,
     onMapLongPress: (GeoPoint) -> Unit = onMapTap,
@@ -193,10 +195,18 @@ fun InteractiveRouteMap(
             Style.Builder().fromUri(if (isDarkTheme) ONLINE_DARK_STYLE_URL else ONLINE_LIGHT_STYLE_URL)
         }
         map.setStyle(builder) { style ->
-            ensureOverlayLayers(style)
+            ensureOverlayLayers(style, routeLineHex, routeCasingHex)
             applyBusinessPoiVisibility(style, showBusinesses)
             styleReady = true
         }
+    }
+
+    // Update active route line color live when user switches Nav Blue <-> Kawasaki Green in Settings
+    LaunchedEffect(routeLineHex, routeCasingHex, styleReady) {
+        val style = mapRef?.style ?: return@LaunchedEffect
+        if (!styleReady) return@LaunchedEffect
+        style.getLayerAs<LineLayer>("layer-sel-route")?.setProperties(PropertyFactory.lineColor(routeLineHex))
+        style.getLayerAs<LineLayer>("layer-sel-route-casing")?.setProperties(PropertyFactory.lineColor(routeCasingHex))
     }
 
     // Toggle business/POI map layers live without reloading style
@@ -496,13 +506,17 @@ private const val SRC_USER_LOC = "kawahari-user-loc"
 private const val SRC_DEST_PIN = "kawahari-dest-pin"
 private const val SRC_VIA_PINS = "kawahari-via-pins"
 
-private fun ensureOverlayLayers(style: Style) {
+private fun ensureOverlayLayers(
+    style: Style,
+    routeLineHex: String = "#1EA7FF",
+    routeCasingHex: String = "#061E3A",
+) {
     if (style.getSource(SRC_ALT_ROUTES) == null) {
         style.addSource(GeoJsonSource(SRC_ALT_ROUTES, EMPTY_FC))
         style.addLayer(
             LineLayer("layer-alt-routes", SRC_ALT_ROUTES).withProperties(
-                PropertyFactory.lineColor("#39C5F4"),
-                PropertyFactory.lineOpacity(0.45f),
+                PropertyFactory.lineColor("#6D8FA8"),
+                PropertyFactory.lineOpacity(0.55f),
                 PropertyFactory.lineWidth(4.5f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
@@ -513,7 +527,7 @@ private fun ensureOverlayLayers(style: Style) {
         style.addSource(GeoJsonSource(SRC_SEL_ROUTE, EMPTY_FC))
         style.addLayer(
             LineLayer("layer-sel-route-casing", SRC_SEL_ROUTE).withProperties(
-                PropertyFactory.lineColor("#05170B"),
+                PropertyFactory.lineColor(routeCasingHex),
                 PropertyFactory.lineWidth(12f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
@@ -521,8 +535,8 @@ private fun ensureOverlayLayers(style: Style) {
         )
         style.addLayer(
             LineLayer("layer-sel-route", SRC_SEL_ROUTE).withProperties(
-                PropertyFactory.lineColor("#79F247"),
-                PropertyFactory.lineWidth(6.5f),
+                PropertyFactory.lineColor(routeLineHex),
+                PropertyFactory.lineWidth(6.8f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
             ),

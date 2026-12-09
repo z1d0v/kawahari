@@ -55,8 +55,13 @@ enum class AppThemeMode(val label: String) {
     DARK("Dark"),
 }
 
+enum class RouteLineColor(val label: String, val lineHex: String, val casingHex: String) {
+    BLUE("Nav Blue", "#1EA7FF", "#061E3A"),
+    KAWASAKI_GREEN("Kawasaki Green", "#79F247", "#05170B"),
+}
+
 data class RiderPreferences(
-    val avoidMotorways: Boolean = true,
+    val avoidMotorways: Boolean = false,
     val avoidUnpaved: Boolean = true,
     val camerasEnabled: Boolean = true,
     val lessChattyVoice: Boolean = false,
@@ -67,6 +72,7 @@ data class RiderPreferences(
     val logTelemetryToFile: Boolean = true,
     val audioOutputMode: AudioOutputMode = AudioOutputMode.AUTO,
     val appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val routeLineColor: RouteLineColor = RouteLineColor.BLUE,
     val showBusinesses: Boolean = true,
     val showDeveloperBench: Boolean = false,
 )
@@ -118,6 +124,7 @@ class RideController(
         voiceGuidance.setAudioOutputMode(loaded.audioOutputMode)
         rideRecorder.setAutoTriggerEnabled(loaded.autoRecordRides)
         rideRecorder.setLogToFileEnabled(loaded.logTelemetryToFile)
+        mapLibreLayer.setRouteLineColor(loaded.routeLineColor.lineHex, loaded.routeLineColor.casingHex)
 
         // Always use real MapLibre offscreen renderer (offline PMTiles first, online OSM fallback) — zero mock grid
         mapLibreLayer.configure(MapRendererBackend.MAPLIBRE_SNAPSHOTTER, mapPackManager.firstAvailablePmTiles())
@@ -199,6 +206,7 @@ class RideController(
         voiceGuidance.setAudioOutputMode(next.audioOutputMode)
         rideRecorder.setAutoTriggerEnabled(next.autoRecordRides)
         rideRecorder.setLogToFileEnabled(next.logTelemetryToFile)
+        mapLibreLayer.setRouteLineColor(next.routeLineColor.lineHex, next.routeLineColor.casingHex)
 
         if (next.useLiveGnss) {
             gnssLocation.start()
@@ -434,7 +442,9 @@ class RideController(
         val now = System.currentTimeMillis()
         val liveFix = gnssLocation.location.value
         val startPt = liveFix ?: route.geometry.firstOrNull()
-        val bearing = liveFix?.bearingDeg ?: if (route.geometry.size >= 2) {
+        val bearing = if (liveFix != null && liveFix.speedMps > 1.5f && liveFix.bearingDeg != 0f) {
+            liveFix.bearingDeg
+        } else if (route.geometry.size >= 2) {
             route.geometry[0].bearingDegreesTo(route.geometry[1])
         } else 0f
         val firstStep = route.steps.firstOrNull()

@@ -35,13 +35,17 @@ jobs:
         run: ./gradlew test --stacktrace
 
       - name: Decode persistent signing keystore (when configured)
-        if: ${{ secrets.KAWAHARI_KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_B64: ${{ secrets.KAWAHARI_KEYSTORE_BASE64 }}
         run: |
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kawahari-release.jks"
-          chmod 600 "$RUNNER_TEMP/kawahari-release.jks"
-          echo "KAWAHARI_KEYSTORE_PATH=$RUNNER_TEMP/kawahari-release.jks" >> "$GITHUB_ENV"
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kawahari-release.jks"
+            chmod 600 "$RUNNER_TEMP/kawahari-release.jks"
+            echo "KAWAHARI_KEYSTORE_PATH=$RUNNER_TEMP/kawahari-release.jks" >> "$GITHUB_ENV"
+            echo "Loaded persistent Kawahari signing keystore."
+          else
+            echo "No signing secret configured (external fork); using default debug signing."
+          fi
 
       - name: Build Signed APKs
         env:

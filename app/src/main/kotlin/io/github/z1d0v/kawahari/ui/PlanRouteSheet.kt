@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -66,6 +67,7 @@ internal fun PlacePreviewBottomCard(
     place: PlaceSearchResult,
     origin: GeoPoint,
     isStarred: Boolean,
+    isResolving: Boolean = false,
     onClose: () -> Unit,
     onRoute: () -> Unit,
     onToggleStar: () -> Unit,
@@ -103,8 +105,15 @@ internal fun PlacePreviewBottomCard(
                     text = "${place.subtitle} • ${String.format(Locale.US, "%.1f km away", distKm)}",
                     fontSize = 11.sp,
                     color = KawahariPalette.TextSecondary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (isResolving) {
+                CircularProgressIndicator(
+                    modifier = Modifier.padding(end = 6.dp).size(16.dp),
+                    color = KawahariPalette.KawasakiBright,
+                    strokeWidth = 2.dp,
                 )
             }
             IconButton(onClick = onClose, modifier = Modifier.size(30.dp)) {

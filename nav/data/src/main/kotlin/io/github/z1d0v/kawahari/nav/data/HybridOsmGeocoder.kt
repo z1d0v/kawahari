@@ -176,15 +176,18 @@ class HybridOsmGeocoder(
     }
 
     override suspend fun reverseGeocode(point: GeoPoint): PlaceSearchResult? = withContext(Dispatchers.IO) {
-        val rKey = String.format(Locale.US, "%.4f,%.4f", point.lat, point.lon)
+        val rKey = String.format(Locale.US, "%.5f,%.5f", point.lat, point.lon)
         synchronized(cacheLock) { reverseCache[rKey] }?.let { return@withContext it }
 
-        val online = runCatching {
+        // Tier 1a: Nominatim reverse at zoom=18 (building / house-number / street precision)
+        val nominatim = runCatching {
             val url = "https://nominatim.openstreetmap.org/reverse".toHttpUrl().newBuilder()
                 .addQueryParameter("lat", String.format(Locale.US, "%.6f", point.lat))
                 .addQueryParameter("lon", String.format(Locale.US, "%.6f", point.lon))
+                .addQueryParameter("zoom", "18")
                 .addQueryParameter("format", "jsonv2")
                 .addQueryParameter("addressdetails", "1")
+                .addQueryParameter("namedetails", "1")
                 .build()
             val req = Request.Builder()
                 .url(url)
@@ -198,7 +201,34 @@ class HybridOsmGeocoder(
             }
         }.getOrNull()
 
-        val resolved = online ?: offlineGeocoder.reverseGeocode(point)
+        // Tier 1b: Fast Komoot Photon reverse fallback if Nominatim rate-limits, times out, or fails
+        val photon = if (nominatim == null) {
+            runCatching {
+                val url = "https://photon.komoot.io/reverse".toHttpUrl().newBuilder()
+                    .addQueryParameter("lat", String.format(Locale.US, "%.6f", point.lat))
+                    .addQueryParameter("lon", String.format(Locale.US, "%.6f", point.lon))
+                    .build()
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", USER_AGENT)
+                    .header("Accept-Language", ACCEPT_LANGUAGES)
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val body = resp.body?.string() ?: return@use null
+                    parsePhotonReverseJson(body, overridePoint = point)
+                }
+            }.getOrNull()
+        } else {
+            null
+        }
+
+        // Tier 2: 100% offline SQLite FTS -> bundled 22,907-place MonodrivePlaceIndex nearest lookup
+        val resolved = nominatim
+            ?: photon
+            ?: offlineGeocoder.reverseGeocode(point)
+            ?: bundledIndexProvider().nearest(point, maxDistanceMeters = 18_000.0)
+
         if (resolved != null) {
             synchronized(cacheLock) { reverseCache[rKey] = resolved }
         }
@@ -348,36 +378,107 @@ class HybridOsmGeocoder(
 
             val addr = obj.optJSONObject("address")
             val road = addr?.optString("road", "").orEmpty()
+                .ifBlank { addr?.optString("pedestrian", "").orEmpty() }
+                .ifBlank { addr?.optString("footway", "").orEmpty() }
+                .ifBlank { addr?.optString("cycleway", "").orEmpty() }
+                .ifBlank { addr?.optString("path", "").orEmpty() }
+                .ifBlank { addr?.optString("square", "").orEmpty() }
             val house = addr?.optString("house_number", "").orEmpty()
             val streetFull = listOf(road, house).filter { it.isNotBlank() }.joinToString(" ")
+            val neighbourhood = addr?.optString("neighbourhood", "").orEmpty()
+                .ifBlank { addr?.optString("suburb", "").orEmpty() }
+                .ifBlank { addr?.optString("quarter", "").orEmpty() }
+            val postcode = addr?.optString("postcode", "").orEmpty()
             val city = addr?.optString("city", "").orEmpty()
                 .ifBlank { addr?.optString("town", "").orEmpty() }
                 .ifBlank { addr?.optString("village", "").orEmpty() }
                 .ifBlank { addr?.optString("municipality", "").orEmpty() }
             val country = addr?.optString("country", "").orEmpty()
 
+            val buildingOrPoi = addr?.optString("amenity", "").orEmpty()
+                .ifBlank { addr?.optString("shop", "").orEmpty() }
+                .ifBlank { addr?.optString("tourism", "").orEmpty() }
+                .ifBlank { addr?.optString("building", "").orEmpty() }
+                .ifBlank { addr?.optString("office", "").orEmpty() }
+                .ifBlank { addr?.optString("leisure", "").orEmpty() }
+
             val rawName = obj.optString("name", "").trim()
             val displayName = obj.optString("display_name", "").trim()
             val name = rawName
+                .ifBlank { buildingOrPoi }
                 .ifBlank { streetFull }
+                .ifBlank { neighbourhood }
+                .ifBlank { city }
                 .ifBlank { displayName.substringBefore(',').trim() }
             if (name.isBlank()) return null
 
             val kindLabel = type.replace('_', ' ')
-                .takeIf { it.isNotBlank() && it != "administrative" && it != "yes" }
+                .takeIf { it.isNotBlank() && it != "administrative" && it != "yes" && it != "house" && it != "unclassified" }
                 ?.replaceFirstChar { it.uppercase() }
 
+            val cityWithPost = listOf(postcode, city).filter { it.isNotBlank() }.joinToString(" ")
             val subtitle = buildList {
-                if (kindLabel != null) add(kindLabel)
                 if (streetFull.isNotBlank() && !streetFull.equals(name, ignoreCase = true)) add(streetFull)
-                if (city.isNotBlank() && !city.equals(name, ignoreCase = true)) add(city)
-                if (country.isNotBlank()) add(country)
-            }.joinToString(" · ").ifBlank { displayName.substringAfter(',', "").trim().take(60) }
+                if (neighbourhood.isNotBlank() && !neighbourhood.equals(name, ignoreCase = true) && !neighbourhood.equals(city, ignoreCase = true)) {
+                    add(neighbourhood)
+                }
+                if (cityWithPost.isNotBlank() && !city.equals(name, ignoreCase = true)) add(cityWithPost)
+                if (country.isNotBlank() && size < 3) add(country)
+                if (isEmpty() && kindLabel != null) add(kindLabel)
+            }.joinToString(" · ").ifBlank { displayName.substringAfter(',', "").trim().take(64) }
 
             return PlaceSearchResult(
                 name = name,
                 subtitle = subtitle.ifBlank { "OpenStreetMap" },
                 location = GeoPoint(lat = lat, lon = lon),
+                isBusiness = isBusiness,
+                isOffline = false,
+            )
+        }
+
+        fun parsePhotonReverseJson(jsonText: String, overridePoint: GeoPoint): PlaceSearchResult? {
+            val root = JSONObject(jsonText)
+            val features = root.optJSONArray("features") ?: return null
+            if (features.length() == 0) return null
+            val feat = features.optJSONObject(0) ?: return null
+            val props = feat.optJSONObject("properties") ?: return null
+
+            val rawName = props.optString("name", "").trim()
+            val street = props.optString("street", "").trim()
+            val house = props.optString("housenumber", "").trim()
+            val streetFull = listOf(street, house).filter { it.isNotBlank() }.joinToString(" ")
+            val district = props.optString("district", "").trim()
+                .ifBlank { props.optString("locality", "").trim() }
+            val postcode = props.optString("postcode", "").trim()
+            val city = props.optString("city", "").trim()
+                .ifBlank { props.optString("county", "").trim() }
+            val country = props.optString("country", "").trim()
+            val osmKey = props.optString("osm_key", "").lowercase()
+            val osmValue = props.optString("osm_value", "").lowercase()
+
+            val primary = rawName
+                .ifBlank { streetFull }
+                .ifBlank { district }
+                .ifBlank { city }
+            if (primary.isBlank()) return null
+
+            val cityWithPost = listOf(postcode, city).filter { it.isNotBlank() }.joinToString(" ")
+            val subtitle = buildList {
+                if (streetFull.isNotBlank() && !streetFull.equals(primary, ignoreCase = true)) add(streetFull)
+                if (district.isNotBlank() && !district.equals(primary, ignoreCase = true) && !district.equals(city, ignoreCase = true)) {
+                    add(district)
+                }
+                if (cityWithPost.isNotBlank() && !city.equals(primary, ignoreCase = true)) add(cityWithPost)
+                if (country.isNotBlank() && size < 3) add(country)
+            }.joinToString(" · ")
+
+            val isBusiness = osmKey in BUSINESS_CATEGORIES &&
+                osmValue !in setOf("fuel", "parking", "motorcycle_parking", "residential")
+
+            return PlaceSearchResult(
+                name = primary,
+                subtitle = subtitle.ifBlank { "OpenStreetMap" },
+                location = overridePoint,
                 isBusiness = isBusiness,
                 isOffline = false,
             )

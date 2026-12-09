@@ -79,4 +79,58 @@ class PhotonParserTest {
         assertEquals("Évora", BuiltInGazetteer.search("Evor", near = lisbon).first().name)
         assertEquals("Serra da Arrábida", BuiltInGazetteer.search("Arrab", near = lisbon).first().name)
     }
+
+    @Test
+    fun parsesNominatimAndPhotonReverseGeocodeDownToBuildingAndStreet() {
+        val pt = io.github.z1d0v.kawahari.core.model.GeoPoint(38.7106, -9.1422)
+        val nominatimBuilding = org.json.JSONObject(
+            """
+            {
+              "lat": "38.7106",
+              "lon": "-9.1422",
+              "category": "amenity",
+              "type": "cafe",
+              "name": "A Brasileira",
+              "display_name": "A Brasileira, 120, Rua Garrett, Chiado, Lisboa, 1200-205, Portugal",
+              "address": {
+                "amenity": "A Brasileira",
+                "house_number": "120",
+                "road": "Rua Garrett",
+                "neighbourhood": "Chiado",
+                "city": "Lisboa",
+                "postcode": "1200-205",
+                "country": "Portugal"
+              }
+            }
+            """.trimIndent(),
+        )
+        val nomHit = HybridOsmGeocoder.parseNominatimSingle(nominatimBuilding, overridePoint = pt)
+        assertEquals("A Brasileira", nomHit?.name)
+        assertTrue("Expected full street in subtitle: ${nomHit?.subtitle}", nomHit!!.subtitle.contains("Rua Garrett 120"))
+        assertTrue("Expected postcode + city in subtitle: ${nomHit.subtitle}", nomHit.subtitle.contains("1200-205 Lisboa"))
+
+        val photonReverse = """
+            {
+              "type": "FeatureCollection",
+              "features": [
+                {
+                  "type": "Feature",
+                  "geometry": { "type": "Point", "coordinates": [-9.1370, 38.7115] },
+                  "properties": {
+                    "street": "Rua Augusta",
+                    "housenumber": "112",
+                    "postcode": "1100-053",
+                    "city": "Lisboa",
+                    "country": "Portugal",
+                    "osm_key": "building",
+                    "osm_value": "yes"
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val phHit = HybridOsmGeocoder.parsePhotonReverseJson(photonReverse, overridePoint = pt)
+        assertEquals("Rua Augusta 112", phHit?.name)
+        assertEquals("1100-053 Lisboa · Portugal", phHit?.subtitle)
+    }
 }

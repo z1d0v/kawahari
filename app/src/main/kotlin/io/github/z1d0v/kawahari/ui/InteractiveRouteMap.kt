@@ -1,5 +1,6 @@
 package io.github.z1d0v.kawahari.ui
 
+import android.graphics.RectF
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,11 +68,40 @@ import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
 import java.io.File
 import java.util.Locale
 
 private const val ONLINE_DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/dark"
 private const val ONLINE_LIGHT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+
+/**
+ * Instant 0-ms map hit-test result extracted from the rendered MapLibre vector tiles
+ * right under the rider's finger (works 100% offline with PMTiles and online with OpenFreeMap).
+ */
+data class MapPickedLocation(
+    val point: GeoPoint,
+    val primaryName: String? = null,
+    val streetName: String? = null,
+    val houseNumber: String? = null,
+    val placeHint: String? = null,
+    val kind: String? = null,
+    val hitBuilding: Boolean = false,
+) {
+    fun immediateTitle(): String? = when {
+        !primaryName.isNullOrBlank() -> primaryName
+        !streetName.isNullOrBlank() && !houseNumber.isNullOrBlank() -> "$streetName $houseNumber"
+        !streetName.isNullOrBlank() -> streetName
+        !placeHint.isNullOrBlank() -> placeHint
+        else -> null
+    }
+
+    fun immediateStreetAddress(): String? = when {
+        !streetName.isNullOrBlank() && !houseNumber.isNullOrBlank() -> "$streetName $houseNumber"
+        !streetName.isNullOrBlank() -> streetName
+        else -> null
+    }
+}
 
 /**
  * Full-bleed interactive MapLibre planning map (CoMaps / Waze ergonomics):
@@ -94,14 +125,16 @@ fun InteractiveRouteMap(
     routeLineHex: String = "#1EA7FF",
     routeCasingHex: String = "#061E3A",
     controlsBottomPadding: Dp = 200.dp,
-    onMapTap: (GeoPoint) -> Unit,
-    onMapLongPress: (GeoPoint) -> Unit = onMapTap,
+    onMapTap: (MapPickedLocation) -> Unit,
+    onMapLongPress: (MapPickedLocation) -> Unit = onMapTap,
     onRequestLocationPermission: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptic = LocalHapticFeedback.current
+    val latestOnMapTap by rememberUpdatedState(onMapTap)
+    val latestOnMapLongPress by rememberUpdatedState(onMapLongPress)
     val offlineFile = pmTilesFile?.takeIf { it.isFile && it.length() > 0L }
     val hasOfflineTiles = offlineFile != null
     val initialCenter = userLocation ?: fallbackCenter
@@ -170,11 +203,13 @@ fun InteractiveRouteMap(
                     mapBearing = map.cameraPosition.bearing.toFloat()
                 }
                 map.addOnMapClickListener { latLng ->
-                    onMapTap(GeoPoint(lat = latLng.latitude, lon = latLng.longitude))
+                    val picked = inspectRenderedFeatureAt(map, latLng, context.resources.displayMetrics.density)
+                    latestOnMapTap(picked)
                     true
                 }
                 map.addOnMapLongClickListener { latLng ->
-                    onMapLongPress(GeoPoint(lat = latLng.latitude, lon = latLng.longitude))
+                    val picked = inspectRenderedFeatureAt(map, latLng, context.resources.displayMetrics.density)
+                    latestOnMapLongPress(picked)
                     true
                 }
             }
@@ -702,4 +737,135 @@ private fun buildRoutesFeatureCollection(list: List<RouteBenchmark>): String {
         """{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":$coords}}"""
     }
     return """{"type":"FeatureCollection","features":[${features.joinToString(",")}]}"""
+}
+
+private val ROAD_CLASSES = setOf(
+    "motorway", "trunk", "primary", "secondary", "tertiary", "minor",
+    "service", "street", "residential", "pedestrian", "track", "path",
+    "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link",
+    "bridge", "tunnel", "pier", "raceway",
+)
+
+private val PLACE_CLASSES = setOf(
+    "neighbourhood", "neighborhood", "suburb", "quarter", "hamlet",
+    "village", "town", "city", "island", "park", "state",
+)
+
+private fun Feature.firstNonBlankProp(vararg keys: String): String? {
+    for (k in keys) {
+        if (!hasProperty(k)) continue
+        val v = runCatching { getStringProperty(k) }.getOrNull()?.trim()
+        if (!v.isNullOrBlank()) return v
+    }
+    return null
+}
+
+private fun inspectRenderedFeatureAt(
+    map: MapLibreMap,
+    latLng: LatLng,
+    density: Float,
+): MapPickedLocation {
+    val point = GeoPoint(lat = latLng.latitude, lon = latLng.longitude)
+    val screen = runCatching { map.projection.toScreenLocation(latLng) }.getOrNull()
+        ?: return MapPickedLocation(point = point)
+
+    val tightR = 22f * density.coerceAtLeast(1f)
+    val tightBox = RectF(screen.x - tightR, screen.y - tightR, screen.x + tightR, screen.y + tightR)
+    val tightFeatures = runCatching { map.queryRenderedFeatures(tightBox) }.getOrDefault(emptyList())
+
+    var poiName: String? = null
+    var poiKind: String? = null
+    var streetName: String? = null
+    var houseNumber: String? = null
+    var placeHint: String? = null
+    var hitBuilding = false
+
+    fun scanFeatures(features: List<Feature>, allowPoi: Boolean) {
+        for (f in features) {
+            val props = f.properties() ?: continue
+            if (props.size() == 0) continue
+
+            val cls = f.firstNonBlankProp("class", "type")?.lowercase().orEmpty()
+            val sub = f.firstNonBlankProp("subclass", "amenity", "shop", "tourism", "leisure", "office")?.lowercase().orEmpty()
+            val name = f.firstNonBlankProp("name", "name:pt", "name:en", "name:latin", "name_en")
+            val ref = f.firstNonBlankProp("ref")
+            val house = f.firstNonBlankProp("housenumber", "addr:housenumber", "house_number")
+            val addrStreet = f.firstNonBlankProp("addr:street")
+
+            if (houseNumber == null && !house.isNullOrBlank()) {
+                houseNumber = house
+            }
+            if (streetName == null && !addrStreet.isNullOrBlank()) {
+                streetName = addrStreet
+            }
+            if (!hitBuilding && (cls == "building" || f.hasProperty("render_height") || f.hasProperty("building"))) {
+                hitBuilding = true
+                if (allowPoi && poiName == null && !name.isNullOrBlank()) {
+                    poiName = name
+                    poiKind = "Building"
+                }
+            }
+
+            if (cls in ROAD_CLASSES || f.hasProperty("highway")) {
+                if (streetName == null) {
+                    streetName = name ?: ref
+                }
+                continue
+            }
+
+            if (cls in PLACE_CLASSES) {
+                if (placeHint == null && !name.isNullOrBlank()) {
+                    placeHint = name
+                }
+                continue
+            }
+
+            if (allowPoi && poiName == null && !name.isNullOrBlank() && (sub.isNotBlank() || cls.isNotBlank())) {
+                // Skip generic water/landcover/boundary names unless nothing else matches
+                if (cls !in setOf("ocean", "sea", "water", "country", "continent", "boundary", "landcover", "landuse")) {
+                    poiName = name
+                    val rawKind = sub.ifBlank { cls }
+                    poiKind = rawKind.replace('_', ' ')
+                        .takeIf { it.isNotBlank() && it != "yes" }
+                        ?.replaceFirstChar { it.uppercase() }
+                }
+            }
+        }
+    }
+
+    scanFeatures(tightFeatures, allowPoi = true)
+
+    // If we tapped on a building or house number without catching the adjacent street label,
+    // widen slightly to pick up the street name rendered right next to the building.
+    if (streetName == null || placeHint == null) {
+        val wideR = 54f * density.coerceAtLeast(1f)
+        val wideBox = RectF(screen.x - wideR, screen.y - wideR, screen.x + wideR, screen.y + wideR)
+        val wideFeatures = runCatching { map.queryRenderedFeatures(wideBox) }.getOrDefault(emptyList())
+        scanFeatures(wideFeatures, allowPoi = false)
+    }
+
+    val primary = poiName
+        ?: when {
+            streetName != null && houseNumber != null -> "$streetName $houseNumber"
+            streetName != null -> streetName
+            else -> placeHint
+        }
+
+    val kind = poiKind
+        ?: when {
+            hitBuilding -> "Building"
+            streetName != null -> "Street"
+            placeHint != null -> "Area"
+            else -> null
+        }
+
+    return MapPickedLocation(
+        point = point,
+        primaryName = primary,
+        streetName = streetName,
+        houseNumber = houseNumber,
+        placeHint = placeHint,
+        kind = kind,
+        hitBuilding = hitBuilding,
+    )
 }

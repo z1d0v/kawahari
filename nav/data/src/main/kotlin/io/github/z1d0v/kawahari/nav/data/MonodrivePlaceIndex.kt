@@ -173,6 +173,47 @@ class MonodrivePlaceIndex(
         return out
     }
 
+    /**
+     * Sub-millisecond offline nearest-place lookup over the bundled primitive lat/lon arrays.
+     * Used as a zero-network reverse-geocode fallback when tapping/long-pressing the map offline.
+     */
+    fun nearest(point: GeoPoint, maxDistanceMeters: Double = 15_000.0): PlaceSearchResult? {
+        if (size == 0) return null
+        val degPad = (maxDistanceMeters / 111_000.0) * 1.35
+        val pLat = point.lat
+        val pLon = point.lon
+        var bestIdx = -1
+        var bestDist = maxDistanceMeters
+
+        for (i in 0 until size) {
+            val dLat = kotlin.math.abs(lats[i] - pLat)
+            if (dLat > degPad) continue
+            val dLon = kotlin.math.abs(lons[i] - pLon)
+            if (dLon > degPad * 1.6) continue
+            val dist = point.distanceMetersTo(GeoPoint(lat = lats[i], lon = lons[i]))
+            if (dist < bestDist) {
+                bestDist = dist
+                bestIdx = i
+            }
+        }
+        if (bestIdx < 0) return null
+        val placeName = names[bestIdx]
+        val sub = prettySubtitle(subtitles[bestIdx])
+        val isExact = bestDist <= 180.0
+        val kmStr = if (bestDist >= 1000.0) {
+            String.format(java.util.Locale.US, "%.1f km", bestDist / 1000.0)
+        } else {
+            "${bestDist.toInt()} m"
+        }
+        return PlaceSearchResult(
+            name = if (isExact) placeName else "Near $placeName",
+            subtitle = if (isExact) sub else "$sub · $kmStr away",
+            location = point,
+            isOffline = true,
+            isBusiness = !isPlaceCategory(subtitles[bestIdx]),
+        )
+    }
+
     private fun lowerBound(prefix: String): Int {
         var lo = 0
         var hi = size

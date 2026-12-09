@@ -2,6 +2,17 @@
 
 All notable changes to **Kawahari (川針)** are documented in this file.
 
+## [0.9.6] - 2026-12-09
+
+### Added
+
+- **Instant Building, POI & Street Address Resolution on Map Long-Press / Tap:** Tapping or long-pressing anywhere on the Plan map now inspects rendered MapLibre vector tiles (`queryRenderedFeatures`) at **0 ms** for the exact building, POI, house number, or street under your finger (works both online and 100% offline with PMTiles), then enriches it with full street address, house number, postcode, and city via **Nominatim (`zoom=18`)**, automatic **Komoot Photon reverse** fallback, local SQLite FTS, and the bundled 22,907-place `MonodrivePlaceIndex`. Long-pressing to pick Home or Work also resolves and stores the real street address instead of raw coordinates.
+
+### Fixed
+
+- **Permanent Consistent APK Signing Certificate (Obtainium Updates Fixed):** Replaced ephemeral GitHub runner debug keys with a persistent Kawahari signing keystore (stored in GitHub Actions secrets and matched locally) and fixed the GitHub Actions workflow condition so CI publishes cleanly signed APKs — every future release updates seamlessly in-place via **Obtainium** with zero `"signing certificate mismatch"` or `"failureConflict"` errors.
+- **Never Stuck on "Resolving address…":** Added a subtle live spinner on the Place Preview card while reverse-geocoding and clean fallbacks when completely offline in remote areas.
+
 ## [0.9.5] - 2026-12-09
 
 ### Fixed
@@ -77,6 +88,7 @@ First public pre-1.0 release of **Kawahari (川針)** — offline-first Android 
 - **Read-Only Bike Invariant:** Write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
 - **Zero VIN Storage:** Hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
 
+[0.9.6]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.6
 [0.9.5]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.5
 [0.9.4]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.4
 [0.9.3]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.3

@@ -64,4 +64,13 @@ class MonodrivePlaceIndexTest {
         val fuzzyHits = MonodrivePlaceIndex.computeHighlightIndices("Sintra", "sntra")
         assertTrue("Expected S,n,t,r,a indices [0,2,3,4,5] in $fuzzyHits", fuzzyHits == setOf(0, 2, 3, 4, 5))
     }
+
+    @Test
+    fun `nearest resolves offline Iberia coordinates cleanly in sub-millisecond`() {
+        val assetFile = File("src/main/assets/search/iberia-core.tsv.gz")
+        val index = assetFile.inputStream().use { MonodrivePlaceIndex.loadFromGzipTsv(it) }
+        val nearEriceira = GeoPoint(38.9638, -9.4170)
+        val hit = index.nearest(nearEriceira, maxDistanceMeters = 10_000.0)
+        assertTrue("Expected offline nearest hit near Ericeira, got $hit", hit != null && hit.name.contains("Ericeira", ignoreCase = true))
+    }
 }

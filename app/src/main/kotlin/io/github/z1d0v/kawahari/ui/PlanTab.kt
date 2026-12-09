@@ -86,6 +86,7 @@ fun PlanTab(
     var editingFavorites by remember { mutableStateOf(false) }
     var pickingFavoriteSlot by remember { mutableStateOf<String?>(null) }
     var previewPlace by remember { mutableStateOf<PlaceSearchResult?>(null) }
+    var previewPicked by remember { mutableStateOf<MapPickedLocation?>(null) }
     var previewResolving by remember { mutableStateOf(false) }
     var dismissedBorderRegionId by remember { mutableStateOf<String?>(null) }
     var addViaMode by remember { mutableStateOf(false) }
@@ -208,13 +209,123 @@ fun PlanTab(
         searchBusy = false
     }
 
-    // Reverse-geocode tapped map pins
-    LaunchedEffect(previewPlace?.location?.lat, previewPlace?.location?.lon) {
-        val pin = previewPlace?.location ?: return@LaunchedEffect
+    fun beginPinPreview(picked: MapPickedLocation) {
+        val coordStr = String.format(Locale.US, "%.5f, %.5f", picked.point.lat, picked.point.lon)
+        val instantTitle = picked.immediateTitle()
+        val instantSubtitle = if (instantTitle != null) {
+            listOfNotNull(
+                picked.kind?.takeIf { !it.equals(instantTitle, ignoreCase = true) },
+                picked.immediateStreetAddress()?.takeIf { !it.equals(instantTitle, ignoreCase = true) },
+                picked.placeHint?.takeIf { !it.equals(instantTitle, ignoreCase = true) },
+            ).distinct().joinToString(" · ").ifBlank { "Finding full address…" }
+        } else {
+            "Finding address · $coordStr"
+        }
+        previewPicked = picked
+        previewResolving = true
+        previewPlace = PlaceSearchResult(
+            name = instantTitle ?: if (picked.hitBuilding) "Selected Building" else "Locating address…",
+            subtitle = instantSubtitle,
+            location = picked.point,
+            isOffline = false,
+        )
+    }
+
+    fun savePickedFavoriteSlot(slot: String, picked: MapPickedLocation) {
+        val pt = picked.point
+        val fallbackLabel = picked.immediateTitle()
+            ?: String.format(Locale.US, "%.4f, %.4f", pt.lat, pt.lon)
+        val placeTitle = if (slot == "HOME") "Home" else "Work"
+        val initialSaved = SavedPlace(name = placeTitle, subtitle = fallbackLabel, location = pt)
+        if (slot == "HOME") container.placesStore.setHome(initialSaved)
+        else container.placesStore.setWork(initialSaved)
+        scope.launch {
+            val rev = container.offlineGeocoder.reverseGeocode(pt)
+            if (rev != null) {
+                val prettyAddr = listOf(rev.name, rev.subtitle)
+                    .filter { it.isNotBlank() && it != "OpenStreetMap" }
+                    .distinct()
+                    .joinToString(" · ")
+                    .ifBlank { fallbackLabel }
+                val updated = SavedPlace(name = placeTitle, subtitle = prettyAddr, location = pt)
+                if (slot == "HOME") container.placesStore.setHome(updated)
+                else container.placesStore.setWork(updated)
+            }
+        }
+        pickingFavoriteSlot = null
+        editingFavorites = false
+        closeSearch(clearText = true)
+    }
+
+    // Reverse-geocode tapped / long-pressed map pins and merge with instant MapLibre vector-tile hits
+    LaunchedEffect(previewPicked, previewResolving) {
+        val picked = previewPicked ?: return@LaunchedEffect
         if (!previewResolving) return@LaunchedEffect
+        val pin = picked.point
+        val coordStr = String.format(Locale.US, "%.5f, %.5f", pin.lat, pin.lon)
         val resolved = container.offlineGeocoder.reverseGeocode(pin)
-        if (resolved != null && previewPlace?.location == pin) {
-            previewPlace = resolved
+        if (previewPlace?.location == pin) {
+            val tileTitle = picked.immediateTitle()
+            val merged: PlaceSearchResult = when {
+                resolved != null && !resolved.isOffline -> {
+                    val hasSpecificTilePoi = !picked.primaryName.isNullOrBlank() &&
+                        picked.kind != null &&
+                        picked.kind != "Street" &&
+                        picked.kind != "Area" &&
+                        picked.kind != "Building" &&
+                        !resolved.name.equals(picked.primaryName, ignoreCase = true) &&
+                        !resolved.subtitle.contains(picked.primaryName, ignoreCase = true)
+                    if (hasSpecificTilePoi) {
+                        resolved.copy(
+                            name = picked.primaryName!!,
+                            subtitle = listOf(resolved.name, resolved.subtitle)
+                                .filter { it.isNotBlank() }
+                                .distinct()
+                                .joinToString(" · "),
+                        )
+                    } else {
+                        resolved
+                    }
+                }
+                resolved != null && resolved.isOffline -> {
+                    if (tileTitle != null && !tileTitle.equals(resolved.name, ignoreCase = true)) {
+                        PlaceSearchResult(
+                            name = tileTitle,
+                            subtitle = listOfNotNull(
+                                picked.kind,
+                                resolved.name,
+                                resolved.subtitle,
+                            ).distinct().joinToString(" · "),
+                            location = pin,
+                            isOffline = true,
+                        )
+                    } else {
+                        resolved
+                    }
+                }
+                tileTitle != null -> {
+                    PlaceSearchResult(
+                        name = tileTitle,
+                        subtitle = listOfNotNull(
+                            picked.kind,
+                            picked.immediateStreetAddress()?.takeIf { !it.equals(tileTitle, ignoreCase = true) },
+                            picked.placeHint?.takeIf { !it.equals(tileTitle, ignoreCase = true) },
+                            coordStr,
+                        ).distinct().joinToString(" · "),
+                        location = pin,
+                        isOffline = true,
+                    )
+                }
+                else -> {
+                    PlaceSearchResult(
+                        name = if (picked.hitBuilding) "Building" else "Dropped Pin",
+                        subtitle = coordStr,
+                        location = pin,
+                        isOffline = true,
+                    )
+                }
+            }
+            previewPlace = merged
         }
         previewResolving = false
     }
@@ -322,18 +433,11 @@ fun PlanTab(
             routeLineHex = prefs.routeLineColor.lineHex,
             routeCasingHex = prefs.routeLineColor.casingHex,
             controlsBottomPadding = mapControlsBottomPad,
-            onMapTap = { tapped ->
+            onMapTap = { picked ->
+                val tapped = picked.point
                 val slot = pickingFavoriteSlot
                 if (slot != null) {
-                    val label = String.format(Locale.US, "%.4f, %.4f", tapped.lat, tapped.lon)
-                    if (slot == "HOME") {
-                        container.placesStore.setHome(SavedPlace(name = "Home", subtitle = label, location = tapped))
-                    } else {
-                        container.placesStore.setWork(SavedPlace(name = "Work", subtitle = label, location = tapped))
-                    }
-                    pickingFavoriteSlot = null
-                    editingFavorites = false
-                    closeSearch(clearText = true)
+                    savePickedFavoriteSlot(slot, picked)
                     return@InteractiveRouteMap
                 }
                 if (searchOpen) {
@@ -350,40 +454,20 @@ fun PlanTab(
                         vias = routingState.viaPoints + tapped,
                     )
                 } else {
-                    previewResolving = true
-                    previewPlace = PlaceSearchResult(
-                        name = String.format(Locale.US, "Pin %.4f, %.4f", tapped.lat, tapped.lon),
-                        subtitle = "Resolving address…",
-                        location = tapped,
-                        isOffline = false,
-                    )
+                    beginPinPreview(picked)
                 }
             },
-            onMapLongPress = { pressed ->
+            onMapLongPress = { picked ->
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 val slot = pickingFavoriteSlot
                 if (slot != null) {
-                    val label = String.format(Locale.US, "%.4f, %.4f", pressed.lat, pressed.lon)
-                    if (slot == "HOME") {
-                        container.placesStore.setHome(SavedPlace(name = "Home", subtitle = label, location = pressed))
-                    } else {
-                        container.placesStore.setWork(SavedPlace(name = "Work", subtitle = label, location = pressed))
-                    }
-                    pickingFavoriteSlot = null
-                    editingFavorites = false
-                    closeSearch(clearText = true)
+                    savePickedFavoriteSlot(slot, picked)
                     return@InteractiveRouteMap
                 }
                 closeSearch(clearText = false)
                 showSavedDrawer = false
                 showAudioPicker = false
-                previewResolving = true
-                previewPlace = PlaceSearchResult(
-                    name = String.format(Locale.US, "Pin %.4f, %.4f", pressed.lat, pressed.lon),
-                    subtitle = "Resolving address…",
-                    location = pressed,
-                    isOffline = false,
-                )
+                beginPinPreview(picked)
             },
             onRequestLocationPermission = onRequestLocationPermission,
             modifier = Modifier.fillMaxSize(),
@@ -522,16 +606,29 @@ fun PlanTab(
                 place = activePreview,
                 origin = origin,
                 isStarred = container.placesStore.isFavorite(activePreview.location),
-                onClose = { previewPlace = null },
+                isResolving = previewResolving,
+                onClose = {
+                    previewPlace = null
+                    previewPicked = null
+                    previewResolving = false
+                },
                 onRoute = {
                     val target = activePreview
                     previewPlace = null
+                    previewPicked = null
+                    previewResolving = false
                     startRouteTo(target.name, target.location, target.subtitle)
                 },
                 onToggleStar = { container.placesStore.toggleFavorite(activePreview.name, activePreview.subtitle, activePreview.location) },
                 onSetHome = {
-                    container.placesStore.setHome(SavedPlace(name = "Home", subtitle = activePreview.name, location = activePreview.location))
+                    val homeSub = listOf(activePreview.name, activePreview.subtitle)
+                        .filter { it.isNotBlank() && it != "OpenStreetMap" }
+                        .distinct()
+                        .joinToString(" · ")
+                    container.placesStore.setHome(SavedPlace(name = "Home", subtitle = homeSub, location = activePreview.location))
                     previewPlace = null
+                    previewPicked = null
+                    previewResolving = false
                 },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )

@@ -1,4 +1,4 @@
-# <img src="assets/kawahari-logo.svg" width="36" height="36" align="absmiddle" alt="Kawahari logo" /> Kawahari (川針)
+# <img src="assets/kawahari-logo.svg" width="32" height="32" align="absmiddle" alt="Kawahari logo" /> Kawahari (川針)
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-52B030.svg)](LICENSE)
 [![Android API 29+](https://img.shields.io/badge/Android-10%2B%20(API%2029%2B)-3DDC84.svg)](app/build.gradle.kts)

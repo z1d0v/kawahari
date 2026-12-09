@@ -120,14 +120,19 @@ class BRouterProfileParseTest {
             val rc = RoutingContext().apply {
                 localFunction = profileFile.absolutePath
                 turnInstructionMode = 2
+                memoryclass = 256
+                carMode = true
                 keyValues = hashMapOf(
                     "avoid_motorways" to if (avoidMway) "1" else "0",
                     "avoid_unpaved" to "1",
                 )
             }
+            val t0 = System.nanoTime()
             val engine = RoutingEngine(null, null, iberiaRouting, listOf(start, end), rc, RoutingEngine.BROUTER_ENGINEMODE_ROUTING)
             engine.doRun(20_000L)
+            val ms = (System.nanoTime() - t0) / 1_000_000L
             assertNull("BRouter failed (avoid=$avoidMway): ${engine.errorMessage}", engine.errorMessage)
+            println("[brouter-bench] Lisbon->Ericeira fastest avoidMway=$avoidMway -> ${engine.foundTrack!!.distance / 1000.0} km in ${ms} ms")
             return engine.foundTrack!!.distance
         }
 
@@ -135,6 +140,52 @@ class BRouterProfileParseTest {
         val withoutHighway = runWithAvoid(true)
         assertTrue("withHighway=$withHighway, withoutHighway=$withoutHighway", withHighway > 30_000 && withoutHighway > 30_000)
         assertNotEquals("avoid_motorways=1 should compute a different route than motorway-allowed fastest", withHighway, withoutHighway)
+    }
+
+    @Test
+    fun `long Portugal routes compute quickly without pass0 timeout when iberia pack exists`() {
+        val iberiaRouting = File("../../tools/map-pipeline/out/iberia/routing")
+        if (!iberiaRouting.isDirectory || !File(iberiaRouting, "W10_N35.rd5").isFile || !File(iberiaRouting, "W10_N40.rd5").isFile) {
+            return
+        }
+        val lisbon = OsmNodeNamed().apply {
+            name = "Lisbon"
+            ilon = BRouterOfflineRouter.toBRouterLon(-9.1393)
+            ilat = BRouterOfflineRouter.toBRouterLat(38.7223)
+        }
+        val porto = OsmNodeNamed().apply {
+            name = "Porto"
+            ilon = BRouterOfflineRouter.toBRouterLon(-8.6291)
+            ilat = BRouterOfflineRouter.toBRouterLat(41.1579)
+        }
+        val faro = OsmNodeNamed().apply {
+            name = "Faro"
+            ilon = BRouterOfflineRouter.toBRouterLon(-7.9304)
+            ilat = BRouterOfflineRouter.toBRouterLat(37.0194)
+        }
+        val cases = listOf(
+            Triple("Lisbon->Porto", porto, "motorcycle-fastest.brf"),
+            Triple("Lisbon->Porto", porto, "motorcycle-curvy.brf"),
+            Triple("Lisbon->Faro", faro, "motorcycle-fastest.brf"),
+            Triple("Lisbon->Faro", faro, "motorcycle-curvy.brf"),
+        )
+        for ((label, dest, profileName) in cases) {
+            val rc = RoutingContext().apply {
+                localFunction = File("src/main/assets/routing/$profileName").absolutePath
+                turnInstructionMode = 2
+                memoryclass = 256
+                carMode = true
+                keyValues = hashMapOf("avoid_motorways" to "0", "avoid_unpaved" to "1")
+            }
+            val t0 = System.nanoTime()
+            val engine = RoutingEngine(null, null, iberiaRouting, listOf(lisbon, dest), rc, RoutingEngine.BROUTER_ENGINEMODE_ROUTING)
+            engine.doRun(25_000L)
+            val ms = (System.nanoTime() - t0) / 1_000_000L
+            assertNull("$label ($profileName) failed after ${ms}ms: ${engine.errorMessage}", engine.errorMessage)
+            val km = engine.foundTrack!!.distance / 1000.0
+            println("[brouter-bench] $label ($profileName) -> $km km in ${ms} ms")
+            assertTrue("$label ($profileName) took too long: ${ms}ms", ms < 15_000L)
+        }
     }
 
     @Test

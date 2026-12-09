@@ -4,11 +4,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 data class DownloadProgress(
     val active: Boolean = false,
@@ -22,6 +25,31 @@ data class DownloadProgress(
 ) {
     val fraction: Float
         get() = if (totalBytes > 0L) (bytesDownloaded.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
+
+    /** Smooth 0f..1f progress across all files in a multi-tile region download. */
+    val overallFraction: Float
+        get() {
+            if (!active) return 0f
+            val steps = totalSteps.coerceAtLeast(1)
+            val completed = (stepIndex - 1).coerceAtLeast(0)
+            return ((completed + fraction) / steps.toFloat()).coerceIn(0f, 1f)
+        }
+
+    val percentInt: Int
+        get() = (overallFraction * 100f).toInt().coerceIn(0, 100)
+
+    val sizeSummary: String
+        get() {
+            val doneMb = bytesDownloaded / (1024.0 * 1024.0)
+            return if (totalBytes > 0L) {
+                val totMb = totalBytes / (1024.0 * 1024.0)
+                String.format(Locale.US, "%.1f / %.1f MB", doneMb, totMb)
+            } else if (bytesDownloaded > 0L) {
+                String.format(Locale.US, "%.1f MB", doneMb)
+            } else {
+                "Connecting…"
+            }
+        }
 }
 
 /**
@@ -38,6 +66,12 @@ class MapPackDownloader(
         .build()
     private val _progress = MutableStateFlow(DownloadProgress())
     val progress: StateFlow<DownloadProgress> = _progress
+    private val activeCall = AtomicReference<Call?>(null)
+
+    fun cancelActiveDownload() {
+        activeCall.getAndSet(null)?.cancel()
+        _progress.value = DownloadProgress(active = false, label = "Download cancelled")
+    }
 
     /**
      * One-tap region download.
@@ -210,43 +244,57 @@ class MapPackDownloader(
     ) {
         val tmp = File(target.parentFile, "${target.name}.part")
         val req = Request.Builder().url(url).build()
-        httpClient.newCall(req).execute().use { resp ->
-            check(resp.isSuccessful) { "HTTP ${resp.code} fetching $url" }
-            val body = resp.body ?: error("Empty response body for $url")
-            val total = body.contentLength()
-            var readTotal = 0L
-            val buf = ByteArray(64 * 1024)
+        val call = httpClient.newCall(req)
+        activeCall.set(call)
+        try {
+            call.execute().use { resp ->
+                check(resp.isSuccessful) { "HTTP ${resp.code} fetching $url" }
+                val body = resp.body ?: error("Empty response body for $url")
+                val total = body.contentLength()
+                var readTotal = 0L
+                val buf = ByteArray(64 * 1024)
+                var lastEmitMs = 0L
 
-            _progress.value = DownloadProgress(
-                active = true,
-                activeRegionId = activeRegionId,
-                label = label,
-                bytesDownloaded = 0L,
-                totalBytes = total,
-                stepIndex = stepIndex,
-                totalSteps = totalSteps,
-            )
-            body.byteStream().use { input ->
-                tmp.outputStream().use { output ->
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n <= 0) break
-                        output.write(buf, 0, n)
-                        readTotal += n
-                        _progress.value = DownloadProgress(
-                            active = true,
-                            activeRegionId = activeRegionId,
-                            label = label,
-                            bytesDownloaded = readTotal,
-                            totalBytes = total,
-                            stepIndex = stepIndex,
-                            totalSteps = totalSteps,
-                        )
+                _progress.value = DownloadProgress(
+                    active = true,
+                    activeRegionId = activeRegionId,
+                    label = label,
+                    bytesDownloaded = 0L,
+                    totalBytes = total,
+                    stepIndex = stepIndex,
+                    totalSteps = totalSteps,
+                )
+                body.byteStream().use { input ->
+                    tmp.outputStream().use { output ->
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            output.write(buf, 0, n)
+                            readTotal += n
+                            val nowMs = System.currentTimeMillis()
+                            if (nowMs - lastEmitMs >= 120L || (total > 0L && readTotal >= total)) {
+                                lastEmitMs = nowMs
+                                _progress.value = DownloadProgress(
+                                    active = true,
+                                    activeRegionId = activeRegionId,
+                                    label = label,
+                                    bytesDownloaded = readTotal,
+                                    totalBytes = total,
+                                    stepIndex = stepIndex,
+                                    totalSteps = totalSteps,
+                                )
+                            }
+                        }
                     }
                 }
             }
+            if (target.exists()) target.delete()
+            check(tmp.renameTo(target)) { "Failed to commit ${target.name}" }
+        } finally {
+            activeCall.compareAndSet(call, null)
+            if (tmp.exists() && (!target.exists() || target.length() == 0L)) {
+                tmp.delete()
+            }
         }
-        if (target.exists()) target.delete()
-        check(tmp.renameTo(target)) { "Failed to commit ${target.name}" }
     }
 }

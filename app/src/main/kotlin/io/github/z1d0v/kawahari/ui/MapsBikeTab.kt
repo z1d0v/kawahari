@@ -36,6 +36,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
@@ -71,6 +72,7 @@ import io.github.z1d0v.kawahari.nav.data.DownloadProgress
 import io.github.z1d0v.kawahari.nav.data.RegionCatalog
 import io.github.z1d0v.kawahari.nav.data.RegionCoverageStatus
 import io.github.z1d0v.kawahari.nav.data.RegionSpec
+import io.github.z1d0v.kawahari.service.AppUpdateState
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -90,6 +92,7 @@ fun SettingsAndMapsScreen(
     val rideState by controller.state.collectAsState()
     val mapStats by controller.mapLibreLayer.stats.collectAsState()
     val progress by container.mapPackDownloader.progress.collectAsState()
+    val updateState by container.appUpdateManager.state.collectAsState()
     val gnssActive by controller.gnssLocation.active.collectAsState()
     val liveLocation by controller.gnssLocation.location.collectAsState()
     val gpsProvider by controller.gnssLocation.providerName.collectAsState()
@@ -617,6 +620,15 @@ fun SettingsAndMapsScreen(
         // 6. Offline Storage (always cleanly at the very bottom below Offline Maps)
         StorageMeterCard(usedBytes = usedBytes, freeBytes = freeBytes)
 
+        // 7. GitHub Release Auto-Updater
+        AppUpdateCard(
+            state = updateState,
+            onCheckNow = { scope.launch { container.appUpdateManager.checkForUpdates(silent = false) } },
+            onDownloadAndInstall = { scope.launch { container.appUpdateManager.downloadAndPromptInstall() } },
+            onInstallDownloaded = { container.appUpdateManager.launchSystemInstaller() },
+            onCancelDownload = { container.appUpdateManager.cancelDownload() },
+        )
+
         Text(
             text = "KAWAHARI 川針  v${BuildConfig.VERSION_NAME}",
             fontFamily = KawahariFonts.Mono,
@@ -1075,6 +1087,141 @@ private fun BikeInfoRow(label: String, value: String) {
             fontWeight = FontWeight.SemiBold,
             color = KawahariPalette.TextPrimary,
         )
+    }
+}
+
+@Composable
+private fun AppUpdateCard(
+    state: AppUpdateState,
+    onCheckNow: () -> Unit,
+    onDownloadAndInstall: () -> Unit,
+    onInstallDownloaded: () -> Unit,
+    onCancelDownload: () -> Unit,
+) {
+    MachinedCard(highlighted = state.available != null) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SectionLabel("App Updates (GitHub)")
+            Text(
+                text = "v${BuildConfig.VERSION_NAME}",
+                fontFamily = KawahariFonts.Mono,
+                fontSize = 11.sp,
+                color = KawahariPalette.KawasakiBright,
+            )
+        }
+
+        val info = state.available
+        when {
+            state.downloading -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Downloading ${info?.apkName ?: "update"} · ${state.sizeSummary}",
+                        fontFamily = KawahariFonts.Mono,
+                        fontSize = 11.sp,
+                        color = KawahariPalette.TextPrimary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = if (state.totalBytes > 0L) "${state.percentInt}%" else "…",
+                        fontFamily = KawahariFonts.Mono,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = KawahariPalette.KawasakiBright,
+                    )
+                }
+                if (state.totalBytes > 0L) {
+                    LinearProgressIndicator(
+                        progress = { state.fraction },
+                        color = KawahariPalette.KawasakiBright,
+                        trackColor = KawahariPalette.VoidBlack,
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        color = KawahariPalette.KawasakiBright,
+                        trackColor = KawahariPalette.VoidBlack,
+                        modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                    )
+                }
+                OutlinedButton(
+                    onClick = onCancelDownload,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Cancel Download", color = KawahariPalette.TextSecondary)
+                }
+            }
+            state.downloadedApk != null -> {
+                Text(
+                    text = state.statusText ?: "APK downloaded and SHA-256 verified.",
+                    fontSize = 12.sp,
+                    color = KawahariPalette.KawasakiBright,
+                )
+                Button(
+                    onClick = onInstallDownloaded,
+                    colors = ButtonDefaults.buttonColors(containerColor = KawahariPalette.KawasakiBright, contentColor = Color.Black),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("INSTALL UPDATE", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold)
+                }
+            }
+            info != null -> {
+                val mb = if (info.sizeBytes > 0L) String.format(Locale.US, " (%.0f MB)", info.sizeBytes / (1024.0 * 1024.0)) else ""
+                Text(
+                    text = "New release ${info.tagName} is available on GitHub$mb. Downloads, verifies SHA-256, and opens Android installer.",
+                    fontSize = 12.sp,
+                    color = KawahariPalette.TextPrimary,
+                )
+                Button(
+                    onClick = onDownloadAndInstall,
+                    colors = ButtonDefaults.buttonColors(containerColor = KawahariPalette.KawasakiBright, contentColor = Color.Black),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("DOWNLOAD & INSTALL ${info.tagName}", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold)
+                }
+            }
+            else -> {
+                val msg = when {
+                    state.checking -> "Checking github.com/z1d0v/kawahari/releases…"
+                    state.error != null -> "Check failed: ${state.error}"
+                    state.statusText != null -> state.statusText
+                    else -> "Automatically checks GitHub Releases on launch for newer Kawahari APKs."
+                }
+                Text(
+                    text = msg,
+                    fontSize = 12.sp,
+                    color = if (state.error != null) KawahariPalette.Redline else KawahariPalette.TextSecondary,
+                )
+                if (state.checking) {
+                    LinearProgressIndicator(
+                        color = KawahariPalette.KawasakiBright,
+                        trackColor = KawahariPalette.VoidBlack,
+                        modifier = Modifier.fillMaxWidth().clip(CircleShape),
+                    )
+                } else {
+                    OutlinedButton(
+                        onClick = onCheckNow,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Check for Updates", color = KawahariPalette.TextPrimary)
+                    }
+                }
+            }
+        }
     }
 }
 

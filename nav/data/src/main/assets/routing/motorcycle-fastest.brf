@@ -9,8 +9,8 @@ assign avoid_motorways = false
 assign avoid_unpaved = false
 
 ---context:way
-assign ispaved = or surface=asphalt or surface=paved or surface=concrete or surface=paving_stones surface=
-assign isunpaved = or surface=gravel or surface=dirt or surface=unpaved or surface=sand or surface=mud surface=grass
+assign ispaved = or surface=asphalt or surface=paved or surface=concrete or surface=paving_stones or surface=sett or surface=cobblestone or surface=metal surface=
+assign isunpaved = or surface=gravel or surface=dirt or surface=unpaved or surface=sand or surface=mud or surface=grass or surface=ground surface=earth
 assign ismotorway = or highway=motorway highway=motorway_link
 assign istrunk = or highway=trunk highway=trunk_link
 assign isprimary = or highway=primary highway=primary_link
@@ -32,10 +32,11 @@ assign initialcost = 0
 assign costfactor =
   if not access_ok then 10000
   else if oneway_block then 10000
-  else if and avoid_unpaved ( or isunpaved not ispaved ) then 10000
-  else if not ispaved then 12.0
-  else if and avoid_motorways ismotorway then 10000
-  else if and avoid_motorways istrunk then 2.8
+  else if and avoid_unpaved isunpaved then 30.0
+  else if isunpaved then 12.0
+  else if not ispaved then 6.0
+  else if and avoid_motorways ismotorway then 6.5
+  else if and avoid_motorways istrunk then 2.6
   else if ismotorway then 1.0
   else if istrunk then 1.1
   else if isprimary then 1.25

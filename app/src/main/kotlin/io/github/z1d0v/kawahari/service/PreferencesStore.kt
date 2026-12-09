@@ -13,7 +13,7 @@ class PreferencesStore(context: Context) {
     private val sp = context.getSharedPreferences("kawahari_prefs", Context.MODE_PRIVATE)
 
     fun load(): RiderPreferences = RiderPreferences(
-        avoidMotorways = sp.getBoolean("avoidMotorways", true),
+        avoidMotorways = sp.getBoolean("avoidMotorways", false),
         avoidUnpaved = sp.getBoolean("avoidUnpaved", true),
         camerasEnabled = sp.getBoolean("camerasEnabled", true),
         lessChattyVoice = sp.getBoolean("lessChattyVoice", false),

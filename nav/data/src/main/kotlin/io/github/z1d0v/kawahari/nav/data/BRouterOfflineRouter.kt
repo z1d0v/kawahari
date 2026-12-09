@@ -71,6 +71,8 @@ class BRouterOfflineRouter(
         val rc = RoutingContext().apply {
             localFunction = profileFile.absolutePath
             turnInstructionMode = 2
+            memoryclass = 256
+            carMode = true
             keyValues = hashMapOf(
                 "avoid_motorways" to if (options.avoidMotorways) "1" else "0",
                 "avoid_unpaved" to if (options.avoidUnpaved) "1" else "0",
@@ -84,9 +86,9 @@ class BRouterOfflineRouter(
         }
 
         val timeoutMs = when (options.profile) {
-            RouteProfile.FASTEST -> 15_000L
-            RouteProfile.CURVY -> 20_000L
-            RouteProfile.EXTRA_CURVY -> 22_000L
+            RouteProfile.FASTEST -> 25_000L
+            RouteProfile.CURVY -> 30_000L
+            RouteProfile.EXTRA_CURVY -> 30_000L
         }
 
         val engine = RoutingEngine(null, null, segDir, waypoints, rc, RoutingEngine.BROUTER_ENGINEMODE_ROUTING)

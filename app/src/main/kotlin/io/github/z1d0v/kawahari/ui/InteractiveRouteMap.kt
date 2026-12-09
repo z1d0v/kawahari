@@ -92,6 +92,7 @@ fun InteractiveRouteMap(
     showBusinesses: Boolean = true,
     controlsBottomPadding: Dp = 200.dp,
     onMapTap: (GeoPoint) -> Unit,
+    onMapLongPress: (GeoPoint) -> Unit = onMapTap,
     onRequestLocationPermission: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -167,6 +168,10 @@ fun InteractiveRouteMap(
                 }
                 map.addOnMapClickListener { latLng ->
                     onMapTap(GeoPoint(lat = latLng.latitude, lon = latLng.longitude))
+                    true
+                }
+                map.addOnMapLongClickListener { latLng ->
+                    onMapLongPress(GeoPoint(lat = latLng.latitude, lon = latLng.longitude))
                     true
                 }
             }

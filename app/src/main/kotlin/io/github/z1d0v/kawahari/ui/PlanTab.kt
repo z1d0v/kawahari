@@ -5,6 +5,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -72,6 +73,12 @@ fun PlanTab(
     val audioStatus by controller.voiceGuidance.routeStatus.collectAsState()
     val pendingShare by container.pendingShare.collectAsState()
     val liveGps by controller.gnssLocation.location.collectAsState()
+    val updateState by container.appUpdateManager.state.collectAsState()
+
+    // Quietly check GitHub Releases once on startup for a newer APK
+    LaunchedEffect(Unit) {
+        container.appUpdateManager.checkForUpdates(silent = true)
+    }
 
     val planner = remember(container, scope) { PlanStateHolder(container, scope) }
     val routingState by planner.state.collectAsState()
@@ -322,6 +329,32 @@ fun PlanTab(
                     )
                 }
             },
+            onMapLongPress = { pressed ->
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                val slot = pickingFavoriteSlot
+                if (slot != null) {
+                    val label = String.format(Locale.US, "%.4f, %.4f", pressed.lat, pressed.lon)
+                    if (slot == "HOME") {
+                        container.placesStore.setHome(SavedPlace(name = "Home", subtitle = label, location = pressed))
+                    } else {
+                        container.placesStore.setWork(SavedPlace(name = "Work", subtitle = label, location = pressed))
+                    }
+                    pickingFavoriteSlot = null
+                    editingFavorites = false
+                    closeSearch(clearText = true)
+                    return@InteractiveRouteMap
+                }
+                closeSearch(clearText = false)
+                showSavedDrawer = false
+                showAudioPicker = false
+                previewResolving = true
+                previewPlace = PlaceSearchResult(
+                    name = String.format(Locale.US, "Pin %.4f, %.4f", pressed.lat, pressed.lon),
+                    subtitle = "Resolving address…",
+                    location = pressed,
+                    isOffline = false,
+                )
+            },
             onRequestLocationPermission = onRequestLocationPermission,
             modifier = Modifier.fillMaxSize(),
         )
@@ -359,8 +392,7 @@ fun PlanTab(
             showBusinesses = prefs.showBusinesses,
             audioStatus = audioStatus,
             missingCurrentRegion = missingCurrentRegion,
-            downloadActive = dlProgress.active,
-            downloadLabel = dlProgress.label,
+            dlProgress = dlProgress,
             onSearchQueryChange = { q ->
                 searchQuery = q
                 searchOpen = true
@@ -423,6 +455,7 @@ fun PlanTab(
             onImportGpx = { gpxPicker.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "*/*")) },
             onToggleAddVia = { addViaMode = !addViaMode },
             onDownloadBorderRegion = { reg -> scope.launch { container.mapPackDownloader.downloadRegion(reg) } },
+            onCancelDownload = { container.mapPackDownloader.cancelActiveDownload() },
             onDismissBorderRegion = { id -> dismissedBorderRegionId = id },
             onSelectSavedRide = { saved ->
                 showSavedDrawer = false
@@ -433,28 +466,38 @@ fun PlanTab(
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
-        // 3. Bottom Area: Idle Pill, Map-Tap Place Preview Card, or Route Command Sheet
+        // 3. Bottom Area: Idle Pill, Map-Tap/Long-Press Place Preview Card, or Route Command Sheet
         val activePreview = previewPlace
         if (!hasActiveSheet) {
+            val availUpdate = updateState.available
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 14.dp)
                     .clip(CircleShape)
                     .background(KawahariPalette.GlassSurface)
-                    .border(1.dp, KawahariPalette.HairlineBorder, CircleShape)
+                    .border(
+                        1.dp,
+                        if (availUpdate != null) KawahariPalette.KawasakiGreen else KawahariPalette.HairlineBorder,
+                        CircleShape,
+                    )
+                    .clickable(enabled = availUpdate != null) { onOpenSettings(null) }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
                 Text(
-                    text = "TAP MAP TO INSPECT  •  PINCH TO ZOOM",
+                    text = if (availUpdate != null) {
+                        "UPDATE ${availUpdate.tagName} AVAILABLE  •  TAP TO INSTALL"
+                    } else {
+                        "LONG-PRESS MAP TO PIN  •  PINCH TO ZOOM"
+                    },
                     fontFamily = KawahariFonts.Display,
                     fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.1.sp,
-                    color = KawahariPalette.TextSecondary,
+                    color = if (availUpdate != null) KawahariPalette.KawasakiBright else KawahariPalette.TextSecondary,
                 )
             }
-        } else if (activePreview != null && routingState.benchmarks.isEmpty() && !routingState.busy) {
+        } else if (activePreview != null) {
             PlacePreviewBottomCard(
                 place = activePreview,
                 origin = origin,
@@ -480,8 +523,7 @@ fun PlanTab(
                 sheetCollapsed = sheetCollapsed,
                 isCurrentStarred = isCurrentStarred,
                 isCurrentSaved = isCurrentSaved,
-                downloadActive = dlProgress.active,
-                downloadLabel = dlProgress.label,
+                dlProgress = dlProgress,
                 avoidMotorways = prefs.avoidMotorways,
                 avoidUnpaved = prefs.avoidUnpaved,
                 camerasEnabled = prefs.camerasEnabled,
@@ -528,6 +570,7 @@ fun PlanTab(
                         }
                     }
                 },
+                onCancelDownload = { container.mapPackDownloader.cancelActiveDownload() },
                 onSelectProfile = { idx -> planner.selectProfileIndex(idx) },
                 onComputeProfileOnDemand = { profile -> planner.computeSingleProfileOnDemand(origin, profile) },
                 onToggleAvoidMotorways = {

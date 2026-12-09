@@ -30,6 +30,8 @@ import kotlin.math.roundToInt
  */
 class HybridOsmGeocoder(
     private val offlineGeocoder: OfflineGeocoder,
+    private val bundledIndexProvider: () -> MonodrivePlaceIndex = { MonodrivePlaceIndex.empty() },
+    private val hotRingSearch: (query: String, limit: Int, near: GeoPoint?, includeBusinesses: Boolean) -> List<PlaceSearchResult> = { _, _, _, _ -> emptyList() },
 ) : OfflineGeocoder {
 
     private data class CacheEntry(
@@ -71,17 +73,26 @@ class HybridOsmGeocoder(
             return@flow
         }
 
-        // Wave 1 (0-4 ms): Instant local FTS5 + bilingual BuiltInGazetteer + cached prefix refinement
-        val localFts = offlineGeocoder.search(trimmed, limit, near, includeBusinesses)
+        // Wave 0 (< 1 ms, pure RAM, zero disk/network):
+        // Bilingual BuiltInGazetteer + bundled 22,907-place MonodrivePlaceIndex + preloaded local GPS POI ring + LRU prefix cache!
         val builtIn = BuiltInGazetteer.search(trimmed, near, limit)
+        val bundledHits = bundledIndexProvider().search(trimmed, limit = limit, near = near, includeBusinesses = includeBusinesses)
+        val hotRingHits = hotRingSearch(trimmed, limit, near, includeBusinesses)
         val prefixSeed = findPrefixRefinedCache(trimmed, near, includeBusinesses)
 
-        val instant = mergeAndDedupe(localFts + builtIn + prefixSeed, limit)
-        if (instant.isNotEmpty()) {
-            emit(instant)
+        val ramInstant = mergeAndDedupe(builtIn + hotRingHits + bundledHits + prefixSeed, limit)
+        if (ramInstant.isNotEmpty()) {
+            emit(ramInstant)
         }
 
-        // If local offline FTS5 already filled all slots, no need to wait on network!
+        // Wave 1 (~2-4 ms): Full multi-pack SQLite FTS5 search.db (1M+ businesses & streets beyond the 22 km RAM ring)
+        val localFts = offlineGeocoder.search(trimmed, limit, near, includeBusinesses)
+        val localMerged = mergeAndDedupe(builtIn + localFts + hotRingHits + bundledHits + prefixSeed, limit)
+        if (localMerged.isNotEmpty() && localMerged != ramInstant) {
+            emit(localMerged)
+        }
+
+        // If full local offline FTS5 already filled all slots, no need to wait on network!
         if (localFts.size >= limit || trimmed.length < 2) {
             return@flow
         }
@@ -108,15 +119,15 @@ class HybridOsmGeocoder(
             // Stream Open-Meteo as soon as it lands (~80-120 ms) if it adds new hits
             val meteoHits = meteoDeferred?.await().orEmpty()
             if (meteoHits.isNotEmpty()) {
-                val wave2 = mergeAndDedupe(localFts + builtIn + meteoHits, limit)
-                if (wave2 != instant) {
+                val wave2 = mergeAndDedupe(builtIn + localFts + hotRingHits + bundledHits + meteoHits, limit)
+                if (wave2 != localMerged) {
                     emit(wave2)
                 }
             }
 
             // Stream Nominatim full OSM businesses, streets & English/local names (~250-400 ms)
             val nomHits = nominatimDeferred.await()
-            val finalMerged = mergeAndDedupe(localFts + nomHits + builtIn + meteoHits, limit)
+            val finalMerged = mergeAndDedupe(builtIn + localFts + nomHits + hotRingHits + bundledHits + meteoHits, limit)
             if (finalMerged.isNotEmpty()) {
                 putCache(normKey, finalMerged)
             }

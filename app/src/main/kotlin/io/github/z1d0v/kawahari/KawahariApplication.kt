@@ -12,6 +12,7 @@ import io.github.z1d0v.kawahari.nav.data.FuelStopRepository
 import io.github.z1d0v.kawahari.nav.data.HybridOsmGeocoder
 import io.github.z1d0v.kawahari.nav.data.MapPackDownloader
 import io.github.z1d0v.kawahari.nav.data.MapPackManager
+import io.github.z1d0v.kawahari.nav.data.MonodrivePlaceIndex
 import io.github.z1d0v.kawahari.nav.data.OfflineGeocoder
 import io.github.z1d0v.kawahari.nav.data.OfflineRouter
 import io.github.z1d0v.kawahari.nav.data.ParsedGpxRoute
@@ -20,6 +21,7 @@ import io.github.z1d0v.kawahari.nav.data.SqliteFtsGeocoder
 import io.github.z1d0v.kawahari.nav.data.SqliteHazardRepository
 import io.github.z1d0v.kawahari.nav.engine.GuidanceEngine
 import io.github.z1d0v.kawahari.nav.engine.InputController
+import io.github.z1d0v.kawahari.service.AppUpdateManager
 import io.github.z1d0v.kawahari.service.GnssLocationSource
 import io.github.z1d0v.kawahari.service.PlacesStore
 import io.github.z1d0v.kawahari.service.PlanStore
@@ -29,6 +31,7 @@ import io.github.z1d0v.kawahari.service.SavedRidesStore
 import io.github.z1d0v.kawahari.service.VoiceGuidanceEngine
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 
 sealed interface IncomingSharePayload {
     data class Destination(val dest: SharedDestination) : IncomingSharePayload
@@ -45,6 +48,7 @@ class AppContainer(app: Application) {
 
     val mapPackManager = MapPackManager(packsRoot)
     val mapPackDownloader = MapPackDownloader(packsRoot)
+    val appUpdateManager = AppUpdateManager(app)
     val preferencesStore = PreferencesStore(app)
     val placesStore = PlacesStore(File(app.filesDir, "places-memory.json"))
     val planStore = PlanStore(File(app.filesDir, "active-plan.json"))
@@ -57,14 +61,19 @@ class AppContainer(app: Application) {
     val gnssLocation = GnssLocationSource(app)
     val voiceGuidance = VoiceGuidanceEngine(app)
 
+    private val bundledPlaceIndexRef = AtomicReference(MonodrivePlaceIndex.empty())
+    private val sqliteGeocoder = SqliteFtsGeocoder(
+        dbFilesProvider = { mapPackManager.allSearchDbFiles() },
+    )
+
     val offlineRouter: OfflineRouter = BRouterOfflineRouter(
         context = app,
         segmentsDirProvider = { mapPackManager.firstAvailableRoutingDir() },
     )
     val offlineGeocoder: OfflineGeocoder = HybridOsmGeocoder(
-        offlineGeocoder = SqliteFtsGeocoder(
-            dbFilesProvider = { mapPackManager.allSearchDbFiles() },
-        ),
+        offlineGeocoder = sqliteGeocoder,
+        bundledIndexProvider = { bundledPlaceIndexRef.get() },
+        hotRingSearch = { q, lim, near, biz -> sqliteGeocoder.searchHotRingInstant(q, lim, near, biz) },
     )
     val hazardRepository = SqliteHazardRepository(
         dbFilesProvider = { mapPackManager.allHazardsDbFiles() },
@@ -87,6 +96,13 @@ class AppContainer(app: Application) {
     )
 
     init {
+        // Warm up the bundled 22,907-place Monodrive in-RAM index asynchronously (~25 ms) at launch
+        Thread({
+            bundledPlaceIndexRef.set(MonodrivePlaceIndex.loadFromAsset(app))
+        }, "kawahari-monodrive-idx").apply {
+            isDaemon = true
+            start()
+        }
         framePipeline = DashFramePipeline(
             renderer = DashCanvasRenderer(mapLayer = mapLibreLayer, context = app),
             onEncodedFrame = { jpeg, length -> dashLink.sendFrame(jpeg, length) },

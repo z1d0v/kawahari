@@ -62,13 +62,18 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.core.model.PlannedRoute
+import io.github.z1d0v.kawahari.nav.data.DownloadProgress
+import io.github.z1d0v.kawahari.nav.data.MonodrivePlaceIndex
 import io.github.z1d0v.kawahari.nav.data.PlaceSearchResult
 import io.github.z1d0v.kawahari.nav.data.QuickSearchCategory
 import io.github.z1d0v.kawahari.nav.data.RegionSpec
@@ -102,8 +107,7 @@ internal fun PlanSearchOverlay(
     showBusinesses: Boolean,
     audioStatus: AudioRouteStatus,
     missingCurrentRegion: RegionSpec?,
-    downloadActive: Boolean,
-    downloadLabel: String,
+    dlProgress: DownloadProgress,
     onSearchQueryChange: (String) -> Unit,
     onOpenSearch: () -> Unit,
     onCloseSearch: () -> Unit,
@@ -130,6 +134,7 @@ internal fun PlanSearchOverlay(
     onImportGpx: () -> Unit,
     onToggleAddVia: () -> Unit,
     onDownloadBorderRegion: (RegionSpec) -> Unit,
+    onCancelDownload: () -> Unit,
     onDismissBorderRegion: (String) -> Unit,
     onSelectSavedRide: (PlannedRoute) -> Unit,
     onDeleteSavedRide: (String) -> Unit,
@@ -323,8 +328,20 @@ internal fun PlanSearchOverlay(
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        val highlightIdx = MonodrivePlaceIndex.computeHighlightIndices(place.name, searchQuery)
+                                        val annotatedTitle = buildAnnotatedString {
+                                            place.name.forEachIndexed { charIdx, ch ->
+                                                if (charIdx in highlightIdx) {
+                                                    withStyle(SpanStyle(color = KawahariPalette.KawasakiBright, fontWeight = FontWeight.ExtraBold)) {
+                                                        append(ch)
+                                                    }
+                                                } else {
+                                                    append(ch)
+                                                }
+                                            }
+                                        }
                                         Text(
-                                            place.name,
+                                            text = annotatedTitle,
                                             fontWeight = FontWeight.Bold,
                                             color = KawahariPalette.TextPrimary,
                                             fontSize = 14.sp,
@@ -717,59 +734,19 @@ internal fun PlanSearchOverlay(
             }
         }
 
-        // Automatic Border-Arrival Offline Pack Nudge
+        // Automatic Border-Arrival Offline Pack Nudge (with live progress bar!)
         AnimatedVisibility(visible = missingCurrentRegion != null && !searchOpen) {
             missingCurrentRegion?.let { reg ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(KawahariPalette.GlassSurface)
-                        .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "In ${reg.displayName} — Offline map not downloaded",
-                            fontFamily = KawahariFonts.Display,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            color = KawahariPalette.TextPrimary,
-                        )
-                        Text(
-                            text = if (downloadActive) downloadLabel else "Download ~${reg.approxRoutingMb} MB for offline curvy routing",
-                            fontSize = 10.sp,
-                            color = KawahariPalette.TextSecondary,
-                            maxLines = 1,
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(KawahariPalette.KawasakiBright)
-                            .clickable(enabled = !downloadActive) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onDownloadBorderRegion(reg)
-                            }
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                    ) {
-                        Text(
-                            text = if (downloadActive) "…" else "GET",
-                            fontFamily = KawahariFonts.Display,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
-                            color = Color.Black,
-                        )
-                    }
-                    IconButton(
-                        onClick = { onDismissBorderRegion(reg.id) },
-                        modifier = Modifier.size(24.dp),
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = KawahariPalette.TextMuted, modifier = Modifier.size(15.dp))
-                    }
-                }
+                InlineRegionDownloadCard(
+                    title = "In ${reg.displayName} — Offline map not downloaded",
+                    idleSubtitle = "Download ~${reg.approxRoutingMb} MB for offline curvy routing",
+                    region = reg,
+                    dlProgress = dlProgress,
+                    showWarningIcon = false,
+                    onDownload = { onDownloadBorderRegion(reg) },
+                    onCancelDownload = onCancelDownload,
+                    onDismiss = { onDismissBorderRegion(reg.id) },
+                )
             }
         }
 

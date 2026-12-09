@@ -2,6 +2,20 @@
 
 All notable changes to **Kawahari (川針)** are documented in this file.
 
+## [0.9.1] - 2026-12-09
+
+### Added
+
+- **Monodrive-Style Instant In-RAM Search (`MonodrivePlaceIndex`):** Bundles **22,907 Iberian cities, towns, villages, suburbs, passes, viewpoints & fuel stations** in a `310 KB` compressed asset loaded into flat bitmask-prefiltered RAM arrays (~1–3 ms per keystroke, 100% offline out of the box), adds a dynamic **12,000-POI local GPS hot-radius RAM ring** from installed `search.db`, supports fuzzy subsequence matching (`"sntra"` → `Sintra`, `"obidos"` → `Óbidos`), incremental keystroke narrowing, and **bold Kawasaki-green match highlighting**.
+- **In-App GitHub Release Auto-Updater (`AppUpdateManager`):** Quietly checks GitHub Releases on startup (plus manual **Settings → App Updates**), streams newer `kawahari-*.apk` releases with a live `%` + MB progress bar, verifies the asset's **SHA-256 digest**, and launches Android's 1-tap Package Installer via `FileProvider`.
+- **Map Long-Press to Pin & Favorite:** Long-press anywhere on the map (even while inspecting a route) to drop a reverse-geocoded pin with 1-tap **`ROUTE`**, **`Star`**, and **`Home`** actions.
+- **Smooth Multi-Tile Download Progress Bar:** Replaced `"..."` on Plan map-download banners with a live determinate Kawasaki-green progress bar, `%` badge, MB + tile counter, Cancel, and Retry.
+
+### Fixed
+
+- **Eliminated `BRouter: pass0 timeout after 15 seconds`:** Included Portuguese `surface=sett`, `cobblestone`, and `metal` as paved, replaced hard `10000` avoid-road deadlocks with soft cost penalties, raised BRouter `memoryclass` from `64` → `256` MB with `carMode = true`, and defaulted `avoidMotorways = false` (Lisbon → Ericeira `0.69 s`, Lisbon → Faro `1.55 s`, Lisbon → Porto `2.34 s`).
+- **License & CI Polish:** Switched project license to **MIT**, aligned README header logo vertically at `32×32` on GitHub, and upgraded all GitHub Actions workflows to Node 24 native versions (`checkout@v7`, `setup-java@v6`, `setup-gradle@v6`, `upload-artifact@v7`, `action-gh-release@v3`).
+
 ## [0.9.0] - 2026-12-09
 
 First public pre-1.0 release of **Kawahari (川針)** — offline-first Android motorcycle navigation and read-only `864×320` TFT instrument-dash companion for the Kawasaki Ninja H2 SX SE.
@@ -25,4 +39,5 @@ First public pre-1.0 release of **Kawahari (川針)** — offline-first Android 
 - **Read-Only Bike Invariant:** Write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
 - **Zero VIN Storage:** Hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
 
+[0.9.1]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.1
 [0.9.0]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.0

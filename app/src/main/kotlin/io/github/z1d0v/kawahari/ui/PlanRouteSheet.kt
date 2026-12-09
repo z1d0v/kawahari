@@ -1,6 +1,7 @@
 package io.github.z1d0v.kawahari.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import io.github.z1d0v.kawahari.core.model.BikeTelemetry
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.core.model.RouteProfile
+import io.github.z1d0v.kawahari.nav.data.DownloadProgress
 import io.github.z1d0v.kawahari.nav.data.PlaceSearchResult
 import io.github.z1d0v.kawahari.nav.data.RegionSpec
 import io.github.z1d0v.kawahari.nav.data.RouteBenchmark
@@ -177,8 +180,7 @@ internal fun RouteCommandBottomSheet(
     sheetCollapsed: Boolean,
     isCurrentStarred: Boolean,
     isCurrentSaved: Boolean,
-    downloadActive: Boolean,
-    downloadLabel: String,
+    dlProgress: DownloadProgress,
     avoidMotorways: Boolean,
     avoidUnpaved: Boolean,
     camerasEnabled: Boolean,
@@ -188,6 +190,7 @@ internal fun RouteCommandBottomSheet(
     onClearRoute: () -> Unit,
     onCancelRouting: () -> Unit,
     onDownloadMissingRegion: (RegionSpec) -> Unit,
+    onCancelDownload: () -> Unit,
     onSelectProfile: (Int) -> Unit,
     onComputeProfileOnDemand: (RouteProfile) -> Unit,
     onToggleAvoidMotorways: () -> Unit,
@@ -337,7 +340,7 @@ internal fun RouteCommandBottomSheet(
         // Expanded route sheet
         AnimatedVisibility(visible = !sheetCollapsed) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (routingState.busy || routingState.loadingProfiles.isNotEmpty() || downloadActive) {
+                if (routingState.busy || routingState.loadingProfiles.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -366,55 +369,16 @@ internal fun RouteCommandBottomSheet(
                 routingState.errorMsg?.let { Text(it, color = KawahariPalette.Redline, fontSize = 12.sp) }
 
                 routingState.missingRegionNudge?.let { missing ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(KawahariPalette.KawasakiTint)
-                            .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = KawahariPalette.AmberAlert, modifier = Modifier.size(18.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Crosses into ${missing.displayName}",
-                                fontFamily = KawahariFonts.Display,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                color = KawahariPalette.TextPrimary,
-                            )
-                            Text(
-                                text = if (downloadActive) downloadLabel else "Download ~${missing.approxRoutingMb} MB to route seamlessly",
-                                fontSize = 10.sp,
-                                color = KawahariPalette.TextSecondary,
-                                maxLines = 1,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(KawahariPalette.KawasakiBright)
-                                .clickable(enabled = !downloadActive) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onDownloadMissingRegion(missing)
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Download, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = if (downloadActive) "…" else "GET",
-                                    fontFamily = KawahariFonts.Display,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    color = Color.Black,
-                                )
-                            }
-                        }
-                    }
+                    InlineRegionDownloadCard(
+                        title = "Crosses into ${missing.displayName}",
+                        idleSubtitle = "Download ~${missing.approxRoutingMb} MB for seamless offline routing",
+                        region = missing,
+                        dlProgress = dlProgress,
+                        showWarningIcon = true,
+                        onDownload = { onDownloadMissingRegion(missing) },
+                        onCancelDownload = onCancelDownload,
+                        onDismiss = null,
+                    )
                 }
 
                 if (chosen != null && chosen.route.geometry.size >= 4) {
@@ -590,6 +554,142 @@ internal fun RouteCommandBottomSheet(
                         letterSpacing = 1.4.sp,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun InlineRegionDownloadCard(
+    title: String,
+    idleSubtitle: String,
+    region: RegionSpec,
+    dlProgress: DownloadProgress,
+    showWarningIcon: Boolean,
+    onDownload: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onDismiss: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    val isDownloadingThis = dlProgress.active && (dlProgress.activeRegionId == null || dlProgress.activeRegionId == region.id)
+    val animatedFraction by animateFloatAsState(
+        targetValue = if (isDownloadingThis) dlProgress.overallFraction else 0f,
+        label = "dl-progress",
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (showWarningIcon) KawahariPalette.KawasakiTint else KawahariPalette.GlassSurface)
+            .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(12.dp))
+            .padding(horizontal = 11.dp, vertical = 9.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (showWarningIcon) {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = KawahariPalette.AmberAlert,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isDownloadingThis) "Downloading ${region.displayName}…" else title,
+                    fontFamily = KawahariFonts.Display,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = KawahariPalette.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val sub = when {
+                    isDownloadingThis -> "${dlProgress.label} • ${dlProgress.sizeSummary}"
+                    dlProgress.error != null && dlProgress.activeRegionId == null -> "Failed: ${dlProgress.error}"
+                    else -> idleSubtitle
+                }
+                Text(
+                    text = sub,
+                    fontFamily = if (isDownloadingThis) KawahariFonts.Mono else KawahariFonts.Display,
+                    fontSize = 10.sp,
+                    color = if (!isDownloadingThis && dlProgress.error != null) KawahariPalette.Redline else KawahariPalette.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (isDownloadingThis) {
+                Text(
+                    text = if (dlProgress.totalBytes > 0L) "${dlProgress.percentInt}%" else "…",
+                    fontFamily = KawahariFonts.Mono,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = KawahariPalette.KawasakiBright,
+                )
+                IconButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onCancelDownload()
+                    },
+                    modifier = Modifier.size(26.dp),
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Cancel download", tint = KawahariPalette.TextSecondary, modifier = Modifier.size(16.dp))
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(KawahariPalette.KawasakiBright)
+                        .clickable(enabled = !dlProgress.active) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onDownload()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (dlProgress.error != null) "RETRY" else "GET",
+                            fontFamily = KawahariFonts.Display,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            color = Color.Black,
+                        )
+                    }
+                }
+                if (onDismiss != null) {
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(24.dp),
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = KawahariPalette.TextMuted, modifier = Modifier.size(15.dp))
+                    }
+                }
+            }
+        }
+
+        if (isDownloadingThis) {
+            if (dlProgress.totalBytes > 0L) {
+                LinearProgressIndicator(
+                    progress = { animatedFraction },
+                    color = KawahariPalette.KawasakiBright,
+                    trackColor = KawahariPalette.ElevatedSlate,
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                )
+            } else {
+                LinearProgressIndicator(
+                    color = KawahariPalette.KawasakiBright,
+                    trackColor = KawahariPalette.ElevatedSlate,
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                )
             }
         }
     }

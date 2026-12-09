@@ -132,5 +132,31 @@ class PhotonParserTest {
         val phHit = HybridOsmGeocoder.parsePhotonReverseJson(photonReverse, overridePoint = pt)
         assertEquals("Rua Augusta 112", phHit?.name)
         assertEquals("1100-053 Lisboa · Portugal", phHit?.subtitle)
+
+        // Verify building-center snap + Photon house-number rescue when Nominatim only returns the street!
+        val tapNearBuilding = io.github.z1d0v.kawahari.core.model.GeoPoint(38.71142, -9.13695)
+        val nomStreetOnly = org.json.JSONObject(
+            """
+            {
+              "lat": "38.71190",
+              "lon": "-9.13710",
+              "category": "highway",
+              "type": "pedestrian",
+              "name": "Rua Augusta",
+              "display_name": "Rua Augusta, Baixa, Lisboa, Portugal",
+              "address": {
+                "road": "Rua Augusta",
+                "city": "Lisboa",
+                "country": "Portugal"
+              }
+            }
+            """.trimIndent(),
+        )
+        val nomCand = HybridOsmGeocoder.parseNominatimReverseCandidate(nomStreetOnly, tapPoint = tapNearBuilding)
+        val phCand = HybridOsmGeocoder.parsePhotonReverseCandidate(photonReverse, tapPoint = tapNearBuilding)
+        val merged = HybridOsmGeocoder.mergeReverseCandidates(nomCand, phCand)
+        assertEquals("Rua Augusta 112", merged?.name)
+        assertEquals(38.7115, merged!!.location.lat, 1e-5)
+        assertEquals(-9.1370, merged.location.lon, 1e-5)
     }
 }

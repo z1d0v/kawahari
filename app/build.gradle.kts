@@ -44,8 +44,8 @@ android {
         applicationId = "io.github.z1d0v.kawahari"
         minSdk = 29
         targetSdk = 35
-        versionCode = 906
-        versionName = "0.9.6"
+        versionCode = 901
+        versionName = "0.9.1"
     }
 
     signingConfigs {

@@ -16,6 +16,7 @@ import io.github.z1d0v.kawahari.nav.data.MonodrivePlaceIndex
 import io.github.z1d0v.kawahari.nav.data.OfflineGeocoder
 import io.github.z1d0v.kawahari.nav.data.OfflineRouter
 import io.github.z1d0v.kawahari.nav.data.ParsedGpxRoute
+import io.github.z1d0v.kawahari.nav.data.RegionCatalog
 import io.github.z1d0v.kawahari.nav.data.SharedDestination
 import io.github.z1d0v.kawahari.nav.data.SqliteFtsGeocoder
 import io.github.z1d0v.kawahari.nav.data.SqliteHazardRepository
@@ -28,8 +29,14 @@ import io.github.z1d0v.kawahari.service.PreferencesStore
 import io.github.z1d0v.kawahari.service.RideRecorder
 import io.github.z1d0v.kawahari.service.SavedRidesStore
 import io.github.z1d0v.kawahari.service.VoiceGuidanceEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 sealed interface IncomingSharePayload {
@@ -59,6 +66,8 @@ class AppContainer(app: Application) {
     val gnssLocation = GnssLocationSource(app)
     val voiceGuidance = VoiceGuidanceEngine(app)
 
+    private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val initialMapAutoDownloadStarted = AtomicBoolean(false)
     private val bundledPlaceIndexRef = AtomicReference(MonodrivePlaceIndex.empty())
     private val sqliteGeocoder = SqliteFtsGeocoder(
         dbFilesProvider = { mapPackManager.allSearchDbFiles() },
@@ -105,6 +114,27 @@ class AppContainer(app: Application) {
             renderer = DashCanvasRenderer(mapLayer = mapLibreLayer, context = app),
             onEncodedFrame = { jpeg, length -> dashLink.sendFrame(jpeg, length) },
         )
+        // Fresh-install zero-tap experience: as soon as the first GPS fix identifies the rider's
+        // region and no offline routing pack is installed yet, automatically start downloading it.
+        backgroundScope.launch {
+            gnssLocation.location.filterNotNull().collect { loc ->
+                if (initialMapAutoDownloadStarted.get()) return@collect
+                if (mapPackManager.firstAvailableRoutingDir() != null) {
+                    initialMapAutoDownloadStarted.set(true)
+                    return@collect
+                }
+                val region = RegionCatalog.detectRegion(loc) ?: return@collect
+                if (mapPackManager.statusFor(region).hasRouting) {
+                    initialMapAutoDownloadStarted.set(true)
+                    return@collect
+                }
+                if (initialMapAutoDownloadStarted.compareAndSet(false, true)) {
+                    if (!mapPackDownloader.progress.value.active) {
+                        mapPackDownloader.downloadRegion(region)
+                    }
+                }
+            }
+        }
     }
 
     val spikeLogger = SpikeTelemetryLogger(

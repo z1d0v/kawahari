@@ -69,6 +69,9 @@ import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
+import org.maplibre.geojson.MultiPolygon
+import org.maplibre.geojson.Point
+import org.maplibre.geojson.Polygon
 import java.io.File
 import java.util.Locale
 
@@ -752,12 +755,62 @@ private val PLACE_CLASSES = setOf(
 )
 
 private fun Feature.firstNonBlankProp(vararg keys: String): String? {
+    val props = properties() ?: return null
     for (k in keys) {
-        if (!hasProperty(k)) continue
-        val v = runCatching { getStringProperty(k) }.getOrNull()?.trim()
+        if (!props.has(k)) continue
+        val el = props.get(k) ?: continue
+        if (!el.isJsonPrimitive) continue
+        val v = runCatching { el.asString }.getOrNull()?.trim()
         if (!v.isNullOrBlank()) return v
     }
     return null
+}
+
+private fun ringCentroid(ring: List<Point>): GeoPoint? {
+    if (ring.isEmpty()) return null
+    val n = if (ring.size > 1 && ring.first() == ring.last()) ring.size - 1 else ring.size
+    if (n <= 0) return null
+    if (n < 3) {
+        val avgLat = ring.take(n).map { it.latitude() }.average()
+        val avgLon = ring.take(n).map { it.longitude() }.average()
+        return GeoPoint(lat = avgLat, lon = avgLon)
+    }
+    var signedArea2 = 0.0
+    var cx = 0.0
+    var cy = 0.0
+    for (i in 0 until n) {
+        val p0 = ring[i]
+        val p1 = ring[(i + 1) % n]
+        val x0 = p0.longitude()
+        val y0 = p0.latitude()
+        val x1 = p1.longitude()
+        val y1 = p1.latitude()
+        val cross = x0 * y1 - x1 * y0
+        signedArea2 += cross
+        cx += (x0 + x1) * cross
+        cy += (y0 + y1) * cross
+    }
+    if (kotlin.math.abs(signedArea2) < 1e-12) {
+        val avgLat = ring.take(n).map { it.latitude() }.average()
+        val avgLon = ring.take(n).map { it.longitude() }.average()
+        return GeoPoint(lat = avgLat, lon = avgLon)
+    }
+    val factor = 1.0 / (3.0 * signedArea2)
+    return GeoPoint(lat = cy * factor, lon = cx * factor)
+}
+
+private fun extractFeatureCenter(feature: Feature, tapPoint: GeoPoint, maxSnapMeters: Double): GeoPoint? {
+    val candidate = when (val geom = feature.geometry()) {
+        is Point -> GeoPoint(lat = geom.latitude(), lon = geom.longitude())
+        is Polygon -> geom.outer()?.coordinates()?.let { ringCentroid(it) }
+        is MultiPolygon -> {
+            geom.polygons()
+                .mapNotNull { poly -> poly.outer()?.coordinates()?.let { ringCentroid(it) } }
+                .minByOrNull { tapPoint.distanceMetersTo(it) }
+        }
+        else -> null
+    } ?: return null
+    return candidate.takeIf { tapPoint.distanceMetersTo(it) <= maxSnapMeters }
 }
 
 private fun inspectRenderedFeatureAt(
@@ -765,22 +818,34 @@ private fun inspectRenderedFeatureAt(
     latLng: LatLng,
     density: Float,
 ): MapPickedLocation {
-    val point = GeoPoint(lat = latLng.latitude, lon = latLng.longitude)
+    val tapPoint = GeoPoint(lat = latLng.latitude, lon = latLng.longitude)
     val screen = runCatching { map.projection.toScreenLocation(latLng) }.getOrNull()
-        ?: return MapPickedLocation(point = point)
+        ?: return MapPickedLocation(point = tapPoint)
 
-    val tightR = 22f * density.coerceAtLeast(1f)
+    val d = density.coerceAtLeast(1f)
+    // Pass 1: Razor-tight hit test directly under the finger for the exact building footprint or POI
+    val directR = 6f * d
+    val directBox = RectF(screen.x - directR, screen.y - directR, screen.x + directR, screen.y + directR)
+    val directFeatures = runCatching { map.queryRenderedFeatures(directBox) }.getOrDefault(emptyList())
+
+    val tightR = 22f * d
     val tightBox = RectF(screen.x - tightR, screen.y - tightR, screen.x + tightR, screen.y + tightR)
     val tightFeatures = runCatching { map.queryRenderedFeatures(tightBox) }.getOrDefault(emptyList())
 
     var poiName: String? = null
     var poiKind: String? = null
+    var poiCenter: GeoPoint? = null
+    var buildingCenter: GeoPoint? = null
+    var houseCenter: GeoPoint? = null
     var streetName: String? = null
     var houseNumber: String? = null
     var placeHint: String? = null
     var hitBuilding = false
 
-    fun scanFeatures(features: List<Feature>, allowPoi: Boolean) {
+    fun isBuildingFeature(f: Feature, cls: String): Boolean =
+        cls == "building" || f.hasProperty("render_height") || f.hasProperty("render_min_height") || f.hasProperty("building")
+
+    fun scanFeatures(features: List<Feature>, allowPoi: Boolean, allowBuildingSnap: Boolean) {
         for (f in features) {
             val props = f.properties() ?: continue
             if (props.size() == 0) continue
@@ -794,16 +859,24 @@ private fun inspectRenderedFeatureAt(
 
             if (houseNumber == null && !house.isNullOrBlank()) {
                 houseNumber = house
+                if (houseCenter == null) {
+                    houseCenter = extractFeatureCenter(f, tapPoint, maxSnapMeters = 45.0)
+                }
             }
             if (streetName == null && !addrStreet.isNullOrBlank()) {
                 streetName = addrStreet
             }
-            if (!hitBuilding && (cls == "building" || f.hasProperty("render_height") || f.hasProperty("building"))) {
+            if (isBuildingFeature(f, cls)) {
                 hitBuilding = true
+                if (allowBuildingSnap && buildingCenter == null) {
+                    buildingCenter = extractFeatureCenter(f, tapPoint, maxSnapMeters = 55.0)
+                }
                 if (allowPoi && poiName == null && !name.isNullOrBlank()) {
                     poiName = name
                     poiKind = "Building"
+                    poiCenter = buildingCenter ?: extractFeatureCenter(f, tapPoint, maxSnapMeters = 55.0)
                 }
+                continue
             }
 
             if (cls in ROAD_CLASSES || f.hasProperty("highway")) {
@@ -821,28 +894,46 @@ private fun inspectRenderedFeatureAt(
             }
 
             if (allowPoi && poiName == null && !name.isNullOrBlank() && (sub.isNotBlank() || cls.isNotBlank())) {
-                // Skip generic water/landcover/boundary names unless nothing else matches
                 if (cls !in setOf("ocean", "sea", "water", "country", "continent", "boundary", "landcover", "landuse")) {
                     poiName = name
                     val rawKind = sub.ifBlank { cls }
                     poiKind = rawKind.replace('_', ' ')
                         .takeIf { it.isNotBlank() && it != "yes" }
                         ?.replaceFirstChar { it.uppercase() }
+                    poiCenter = extractFeatureCenter(f, tapPoint, maxSnapMeters = 45.0)
                 }
             }
         }
     }
 
-    scanFeatures(tightFeatures, allowPoi = true)
+    // Direct tap first so building polygon snapping locks onto the exact building under the finger
+    scanFeatures(directFeatures, allowPoi = true, allowBuildingSnap = true)
+    scanFeatures(tightFeatures, allowPoi = true, allowBuildingSnap = buildingCenter == null)
 
-    // If we tapped on a building or house number without catching the adjacent street label,
-    // widen slightly to pick up the street name rendered right next to the building.
+    // If a building polygon was tapped, also inspect around its geometric center to pick up
+    // the OpenMapTiles housenumber label & POI icon centered on that building!
+    val centerToInspect = buildingCenter ?: poiCenter
+    if (centerToInspect != null && (houseNumber == null || poiName == null)) {
+        val centerPx = runCatching {
+            map.projection.toScreenLocation(LatLng(centerToInspect.lat, centerToInspect.lon))
+        }.getOrNull()
+        if (centerPx != null) {
+            val bR = 26f * d
+            val bBox = RectF(centerPx.x - bR, centerPx.y - bR, centerPx.x + bR, centerPx.y + bR)
+            val centerFeatures = runCatching { map.queryRenderedFeatures(bBox) }.getOrDefault(emptyList())
+            scanFeatures(centerFeatures, allowPoi = poiName == null, allowBuildingSnap = false)
+        }
+    }
+
+    // Widen slightly for adjacent street name / neighborhood if still missing
     if (streetName == null || placeHint == null) {
-        val wideR = 54f * density.coerceAtLeast(1f)
+        val wideR = 54f * d
         val wideBox = RectF(screen.x - wideR, screen.y - wideR, screen.x + wideR, screen.y + wideR)
         val wideFeatures = runCatching { map.queryRenderedFeatures(wideBox) }.getOrDefault(emptyList())
-        scanFeatures(wideFeatures, allowPoi = false)
+        scanFeatures(wideFeatures, allowPoi = false, allowBuildingSnap = false)
     }
+
+    val snappedPoint = poiCenter ?: buildingCenter ?: houseCenter ?: tapPoint
 
     val primary = poiName
         ?: when {
@@ -860,7 +951,7 @@ private fun inspectRenderedFeatureAt(
         }
 
     return MapPickedLocation(
-        point = point,
+        point = snappedPoint,
         primaryName = primary,
         streetName = streetName,
         houseNumber = houseNumber,

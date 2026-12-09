@@ -179,53 +179,56 @@ class HybridOsmGeocoder(
         val rKey = String.format(Locale.US, "%.5f,%.5f", point.lat, point.lon)
         synchronized(cacheLock) { reverseCache[rKey] }?.let { return@withContext it }
 
-        // Tier 1a: Nominatim reverse at zoom=18 (building / house-number / street precision)
-        val nominatim = runCatching {
-            val url = "https://nominatim.openstreetmap.org/reverse".toHttpUrl().newBuilder()
-                .addQueryParameter("lat", String.format(Locale.US, "%.6f", point.lat))
-                .addQueryParameter("lon", String.format(Locale.US, "%.6f", point.lon))
-                .addQueryParameter("zoom", "18")
-                .addQueryParameter("format", "jsonv2")
-                .addQueryParameter("addressdetails", "1")
-                .addQueryParameter("namedetails", "1")
-                .build()
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept-Language", ACCEPT_LANGUAGES)
-                .build()
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val body = resp.body?.string() ?: return@use null
-                parseNominatimSingle(JSONObject(body), overridePoint = point)
+        // Tier 1 (parallel): Fire Nominatim (zoom=18, building/address precision) and
+        // Komoot Photon (limit=5 within 60m, rescues exact house numbers & object centers) together!
+        val online = coroutineScope {
+            val nomDeferred = async {
+                runCatching {
+                    val url = "https://nominatim.openstreetmap.org/reverse".toHttpUrl().newBuilder()
+                        .addQueryParameter("lat", String.format(Locale.US, "%.6f", point.lat))
+                        .addQueryParameter("lon", String.format(Locale.US, "%.6f", point.lon))
+                        .addQueryParameter("zoom", "18")
+                        .addQueryParameter("format", "jsonv2")
+                        .addQueryParameter("addressdetails", "1")
+                        .addQueryParameter("namedetails", "1")
+                        .build()
+                    val req = Request.Builder()
+                        .url(url)
+                        .header("User-Agent", USER_AGENT)
+                        .header("Accept-Language", ACCEPT_LANGUAGES)
+                        .build()
+                    httpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use null
+                        val body = resp.body?.string() ?: return@use null
+                        parseNominatimReverseCandidate(JSONObject(body), tapPoint = point)
+                    }
+                }.getOrNull()
             }
-        }.getOrNull()
-
-        // Tier 1b: Fast Komoot Photon reverse fallback if Nominatim rate-limits, times out, or fails
-        val photon = if (nominatim == null) {
-            runCatching {
-                val url = "https://photon.komoot.io/reverse".toHttpUrl().newBuilder()
-                    .addQueryParameter("lat", String.format(Locale.US, "%.6f", point.lat))
-                    .addQueryParameter("lon", String.format(Locale.US, "%.6f", point.lon))
-                    .build()
-                val req = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", USER_AGENT)
-                    .header("Accept-Language", ACCEPT_LANGUAGES)
-                    .build()
-                httpClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use null
-                    val body = resp.body?.string() ?: return@use null
-                    parsePhotonReverseJson(body, overridePoint = point)
-                }
-            }.getOrNull()
-        } else {
-            null
+            val photonDeferred = async {
+                runCatching {
+                    val url = "https://photon.komoot.io/reverse".toHttpUrl().newBuilder()
+                        .addQueryParameter("lat", String.format(Locale.US, "%.6f", point.lat))
+                        .addQueryParameter("lon", String.format(Locale.US, "%.6f", point.lon))
+                        .addQueryParameter("limit", "5")
+                        .addQueryParameter("radius", "0.06")
+                        .build()
+                    val req = Request.Builder()
+                        .url(url)
+                        .header("User-Agent", USER_AGENT)
+                        .header("Accept-Language", ACCEPT_LANGUAGES)
+                        .build()
+                    httpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use null
+                        val body = resp.body?.string() ?: return@use null
+                        parsePhotonReverseCandidate(body, tapPoint = point)
+                    }
+                }.getOrNull()
+            }
+            mergeReverseCandidates(nomDeferred.await(), photonDeferred.await())
         }
 
         // Tier 2: 100% offline SQLite FTS -> bundled 22,907-place MonodrivePlaceIndex nearest lookup
-        val resolved = nominatim
-            ?: photon
+        val resolved = online
             ?: offlineGeocoder.reverseGeocode(point)
             ?: bundledIndexProvider().nearest(point, maxDistanceMeters = 18_000.0)
 
@@ -367,6 +370,102 @@ class HybridOsmGeocoder(
             return out
         }
 
+        private const val OBJECT_SNAP_MAX_METERS = 45.0
+        private val SNAPPABLE_OBJECT_CATEGORIES = setOf(
+            "building", "place", "amenity", "shop", "tourism", "leisure", "office", "craft", "historic", "man_made", "healthcare",
+        )
+
+        internal data class ReverseCandidate(
+            val place: PlaceSearchResult,
+            val houseNumber: String?,
+            val street: String?,
+            val snappedToObject: Boolean,
+            val hasNamedPoi: Boolean,
+        )
+
+        internal fun mergeReverseCandidates(
+            nominatim: ReverseCandidate?,
+            photon: ReverseCandidate?,
+        ): PlaceSearchResult? {
+            if (nominatim == null) return photon?.place
+            if (photon == null) return nominatim.place
+
+            // If Nominatim already has the building house number, prefer it (preserving snapped center)
+            if (!nominatim.houseNumber.isNullOrBlank()) {
+                return if (!nominatim.snappedToObject && photon.snappedToObject) {
+                    nominatim.place.copy(location = photon.place.location)
+                } else {
+                    nominatim.place
+                }
+            }
+
+            // Photon rescued the exact building house number!
+            if (!photon.houseNumber.isNullOrBlank()) {
+                val snappedLoc = if (photon.snappedToObject) photon.place.location else nominatim.place.location
+                return if (nominatim.hasNamedPoi && !photon.hasNamedPoi) {
+                    val fullStreet = listOfNotNull(
+                        photon.street?.takeIf { it.isNotBlank() } ?: nominatim.street?.takeIf { it.isNotBlank() },
+                        photon.houseNumber,
+                    ).joinToString(" ")
+                    val baseSub = nominatim.place.subtitle
+                    val enrichedSub = when {
+                        fullStreet.isBlank() -> baseSub
+                        !nominatim.street.isNullOrBlank() && baseSub.contains(nominatim.street, ignoreCase = true) ->
+                            baseSub.replace(nominatim.street, fullStreet, ignoreCase = true)
+                        baseSub.contains(fullStreet, ignoreCase = true) -> baseSub
+                        else -> listOf(fullStreet, baseSub).filter { it.isNotBlank() }.joinToString(" · ")
+                    }
+                    nominatim.place.copy(subtitle = enrichedSub, location = snappedLoc)
+                } else {
+                    photon.place.copy(location = snappedLoc)
+                }
+            }
+
+            // Neither has a house number: prefer Nominatim's richer address, adopting Photon's snapped building center if available
+            return if (!nominatim.snappedToObject && photon.snappedToObject) {
+                nominatim.place.copy(location = photon.place.location)
+            } else {
+                nominatim.place
+            }
+        }
+
+        internal fun parseNominatimReverseCandidate(obj: JSONObject, tapPoint: GeoPoint): ReverseCandidate? {
+            val objLat = obj.optString("lat", "").toDoubleOrNull()
+            val objLon = obj.optString("lon", "").toDoubleOrNull()
+            val category = obj.optString("category", "").lowercase()
+            val type = obj.optString("type", "").lowercase()
+            val addr = obj.optJSONObject("address")
+            val house = addr?.optString("house_number", "").orEmpty().trim()
+            val road = addr?.optString("road", "").orEmpty()
+                .ifBlank { addr?.optString("pedestrian", "").orEmpty() }
+                .ifBlank { addr?.optString("footway", "").orEmpty() }
+                .ifBlank { addr?.optString("cycleway", "").orEmpty() }
+                .ifBlank { addr?.optString("path", "").orEmpty() }
+                .ifBlank { addr?.optString("square", "").orEmpty() }
+                .trim()
+
+            val objPt = if (objLat != null && objLon != null) GeoPoint(objLat, objLon) else null
+            val isSnappableObject = house.isNotBlank() ||
+                category in SNAPPABLE_OBJECT_CATEGORIES ||
+                type == "house" || type == "yes" || type == "apartments" || type == "commercial"
+            val snappedPt = if (objPt != null && isSnappableObject && tapPoint.distanceMetersTo(objPt) <= OBJECT_SNAP_MAX_METERS) {
+                objPt
+            } else {
+                null
+            }
+
+            val parsed = parseNominatimSingle(obj, overridePoint = snappedPt ?: tapPoint) ?: return null
+            val rawName = obj.optString("name", "").trim()
+            val hasNamedPoi = rawName.isNotBlank() && !rawName.equals(road, ignoreCase = true)
+            return ReverseCandidate(
+                place = parsed,
+                houseNumber = house.takeIf { it.isNotBlank() },
+                street = road.takeIf { it.isNotBlank() },
+                snappedToObject = snappedPt != null,
+                hasNamedPoi = hasNamedPoi,
+            )
+        }
+
         fun parseNominatimSingle(obj: JSONObject, overridePoint: GeoPoint?): PlaceSearchResult? {
             val lat = overridePoint?.lat ?: obj.optString("lat", "").toDoubleOrNull() ?: return null
             val lon = overridePoint?.lon ?: obj.optString("lon", "").toDoubleOrNull() ?: return null
@@ -436,53 +535,97 @@ class HybridOsmGeocoder(
             )
         }
 
-        fun parsePhotonReverseJson(jsonText: String, overridePoint: GeoPoint): PlaceSearchResult? {
+        internal fun parsePhotonReverseCandidate(jsonText: String, tapPoint: GeoPoint): ReverseCandidate? {
             val root = JSONObject(jsonText)
             val features = root.optJSONArray("features") ?: return null
             if (features.length() == 0) return null
-            val feat = features.optJSONObject(0) ?: return null
-            val props = feat.optJSONObject("properties") ?: return null
 
-            val rawName = props.optString("name", "").trim()
-            val street = props.optString("street", "").trim()
-            val house = props.optString("housenumber", "").trim()
-            val streetFull = listOf(street, house).filter { it.isNotBlank() }.joinToString(" ")
-            val district = props.optString("district", "").trim()
-                .ifBlank { props.optString("locality", "").trim() }
-            val postcode = props.optString("postcode", "").trim()
-            val city = props.optString("city", "").trim()
-                .ifBlank { props.optString("county", "").trim() }
-            val country = props.optString("country", "").trim()
-            val osmKey = props.optString("osm_key", "").lowercase()
-            val osmValue = props.optString("osm_value", "").lowercase()
+            var bestCandidate: ReverseCandidate? = null
+            var bestScore = Double.NEGATIVE_INFINITY
 
-            val primary = rawName
-                .ifBlank { streetFull }
-                .ifBlank { district }
-                .ifBlank { city }
-            if (primary.isBlank()) return null
-
-            val cityWithPost = listOf(postcode, city).filter { it.isNotBlank() }.joinToString(" ")
-            val subtitle = buildList {
-                if (streetFull.isNotBlank() && !streetFull.equals(primary, ignoreCase = true)) add(streetFull)
-                if (district.isNotBlank() && !district.equals(primary, ignoreCase = true) && !district.equals(city, ignoreCase = true)) {
-                    add(district)
+            for (i in 0 until features.length()) {
+                val feat = features.optJSONObject(i) ?: continue
+                val props = feat.optJSONObject("properties") ?: continue
+                val coords = feat.optJSONObject("geometry")?.optJSONArray("coordinates")
+                val featPt = if (coords != null && coords.length() >= 2) {
+                    val fLon = coords.optDouble(0, Double.NaN)
+                    val fLat = coords.optDouble(1, Double.NaN)
+                    if (!fLat.isNaN() && !fLon.isNaN()) GeoPoint(lat = fLat, lon = fLon) else null
+                } else {
+                    null
                 }
-                if (cityWithPost.isNotBlank() && !city.equals(primary, ignoreCase = true)) add(cityWithPost)
-                if (country.isNotBlank() && size < 3) add(country)
-            }.joinToString(" · ")
+                val distMeters = featPt?.let { tapPoint.distanceMetersTo(it) } ?: 999.0
 
-            val isBusiness = osmKey in BUSINESS_CATEGORIES &&
-                osmValue !in setOf("fuel", "parking", "motorcycle_parking", "residential")
+                val rawName = props.optString("name", "").trim()
+                val street = props.optString("street", "").trim()
+                val house = props.optString("housenumber", "").trim()
+                val streetFull = listOf(street, house).filter { it.isNotBlank() }.joinToString(" ")
+                val district = props.optString("district", "").trim()
+                    .ifBlank { props.optString("locality", "").trim() }
+                val postcode = props.optString("postcode", "").trim()
+                val city = props.optString("city", "").trim()
+                    .ifBlank { props.optString("county", "").trim() }
+                val country = props.optString("country", "").trim()
+                val osmKey = props.optString("osm_key", "").lowercase()
+                val osmValue = props.optString("osm_value", "").lowercase()
+                val type = props.optString("type", "").lowercase()
 
-            return PlaceSearchResult(
-                name = primary,
-                subtitle = subtitle.ifBlank { "OpenStreetMap" },
-                location = overridePoint,
-                isBusiness = isBusiness,
-                isOffline = false,
-            )
+                val primary = rawName
+                    .ifBlank { streetFull }
+                    .ifBlank { district }
+                    .ifBlank { city }
+                if (primary.isBlank()) continue
+
+                val isSnappableObject = house.isNotBlank() ||
+                    type == "house" ||
+                    osmKey in SNAPPABLE_OBJECT_CATEGORIES
+                val snappedPt = if (featPt != null && isSnappableObject && distMeters <= OBJECT_SNAP_MAX_METERS) {
+                    featPt
+                } else {
+                    null
+                }
+
+                // Rank closest building/house-number or POI highest
+                var score = 100.0 - distMeters
+                if (house.isNotBlank() && distMeters <= OBJECT_SNAP_MAX_METERS) score += 85.0
+                if (rawName.isNotBlank() && osmKey in SNAPPABLE_OBJECT_CATEGORIES && distMeters <= 35.0) score += 50.0
+                if (street.isNotBlank()) score += 15.0
+
+                if (score > bestScore) {
+                    bestScore = score
+                    val cityWithPost = listOf(postcode, city).filter { it.isNotBlank() }.joinToString(" ")
+                    val subtitle = buildList {
+                        if (streetFull.isNotBlank() && !streetFull.equals(primary, ignoreCase = true)) add(streetFull)
+                        if (district.isNotBlank() && !district.equals(primary, ignoreCase = true) && !district.equals(city, ignoreCase = true)) {
+                            add(district)
+                        }
+                        if (cityWithPost.isNotBlank() && !city.equals(primary, ignoreCase = true)) add(cityWithPost)
+                        if (country.isNotBlank() && size < 3) add(country)
+                    }.joinToString(" · ")
+
+                    val isBusiness = osmKey in BUSINESS_CATEGORIES &&
+                        osmValue !in setOf("fuel", "parking", "motorcycle_parking", "residential")
+
+                    bestCandidate = ReverseCandidate(
+                        place = PlaceSearchResult(
+                            name = primary,
+                            subtitle = subtitle.ifBlank { "OpenStreetMap" },
+                            location = snappedPt ?: tapPoint,
+                            isBusiness = isBusiness,
+                            isOffline = false,
+                        ),
+                        houseNumber = house.takeIf { it.isNotBlank() },
+                        street = street.takeIf { it.isNotBlank() },
+                        snappedToObject = snappedPt != null,
+                        hasNamedPoi = rawName.isNotBlank() && !rawName.equals(street, ignoreCase = true),
+                    )
+                }
+            }
+            return bestCandidate
         }
+
+        fun parsePhotonReverseJson(jsonText: String, overridePoint: GeoPoint): PlaceSearchResult? =
+            parsePhotonReverseCandidate(jsonText, tapPoint = overridePoint)?.place
 
         fun parseOpenMeteoJson(jsonText: String): List<PlaceSearchResult> {
             val root = JSONObject(jsonText)

@@ -87,6 +87,7 @@ fun PlanTab(
     var pickingFavoriteSlot by remember { mutableStateOf<String?>(null) }
     var previewPlace by remember { mutableStateOf<PlaceSearchResult?>(null) }
     var previewPicked by remember { mutableStateOf<MapPickedLocation?>(null) }
+    var previewRequestId by remember { mutableStateOf(0) }
     var previewResolving by remember { mutableStateOf(false) }
     var dismissedBorderRegionId by remember { mutableStateOf<String?>(null) }
     var addViaMode by remember { mutableStateOf(false) }
@@ -221,6 +222,7 @@ fun PlanTab(
         } else {
             "Finding address · $coordStr"
         }
+        previewRequestId += 1
         previewPicked = picked
         previewResolving = true
         previewPlace = PlaceSearchResult(
@@ -247,7 +249,7 @@ fun PlanTab(
                     .distinct()
                     .joinToString(" · ")
                     .ifBlank { fallbackLabel }
-                val updated = SavedPlace(name = placeTitle, subtitle = prettyAddr, location = pt)
+                val updated = SavedPlace(name = placeTitle, subtitle = prettyAddr, location = rev.location)
                 if (slot == "HOME") container.placesStore.setHome(updated)
                 else container.placesStore.setWork(updated)
             }
@@ -258,14 +260,15 @@ fun PlanTab(
     }
 
     // Reverse-geocode tapped / long-pressed map pins and merge with instant MapLibre vector-tile hits
-    LaunchedEffect(previewPicked, previewResolving) {
+    LaunchedEffect(previewRequestId) {
         val picked = previewPicked ?: return@LaunchedEffect
-        if (!previewResolving) return@LaunchedEffect
+        val reqId = previewRequestId
         val pin = picked.point
         val coordStr = String.format(Locale.US, "%.5f, %.5f", pin.lat, pin.lon)
         val resolved = container.offlineGeocoder.reverseGeocode(pin)
-        if (previewPlace?.location == pin) {
+        if (previewRequestId == reqId && previewPlace != null) {
             val tileTitle = picked.immediateTitle()
+            val tileHouse = picked.houseNumber?.takeIf { it.isNotBlank() }
             val merged: PlaceSearchResult = when {
                 resolved != null && !resolved.isOffline -> {
                     val hasSpecificTilePoi = !picked.primaryName.isNullOrBlank() &&
@@ -275,16 +278,29 @@ fun PlanTab(
                         picked.kind != "Building" &&
                         !resolved.name.equals(picked.primaryName, ignoreCase = true) &&
                         !resolved.subtitle.contains(picked.primaryName, ignoreCase = true)
+                    // If the map vector tile had the building's house number and reverse-geocode omitted it, keep it!
+                    val needsTileHouse = tileHouse != null &&
+                        !resolved.name.contains(tileHouse, ignoreCase = true) &&
+                        !resolved.subtitle.contains(tileHouse, ignoreCase = true)
+                    val resolvedWithHouse = if (needsTileHouse) {
+                        if (!resolved.isBusiness) {
+                            resolved.copy(name = "${resolved.name} $tileHouse")
+                        } else {
+                            resolved.copy(subtitle = "$tileHouse · ${resolved.subtitle}")
+                        }
+                    } else {
+                        resolved
+                    }
                     if (hasSpecificTilePoi) {
-                        resolved.copy(
+                        resolvedWithHouse.copy(
                             name = picked.primaryName!!,
-                            subtitle = listOf(resolved.name, resolved.subtitle)
+                            subtitle = listOf(resolvedWithHouse.name, resolvedWithHouse.subtitle)
                                 .filter { it.isNotBlank() }
                                 .distinct()
                                 .joinToString(" · "),
                         )
                     } else {
-                        resolved
+                        resolvedWithHouse
                     }
                 }
                 resolved != null && resolved.isOffline -> {
@@ -327,7 +343,9 @@ fun PlanTab(
             }
             previewPlace = merged
         }
-        previewResolving = false
+        if (previewRequestId == reqId) {
+            previewResolving = false
+        }
     }
 
     // Border-arrival / first-open local map prompt whenever GPS detects a country without offline routing

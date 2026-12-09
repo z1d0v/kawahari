@@ -2,68 +2,27 @@
 
 All notable changes to **Kawahari (川針)** are documented in this file.
 
-## [0.9.6] - 2026-12-09
-
-### Added
-
-- **Instant Building, POI & Street Address Resolution on Map Long-Press / Tap:** Tapping or long-pressing anywhere on the Plan map now inspects rendered MapLibre vector tiles (`queryRenderedFeatures`) at **0 ms** for the exact building, POI, house number, or street under your finger (works both online and 100% offline with PMTiles), then enriches it with full street address, house number, postcode, and city via **Nominatim (`zoom=18`)**, automatic **Komoot Photon reverse** fallback, local SQLite FTS, and the bundled 22,907-place `MonodrivePlaceIndex`. Long-pressing to pick Home or Work also resolves and stores the real street address instead of raw coordinates.
-
-### Fixed
-
-- **Permanent Consistent APK Signing Certificate (Obtainium Updates Fixed):** Replaced ephemeral GitHub runner debug keys with a persistent Kawahari signing keystore (stored in GitHub Actions secrets and matched locally) and fixed the GitHub Actions workflow condition so CI publishes cleanly signed APKs — every future release updates seamlessly in-place via **Obtainium** with zero `"signing certificate mismatch"` or `"failureConflict"` errors.
-- **Never Stuck on "Resolving address…":** Added a subtle live spinner on the Place Preview card while reverse-geocoding and clean fallbacks when completely offline in remote areas.
-
-## [0.9.5] - 2026-12-09
-
-### Fixed
-
-- **Permanent Consistent APK Signing Certificate (Obtainium Updates Fixed):** Replaced ephemeral GitHub runner debug keys with a persistent Kawahari signing keystore (stored in GitHub Actions secrets and matched locally) so every future release updates seamlessly in-place via **Obtainium** with zero `"signing certificate mismatch"` or `"failureConflict"` errors.
-
-## [0.9.4] - 2026-12-09
-
-### Changed
-
-- **Fastest Route Selected by Default:** Route planning now keeps **Fastest** selected by default while **Curvy** computes in the background (1 tap to switch to Curvy or Extra Curvy).
-- **Crisp OpenStreetMap Building Footprints:** Boosted dark-mode building contrast on OpenFreeMap Dark (`#24303E` fill + `#3A4D63` outline) and Light mode (`#D8CFC7` + `#B4A89D`) across Plan and Live Ride View, and added dedicated `building` vector layers to offline PMTiles `kawahari-night.json` and `kawahari-day.json` styles.
-- **Clearer Speed Camera Pill:** Renamed the `Cameras` toggle pill on the route sheet to **`Speed Cams`**.
-
-## [0.9.3] - 2026-12-09
-
-### Fixed
-
-- **Crash on Route Rendering (`CalledFromWorkerThreadException`):** Moved `MapLibre` `Style.Builder`, `GeoJsonSource`, and `LineLayer` instantiation inside `mainHandler.post` in `MapLibreOffscreenLayer` so the `864×320` Cockpit dash mirror draws the active route cleanly on the UI thread without crashing.
-
-### Changed
-
-- **Obtainium-Only Updates:** Removed the built-in self-updater, `FileProvider`, and `REQUEST_INSTALL_PACKAGES` permission to keep permissions minimal and let **Obtainium** manage GitHub Release updates cleanly.
-
-## [0.9.2] - 2026-12-09
-
-### Added
-
-- **First-Open Permission Onboarding & Predictive Local Map Setup:** Automatically requests location, notification, and Bluetooth/Wi-Fi permissions on first install so GPS locks immediately, detects your country, prompts to download the local offline map, and auto-computes any pending route the instant the download completes.
-- **Launch Update Prompt Dialog:** Quietly checks GitHub Releases in the background on app open and immediately prompts with a 1-tap `UPDATE NOW` / `Later` dialog (with live `%` + MB download bar and SHA-256 verification) whenever a newer release is available.
-- **Route Line Color Setting:** Added **Settings → Route Line Color** (`Nav Blue` default / `Kawasaki Green`) that updates live across Plan, Cockpit `864×320` dash mirror, and Live Ride View.
-- **Persistent Active Ride HUD on Plan (`ActiveRideBottomHudCard`):** While a route is active, Plan keeps the vivid route line visible across tab switches and displays core live ride info (**ETA**, **Time Left**, **Distance Remaining**, next maneuver, plus 1-tap `LIVE RIDE VIEW`, `COCKPIT`, and `END`).
-
-### Fixed
-
-- **Blue Route Line on Cockpit `864×320` Dash Mirror (Online & Offline):** Added the electric-blue (`#1EA7FF`) route GeoJSON source and casing/line layers to `MapLibreOffscreenLayer` when rendering online OpenFreeMap styles, immediately refreshes snapshots on route change, aligns stationary start bearing down the route, and unified all maps (`Plan`, `Cockpit`, `LiveRideScreen`) on vivid navigation blue.
-- **Obtainium Release Compatibility:** Published tagged releases as non-prerelease (`prerelease: false`) so GitHub's `/releases/latest` API works out of the box with Obtainium.
-
 ## [0.9.1] - 2026-12-09
 
 ### Added
 
 - **Monodrive-Style Instant In-RAM Search (`MonodrivePlaceIndex`):** Bundles **22,907 Iberian cities, towns, villages, suburbs, passes, viewpoints & fuel stations** in a `310 KB` compressed asset loaded into flat bitmask-prefiltered RAM arrays (~1–3 ms per keystroke, 100% offline out of the box), adds a dynamic **12,000-POI local GPS hot-radius RAM ring** from installed `search.db`, supports fuzzy subsequence matching (`"sntra"` → `Sintra`, `"obidos"` → `Óbidos`), incremental keystroke narrowing, and **bold Kawasaki-green match highlighting**.
-- **In-App GitHub Release Auto-Updater (`AppUpdateManager`):** Quietly checks GitHub Releases on startup (plus manual **Settings → App Updates**), streams newer `kawahari-*.apk` releases with a live `%` + MB progress bar, verifies the asset's **SHA-256 digest**, and launches Android's 1-tap Package Installer via `FileProvider`.
-- **Map Long-Press to Pin & Favorite:** Long-press anywhere on the map (even while inspecting a route) to drop a reverse-geocoded pin with 1-tap **`ROUTE`**, **`Star`**, and **`Home`** actions.
-- **Smooth Multi-Tile Download Progress Bar:** Replaced `"..."` on Plan map-download banners with a live determinate Kawasaki-green progress bar, `%` badge, MB + tile counter, Cancel, and Retry.
+- **Zero-Tap Initial Local Map Setup & Onboarding:** Automatically requests location, notification, and Bluetooth/Wi-Fi permissions on first open; as soon as GPS detects your region on a fresh install, Kawahari automatically starts downloading the local offline routing pack right away (with a live determinate `%` + MB progress bar and Cancel) and auto-computes any pending route the instant the download finishes.
+- **Smart Map Tap / Long-Press Building Center Snap & Full House-Number Resolution:** Tapping or long-pressing anywhere on the Plan map inspects rendered MapLibre vector tiles at **0 ms** to snap the green pin directly to the **geometric center** of the tapped building footprint or POI, extracts any rendered building/street/house number, and runs **Nominatim (`zoom=18`) + Komoot Photon (`limit=5`)** in parallel (with offline SQLite FTS + bundled 22,907-place `MonodrivePlaceIndex` fallback) so you get the full street + building number + postcode + city instead of raw coordinates. Long-pressing to set Home or Work also saves the resolved street address and snapped location.
+- **Persistent Active Ride HUD on Plan (`ActiveRideBottomHudCard`):** While a route is active, Plan keeps the vivid route line visible across tab switches and displays **ETA**, **Time Left**, **Distance Remaining**, next maneuver, and 1-tap `LIVE RIDE VIEW`, `COCKPIT`, and `END`.
+- **Route Line Color Setting & Crisp OSM Buildings:** Added **Settings → Route Line Color** (`Nav Blue` default / `Kawasaki Green`) live across Plan, Cockpit `864×320` dash mirror, and Live Ride View, plus high-contrast OpenStreetMap building footprints across Dark, Light, and offline PMTiles styles.
+
+### Changed
+
+- **Fastest Route Selected by Default & Clearer Labels:** Route planning keeps **Fastest** selected by default while **Curvy** computes in the background (1 tap to switch), and renamed the `Cameras` toggle pill to **`Speed Cams`**.
+- **Obtainium-Only Updates & MIT License:** Switched project license to **MIT**, removed the in-app self-updater and `REQUEST_INSTALL_PACKAGES` permission so permissions stay minimal, published non-prerelease GitHub Releases (`prerelease: false`) for out-of-the-box Obtainium `/releases/latest` discovery, and upgraded CI workflows to Node 24 native actions.
 
 ### Fixed
 
-- **Eliminated `BRouter: pass0 timeout after 15 seconds`:** Included Portuguese `surface=sett`, `cobblestone`, and `metal` as paved, replaced hard `10000` avoid-road deadlocks with soft cost penalties, raised BRouter `memoryclass` from `64` → `256` MB with `carMode = true`, and defaulted `avoidMotorways = false` (Lisbon → Ericeira `0.69 s`, Lisbon → Faro `1.55 s`, Lisbon → Porto `2.34 s`).
-- **License & CI Polish:** Switched project license to **MIT**, aligned README header logo vertically at `32×32` on GitHub, and upgraded all GitHub Actions workflows to Node 24 native versions (`checkout@v7`, `setup-java@v6`, `setup-gradle@v6`, `upload-artifact@v7`, `action-gh-release@v3`).
+- **Permanent Consistent APK Signing Certificate (Obtainium Updates Fixed):** Replaced ephemeral GitHub runner debug keys with a persistent Kawahari signing keystore (stored in GitHub Actions secrets and matched locally) so every future release updates seamlessly in-place via **Obtainium** with zero `"signing certificate mismatch"` or `"failureConflict"` errors.
+- **Eliminated `BRouter: pass0 timeout after 15 seconds`:** Included Portuguese `surface=sett`, `cobblestone`, and `metal` as paved, replaced hard `10000` avoid-road walls with soft cost penalties, raised BRouter `memoryclass` from `64` → `256` MB with `carMode = true`, and defaulted `avoidMotorways = false` (Lisbon → Ericeira `0.69 s`, Lisbon → Faro `1.55 s`, Lisbon → Porto `2.34 s`).
+- **Fixed `CalledFromWorkerThreadException` & Cockpit Route Line:** Moved MapLibre `Style.Builder`, `GeoJsonSource`, and `LineLayer` setup strictly onto the UI thread in `MapLibreOffscreenLayer` so the `864×320` Cockpit dash mirror renders routes cleanly online and offline without crashing.
+- **README Alignment:** Vertically aligned the `32×32` Katana monogram logo with the title on GitHub.
 
 ## [0.9.0] - 2026-12-09
 
@@ -88,10 +47,5 @@ First public pre-1.0 release of **Kawahari (川針)** — offline-first Android 
 - **Read-Only Bike Invariant:** Write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
 - **Zero VIN Storage:** Hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
 
-[0.9.6]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.6
-[0.9.5]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.5
-[0.9.4]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.4
-[0.9.3]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.3
-[0.9.2]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.2
 [0.9.1]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.1
 [0.9.0]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.0

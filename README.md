@@ -1,6 +1,6 @@
 # <img src="assets/kawahari-logo.svg" width="36" height="36" align="absmiddle" alt="Kawahari logo" /> Kawahari (川針)
 
-[![License: WTFPL](https://img.shields.io/badge/license-WTFPL-52B030.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-52B030.svg)](LICENSE)
 [![Android API 29+](https://img.shields.io/badge/Android-10%2B%20(API%2029%2B)-3DDC84.svg)](app/build.gradle.kts)
 [![Kotlin 2.0](https://img.shields.io/badge/Kotlin-2.0-7F52FF.svg)](gradle/libs.versions.toml)
 [![CI](https://github.com/z1d0v/kawahari/actions/workflows/android-ci.yml/badge.svg)](https://github.com/z1d0v/kawahari/actions/workflows/android-ci.yml)
@@ -189,5 +189,5 @@ When offline packs are installed, **nothing** is required for routing, maps, sea
 
 ## License
 
-[WTFPL](LICENSE) — Do What The Fuck You Want To Public License.  
+[MIT License](LICENSE).  
 Do **not** commit or redistribute Kawasaki/Bosch APKs, Bosch SDK binaries, third-party stock photos, or raw logs containing VINs or MAC addresses.

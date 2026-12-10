@@ -250,8 +250,8 @@ fun InteractiveRouteMap(
         }
         map.setStyle(builder) { style ->
             enhanceBuildingVisibility(style, isDarkTheme)
-            ensureFavoriteMapLayers(style, isDarkTheme, showLabels = true, iconScale = 0.48f)
             ensureOverlayLayers(style, routeLineHex, routeCasingHex)
+            ensureFavoriteMapLayers(style, isDarkTheme, showLabels = true, iconScale = 0.85f)
             updateFavoritesMapSource(style, latestPlacesMemory)
             applyBusinessPoiVisibility(style, showBusinesses)
             styleReady = true

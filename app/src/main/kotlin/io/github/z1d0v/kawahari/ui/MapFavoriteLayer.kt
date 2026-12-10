@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.util.DisplayMetrics
 import io.github.z1d0v.kawahari.service.PlacesMemory
 import io.github.z1d0v.kawahari.service.SavedPlace
 import org.json.JSONObject
@@ -16,6 +17,7 @@ import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.FeatureCollection
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
@@ -33,21 +35,22 @@ private const val IMG_FAV_STAR = "kawahari-ic-star"
 private const val EMPTY_FAV_FC = """{"type":"FeatureCollection","features":[]}"""
 
 /**
- * Registers vector-drawn Home, Work, and Starred Favorite badges on a MapLibre [Style] and
- * creates zoom-aware [SymbolLayer]s above OSM buildings/POIs and below route/GPS overlays.
+ * Registers crisp vector-drawn Home, Work, and Starred Favorite teardrop map pins on a MapLibre
+ * [Style] and creates zoom-aware [SymbolLayer]s anchored at the bottom tip so pins rise cleanly
+ * above the road and even above the live GPS dot when you are at Home/Work.
  */
 internal fun ensureFavoriteMapLayers(
     style: Style,
     isDarkTheme: Boolean,
     showLabels: Boolean,
-    iconScale: Float = 0.48f,
+    iconScale: Float = 0.85f,
 ) {
-    style.addImage(IMG_FAV_HOME, drawFavoriteBadgeBitmap(FavoriteBadgeKind.HOME, isDarkTheme))
-    style.addImage(IMG_FAV_WORK, drawFavoriteBadgeBitmap(FavoriteBadgeKind.WORK, isDarkTheme))
-    style.addImage(IMG_FAV_STAR, drawFavoriteBadgeBitmap(FavoriteBadgeKind.STAR, isDarkTheme))
+    style.addImage(IMG_FAV_HOME, drawFavoritePinBitmap(FavoriteBadgeKind.HOME, isDarkTheme))
+    style.addImage(IMG_FAV_WORK, drawFavoritePinBitmap(FavoriteBadgeKind.WORK, isDarkTheme))
+    style.addImage(IMG_FAV_STAR, drawFavoritePinBitmap(FavoriteBadgeKind.STAR, isDarkTheme))
 
     if (style.getSource(SRC_FAVORITES) == null) {
-        style.addSource(GeoJsonSource(SRC_FAVORITES, EMPTY_FAV_FC))
+        style.addSource(GeoJsonSource(SRC_FAVORITES, FeatureCollection.fromJson(EMPTY_FAV_FC)))
     }
 
     if (style.getLayer(LAYER_FAV_ICONS) == null) {
@@ -55,32 +58,35 @@ internal fun ensureFavoriteMapLayers(
             SymbolLayer(LAYER_FAV_ICONS, SRC_FAVORITES).withProperties(
                 PropertyFactory.iconImage(Expression.get("icon")),
                 PropertyFactory.iconSize(iconScale),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
                 PropertyFactory.iconAllowOverlap(true),
-                PropertyFactory.iconIgnorePlacement(false),
+                PropertyFactory.iconIgnorePlacement(true),
                 PropertyFactory.symbolSortKey(Expression.get("priority")),
             ),
         )
     }
 
     if (showLabels) {
-        val textColor = if (isDarkTheme) "#F1F5F9" else "#0F172A"
+        val textColor = if (isDarkTheme) "#F8FAFC" else "#0F172A"
         val haloColor = if (isDarkTheme) "#081018" else "#FFFFFF"
+        val fontStack = detectStyleFontStack(style)
 
         if (style.getLayer(LAYER_FAV_LABELS_HW) == null) {
             val hwLayer = SymbolLayer(LAYER_FAV_LABELS_HW, SRC_FAVORITES)
                 .withFilter(Expression.neq(Expression.get("kind"), Expression.literal("star")))
                 .withProperties(
                     PropertyFactory.textField(Expression.get("label")),
-                    PropertyFactory.textSize(11.5f),
+                    PropertyFactory.textFont(fontStack),
+                    PropertyFactory.textSize(12f),
                     PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
-                    PropertyFactory.textOffset(arrayOf(0f, 1.55f)),
+                    PropertyFactory.textOffset(arrayOf(0f, 0.25f)),
                     PropertyFactory.textColor(textColor),
                     PropertyFactory.textHaloColor(haloColor),
-                    PropertyFactory.textHaloWidth(1.6f),
+                    PropertyFactory.textHaloWidth(1.8f),
                     PropertyFactory.textOptional(true),
                     PropertyFactory.textAllowOverlap(false),
                 )
-            hwLayer.minZoom = 10.5f
+            hwLayer.minZoom = 10.0f
             style.addLayer(hwLayer)
         }
 
@@ -89,24 +95,42 @@ internal fun ensureFavoriteMapLayers(
                 .withFilter(Expression.eq(Expression.get("kind"), Expression.literal("star")))
                 .withProperties(
                     PropertyFactory.textField(Expression.get("label")),
-                    PropertyFactory.textSize(11f),
+                    PropertyFactory.textFont(fontStack),
+                    PropertyFactory.textSize(11.5f),
                     PropertyFactory.textMaxWidth(9.5f),
                     PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
-                    PropertyFactory.textOffset(arrayOf(0f, 1.55f)),
+                    PropertyFactory.textOffset(arrayOf(0f, 0.25f)),
                     PropertyFactory.textColor(textColor),
                     PropertyFactory.textHaloColor(haloColor),
-                    PropertyFactory.textHaloWidth(1.6f),
+                    PropertyFactory.textHaloWidth(1.8f),
                     PropertyFactory.textOptional(true),
                     PropertyFactory.textAllowOverlap(false),
                 )
-            starLayer.minZoom = 12.2f
+            starLayer.minZoom = 11.5f
             style.addLayer(starLayer)
         }
     }
 }
 
+/**
+ * Borrows a verified font stack from the loaded MapLibre style's own symbol layers so label glyphs
+ * always match the active style's glyph server (e.g., Noto Sans on OpenFreeMap).
+ */
+private fun detectStyleFontStack(style: Style): Array<String> {
+    for (layer in style.layers) {
+        val sym = layer as? SymbolLayer ?: continue
+        if (sym.id.startsWith("kawahari-")) continue
+        val fonts = runCatching { sym.textFont.value }.getOrNull()
+        if (fonts != null && fonts.isNotEmpty()) {
+            return fonts
+        }
+    }
+    return arrayOf("Noto Sans Bold", "Noto Sans Regular")
+}
+
 internal fun updateFavoritesMapSource(style: Style, memory: PlacesMemory) {
-    style.getSourceAs<GeoJsonSource>(SRC_FAVORITES)?.setGeoJson(buildFavoritesGeoJson(memory))
+    val fc = FeatureCollection.fromJson(buildFavoritesGeoJson(memory))
+    style.getSourceAs<GeoJsonSource>(SRC_FAVORITES)?.setGeoJson(fc)
 }
 
 internal fun buildFavoritesGeoJson(memory: PlacesMemory): String {
@@ -140,7 +164,7 @@ internal fun buildFavoritesGeoJson(memory: PlacesMemory): String {
 
 /**
  * Instant 0-ms screen-space hit-test against Home, Work, and Starred Favorites.
- * Returns the closest favorite badge within a thumb-friendly 24dp radius, or null.
+ * Accounts for the teardrop pin rising above its anchor coordinate.
  */
 internal fun findTappedFavorite(
     map: MapLibreMap,
@@ -149,7 +173,9 @@ internal fun findTappedFavorite(
     memory: PlacesMemory,
 ): SavedPlace? {
     val tapPx = runCatching { map.projection.toScreenLocation(tapLatLng) }.getOrNull() ?: return null
-    val maxDistPx = 24f * density.coerceAtLeast(1f)
+    val d = density.coerceAtLeast(1f)
+    val maxDistPx = 28f * d
+    val pinHeadOffsetY = 20f * d
 
     val allCandidates = buildList {
         memory.home?.let { add(it.copy(name = "Home")) }
@@ -163,7 +189,10 @@ internal fun findTappedFavorite(
         val px = runCatching {
             map.projection.toScreenLocation(LatLng(place.location.lat, place.location.lon))
         }.getOrNull() ?: continue
-        val dist = hypot((px.x - tapPx.x).toDouble(), (px.y - tapPx.y).toDouble()).toFloat()
+        // Check distance to both the teardrop badge head and the anchor tip
+        val distHead = hypot((px.x - tapPx.x).toDouble(), ((px.y - pinHeadOffsetY) - tapPx.y).toDouble()).toFloat()
+        val distTip = hypot((px.x - tapPx.x).toDouble(), (px.y - tapPx.y).toDouble()).toFloat()
+        val dist = minOf(distHead, distTip)
         if (dist <= bestDist) {
             bestDist = dist
             best = place
@@ -174,26 +203,57 @@ internal fun findTappedFavorite(
 
 private enum class FavoriteBadgeKind { HOME, WORK, STAR }
 
-private fun drawFavoriteBadgeBitmap(kind: FavoriteBadgeKind, isDarkTheme: Boolean): Bitmap {
-    val size = 76
-    val cx = size / 2f
-    val cy = size / 2f
-    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+/**
+ * Draws a crisp 84x104 px teardrop pin tagged at DENSITY_XHIGH (320 dpi = 2x),
+ * so MapLibre renders it at a consistent ~36x44 dp on every screen density.
+ */
+private fun drawFavoritePinBitmap(kind: FavoriteBadgeKind, isDarkTheme: Boolean): Bitmap {
+    val width = 84
+    val height = 104
+    val cx = width / 2f
+    val headCy = 40f
+    val headR = 31f
+    val tipY = 98f
+
+    val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+        density = DisplayMetrics.DENSITY_XHIGH
+    }
     val canvas = Canvas(bmp)
 
-    // Soft drop shadow
-    val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = if (isDarkTheme) 0x77000000 else 0x44000000
+    // Ground contact shadow ellipse right at the anchor tip
+    val tipShadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (isDarkTheme) 0x88000000.toInt() else 0x44000000
     }
-    canvas.drawCircle(cx, cy + 3f, 29f, shadowPaint)
+    canvas.drawOval(RectF(cx - 14f, tipY - 4f, cx + 14f, tipY + 5f), tipShadow)
 
-    // High-contrast outer halo ring
-    val outerRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    // Build smooth teardrop pin silhouette (outer border + colored fill)
+    fun teardropPath(radius: Float, bottomY: Float): Path = Path().apply {
+        val leftX = cx - radius * 0.86f
+        val rightX = cx + radius * 0.86f
+        val joinY = headCy + radius * 0.50f
+        addCircle(cx, headCy, radius, Path.Direction.CW)
+        moveTo(leftX, joinY)
+        quadTo(cx - radius * 0.30f, bottomY - 12f, cx, bottomY)
+        quadTo(cx + radius * 0.30f, bottomY - 12f, rightX, joinY)
+        close()
+    }
+
+    // High-contrast outer halo border
+    val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = if (isDarkTheme) 0xFF0A1118.toInt() else 0xFFFFFFFF.toInt()
+        style = Paint.Style.FILL
     }
-    canvas.drawCircle(cx, cy, 29f, outerRingPaint)
+    canvas.drawPath(teardropPath(headR + 4.5f, tipY + 2f), borderPaint)
 
-    // Main color-coded badge disc
+    // Crisp rim stroke so dark-mode pins pop even over dark buildings
+    val outerRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (isDarkTheme) 0xCCFFFFFF.toInt() else 0x33000000
+        style = Paint.Style.STROKE
+        strokeWidth = 2.0f
+    }
+    canvas.drawCircle(cx, headCy, headR + 3.5f, outerRimPaint)
+
+    // Main color-coded teardrop fill
     val fillColor = when (kind) {
         FavoriteBadgeKind.HOME -> 0xFF22C55E.toInt() // Kawasaki green
         FavoriteBadgeKind.WORK -> 0xFF0EA5E9.toInt() // Sky cyan
@@ -201,18 +261,11 @@ private fun drawFavoriteBadgeBitmap(kind: FavoriteBadgeKind, isDarkTheme: Boolea
     }
     val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = fillColor
+        style = Paint.Style.FILL
     }
-    canvas.drawCircle(cx, cy, 24.5f, fillPaint)
+    canvas.drawPath(teardropPath(headR, tipY - 3f), fillPaint)
 
-    // Subtle crisp inner highlight rim
-    val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.6f
-        color = 0x55FFFFFF
-    }
-    canvas.drawCircle(cx, cy, 23.5f, rimPaint)
-
-    // White center glyph
+    // White center glyph inside the teardrop head
     val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFFFFFF.toInt()
         style = Paint.Style.FILL
@@ -220,7 +273,7 @@ private fun drawFavoriteBadgeBitmap(kind: FavoriteBadgeKind, isDarkTheme: Boolea
     val glyphStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFFFFFFF.toInt()
         style = Paint.Style.STROKE
-        strokeWidth = 3.2f
+        strokeWidth = 3.8f
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
@@ -228,41 +281,39 @@ private fun drawFavoriteBadgeBitmap(kind: FavoriteBadgeKind, isDarkTheme: Boolea
     when (kind) {
         FavoriteBadgeKind.HOME -> {
             val house = Path().apply {
-                moveTo(cx, cy - 13f)
-                lineTo(cx + 13f, cy - 1f)
-                lineTo(cx + 9.5f, cy - 1f)
-                lineTo(cx + 9.5f, cy + 11.5f)
-                lineTo(cx + 3f, cy + 11.5f)
-                lineTo(cx + 3f, cy + 4f)
-                lineTo(cx - 3f, cy + 4f)
-                lineTo(cx - 3f, cy + 11.5f)
-                lineTo(cx - 9.5f, cy + 11.5f)
-                lineTo(cx - 9.5f, cy - 1f)
-                lineTo(cx - 13f, cy - 1f)
+                moveTo(cx, headCy - 16f)
+                lineTo(cx + 16f, headCy - 1f)
+                lineTo(cx + 12f, headCy - 1f)
+                lineTo(cx + 12f, headCy + 14f)
+                lineTo(cx + 3.8f, headCy + 14f)
+                lineTo(cx + 3.8f, headCy + 5f)
+                lineTo(cx - 3.8f, headCy + 5f)
+                lineTo(cx - 3.8f, headCy + 14f)
+                lineTo(cx - 12f, headCy + 14f)
+                lineTo(cx - 12f, headCy - 1f)
+                lineTo(cx - 16f, headCy - 1f)
                 close()
             }
             canvas.drawPath(house, glyphPaint)
         }
         FavoriteBadgeKind.WORK -> {
-            // Briefcase body + top handle
-            val body = RectF(cx - 12.5f, cy - 5.5f, cx + 12.5f, cy + 11f)
-            canvas.drawRoundRect(body, 3.5f, 3.5f, glyphPaint)
-            val handle = RectF(cx - 5.5f, cy - 11f, cx + 5.5f, cy - 4.5f)
-            canvas.drawRoundRect(handle, 2.5f, 2.5f, glyphStroke)
-            // Subtle latch cutout
-            val latchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
-            canvas.drawRect(cx - 12.5f, cy + 1.2f, cx + 12.5f, cy + 3.0f, latchPaint)
-            canvas.drawRoundRect(RectF(cx - 2.6f, cy - 0.5f, cx + 2.6f, cy + 4.5f), 1.2f, 1.2f, glyphPaint)
+            val body = RectF(cx - 15f, headCy - 6.5f, cx + 15f, headCy + 13.5f)
+            canvas.drawRoundRect(body, 4f, 4f, glyphPaint)
+            val handle = RectF(cx - 6.8f, headCy - 13.5f, cx + 6.8f, headCy - 5.5f)
+            canvas.drawRoundRect(handle, 3f, 3f, glyphStroke)
+            val latchCutout = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
+            canvas.drawRect(cx - 15f, headCy + 1.5f, cx + 15f, headCy + 3.8f, latchCutout)
+            canvas.drawRoundRect(RectF(cx - 3.2f, headCy - 0.5f, cx + 3.2f, headCy + 5.5f), 1.5f, 1.5f, glyphPaint)
         }
         FavoriteBadgeKind.STAR -> {
             val star = Path()
-            val outerR = 13.5f
-            val innerR = 5.8f
+            val outerR = 16.5f
+            val innerR = 7.0f
             for (i in 0 until 10) {
                 val angle = -PI / 2.0 + i * PI / 5.0
                 val r = if (i % 2 == 0) outerR else innerR
                 val x = cx + (r * cos(angle)).toFloat()
-                val y = cy + (r * sin(angle)).toFloat()
+                val y = headCy + (r * sin(angle)).toFloat()
                 if (i == 0) star.moveTo(x, y) else star.lineTo(x, y)
             }
             star.close()

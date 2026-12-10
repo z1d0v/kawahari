@@ -1,9 +1,11 @@
 package io.github.z1d0v.kawahari.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -119,6 +121,7 @@ internal fun PlanSearchOverlay(
     onToggleEditFavorites: () -> Unit,
     onPickFavoriteSlot: (String) -> Unit,
     onRouteToSavedPlace: (SavedPlace) -> Unit,
+    onLongPressFavorite: (TappedFavorite) -> Unit = {},
     onRemoveFavoriteId: (String) -> Unit,
     onSetHomeHere: () -> Unit,
     onSetWorkHere: () -> Unit,
@@ -473,6 +476,12 @@ internal fun PlanSearchOverlay(
                                 if (editingFavorites || placesMem.home == null) onPickFavoriteSlot("HOME")
                                 else onRouteToSavedPlace(placesMem.home!!)
                             },
+                            onLongClick = placesMem.home?.let { home ->
+                                {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onLongPressFavorite(TappedFavorite(MapFavoriteSlot.HOME, home.copy(name = "Home")))
+                                }
+                            },
                         )
                         FavoriteQuickChip(
                             icon = Icons.Rounded.Work,
@@ -486,6 +495,12 @@ internal fun PlanSearchOverlay(
                                 if (editingFavorites || placesMem.work == null) onPickFavoriteSlot("WORK")
                                 else onRouteToSavedPlace(placesMem.work!!)
                             },
+                            onLongClick = placesMem.work?.let { work ->
+                                {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onLongPressFavorite(TappedFavorite(MapFavoriteSlot.WORK, work.copy(name = "Work")))
+                                }
+                            },
                         )
                         placesMem.favorites.forEach { fav ->
                             FavoriteQuickChip(
@@ -495,6 +510,10 @@ internal fun PlanSearchOverlay(
                                 onClick = {
                                     if (editingFavorites) onRemoveFavoriteId(fav.id)
                                     else onRouteToSavedPlace(fav)
+                                },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onLongPressFavorite(TappedFavorite(MapFavoriteSlot.STAR, fav))
                                 },
                             )
                         }
@@ -828,19 +847,21 @@ internal fun PlanSearchOverlay(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FavoriteQuickChip(
     icon: ImageVector,
     label: String,
     accent: Color,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
             .clip(CircleShape)
             .background(KawahariPalette.CarbonSurface)
             .border(1.dp, accent.copy(alpha = 0.45f), CircleShape)
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 11.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

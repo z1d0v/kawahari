@@ -34,6 +34,13 @@ private const val IMG_FAV_WORK = "kawahari-ic-work"
 private const val IMG_FAV_STAR = "kawahari-ic-star"
 private const val EMPTY_FAV_FC = """{"type":"FeatureCollection","features":[]}"""
 
+enum class MapFavoriteSlot { HOME, WORK, STAR }
+
+data class TappedFavorite(
+    val slot: MapFavoriteSlot,
+    val place: SavedPlace,
+)
+
 /**
  * Registers crisp vector-drawn Home, Work, and Starred Favorite teardrop map pins on a MapLibre
  * [Style] and creates zoom-aware [SymbolLayer]s anchored at the bottom tip so pins rise cleanly
@@ -171,23 +178,24 @@ internal fun findTappedFavorite(
     tapLatLng: LatLng,
     density: Float,
     memory: PlacesMemory,
-): SavedPlace? {
+): TappedFavorite? {
     val tapPx = runCatching { map.projection.toScreenLocation(tapLatLng) }.getOrNull() ?: return null
     val d = density.coerceAtLeast(1f)
     val maxDistPx = 28f * d
     val pinHeadOffsetY = 20f * d
 
     val allCandidates = buildList {
-        memory.home?.let { add(it.copy(name = "Home")) }
-        memory.work?.let { add(it.copy(name = "Work")) }
-        addAll(memory.favorites)
+        memory.home?.let { add(TappedFavorite(MapFavoriteSlot.HOME, it.copy(name = "Home"))) }
+        memory.work?.let { add(TappedFavorite(MapFavoriteSlot.WORK, it.copy(name = "Work"))) }
+        memory.favorites.forEach { fav -> add(TappedFavorite(MapFavoriteSlot.STAR, fav)) }
     }
 
-    var best: SavedPlace? = null
+    var best: TappedFavorite? = null
     var bestDist = maxDistPx
-    for (place in allCandidates) {
+    for (candidate in allCandidates) {
+        val loc = candidate.place.location
         val px = runCatching {
-            map.projection.toScreenLocation(LatLng(place.location.lat, place.location.lon))
+            map.projection.toScreenLocation(LatLng(loc.lat, loc.lon))
         }.getOrNull() ?: continue
         // Check distance to both the teardrop badge head and the anchor tip
         val distHead = hypot((px.x - tapPx.x).toDouble(), ((px.y - pinHeadOffsetY) - tapPx.y).toDouble()).toFloat()
@@ -195,7 +203,7 @@ internal fun findTappedFavorite(
         val dist = minOf(distHead, distTip)
         if (dist <= bestDist) {
             bestDist = dist
-            best = place
+            best = candidate
         }
     }
     return best

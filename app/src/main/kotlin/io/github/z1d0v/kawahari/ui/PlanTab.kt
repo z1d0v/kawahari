@@ -5,13 +5,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -87,6 +92,8 @@ fun PlanTab(
     var pickingFavoriteSlot by remember { mutableStateOf<String?>(null) }
     var previewPlace by remember { mutableStateOf<PlaceSearchResult?>(null) }
     var previewPicked by remember { mutableStateOf<MapPickedLocation?>(null) }
+    var previewFavoriteSlot by remember { mutableStateOf<MapFavoriteSlot?>(null) }
+    var managingFavorite by remember { mutableStateOf<TappedFavorite?>(null) }
     var previewRequestId by remember { mutableStateOf(0) }
     var previewResolving by remember { mutableStateOf(false) }
     var dismissedBorderRegionId by remember { mutableStateOf<String?>(null) }
@@ -224,6 +231,7 @@ fun PlanTab(
         }
         previewRequestId += 1
         previewPicked = picked
+        previewFavoriteSlot = null
         previewResolving = true
         previewPlace = PlaceSearchResult(
             name = instantTitle ?: if (picked.hitBuilding) "Selected Building" else "Locating address…",
@@ -488,7 +496,8 @@ fun PlanTab(
                 showAudioPicker = false
                 beginPinPreview(picked)
             },
-            onFavoriteTap = { fav ->
+            onFavoriteTap = { tappedFav ->
+                val fav = tappedFav.place
                 if (searchOpen) {
                     closeSearch(clearText = false)
                     return@InteractiveRouteMap
@@ -507,6 +516,7 @@ fun PlanTab(
                     showAudioPicker = false
                     previewRequestId += 1
                     previewPicked = null
+                    previewFavoriteSlot = tappedFav.slot
                     previewResolving = false
                     previewPlace = PlaceSearchResult(
                         name = fav.name,
@@ -515,6 +525,10 @@ fun PlanTab(
                         isOffline = true,
                     )
                 }
+            },
+            onFavoriteLongPress = { tappedFav ->
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                managingFavorite = tappedFav
             },
             onRequestLocationPermission = onRequestLocationPermission,
             modifier = Modifier.fillMaxSize(),
@@ -579,6 +593,7 @@ fun PlanTab(
             onToggleEditFavorites = { editingFavorites = !editingFavorites },
             onPickFavoriteSlot = { slot -> pickingFavoriteSlot = slot },
             onRouteToSavedPlace = { saved -> startRouteTo(saved.name, saved.location, saved.subtitle) },
+            onLongPressFavorite = { tappedFav -> managingFavorite = tappedFav },
             onRemoveFavoriteId = { id -> container.placesStore.removeFavorite(id) },
             onSetHomeHere = {
                 liveGps?.let {
@@ -653,16 +668,19 @@ fun PlanTab(
                 place = activePreview,
                 origin = origin,
                 isStarred = container.placesStore.isFavorite(activePreview.location),
+                activeFavoriteSlot = previewFavoriteSlot,
                 isResolving = previewResolving,
                 onClose = {
                     previewPlace = null
                     previewPicked = null
+                    previewFavoriteSlot = null
                     previewResolving = false
                 },
                 onRoute = {
                     val target = activePreview
                     previewPlace = null
                     previewPicked = null
+                    previewFavoriteSlot = null
                     previewResolving = false
                     startRouteTo(target.name, target.location, target.subtitle)
                 },
@@ -675,6 +693,44 @@ fun PlanTab(
                     container.placesStore.setHome(SavedPlace(name = "Home", subtitle = homeSub, location = activePreview.location))
                     previewPlace = null
                     previewPicked = null
+                    previewFavoriteSlot = null
+                    previewResolving = false
+                },
+                onSetWork = {
+                    val workSub = listOf(activePreview.name, activePreview.subtitle)
+                        .filter { it.isNotBlank() && it != "OpenStreetMap" }
+                        .distinct()
+                        .joinToString(" · ")
+                    container.placesStore.setWork(SavedPlace(name = "Work", subtitle = workSub, location = activePreview.location))
+                    previewPlace = null
+                    previewPicked = null
+                    previewFavoriteSlot = null
+                    previewResolving = false
+                },
+                onChangeFavoriteSlot = {
+                    val slotName = when (previewFavoriteSlot) {
+                        MapFavoriteSlot.HOME -> "HOME"
+                        MapFavoriteSlot.WORK -> "WORK"
+                        else -> null
+                    }
+                    previewPlace = null
+                    previewPicked = null
+                    previewFavoriteSlot = null
+                    previewResolving = false
+                    if (slotName != null) {
+                        pickingFavoriteSlot = slotName
+                        searchOpen = true
+                    }
+                },
+                onRemoveFavoriteSlot = {
+                    when (previewFavoriteSlot) {
+                        MapFavoriteSlot.HOME -> container.placesStore.clearHome()
+                        MapFavoriteSlot.WORK -> container.placesStore.clearWork()
+                        else -> Unit
+                    }
+                    previewPlace = null
+                    previewPicked = null
+                    previewFavoriteSlot = null
                     previewResolving = false
                 },
                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -779,6 +835,98 @@ fun PlanTab(
                     onRouteReady()
                 },
                 modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
+
+        // Long-press confirmation dialog for Home, Work, or any Starred Favorite (from map pin or search chip)
+        val managed = managingFavorite
+        if (managed != null) {
+            val slotLabel = when (managed.slot) {
+                MapFavoriteSlot.HOME -> "Home"
+                MapFavoriteSlot.WORK -> "Work"
+                MapFavoriteSlot.STAR -> managed.place.name.ifBlank { "Favorite" }
+            }
+            val addrHint = managed.place.subtitle.takeIf { it.isNotBlank() && !it.equals(slotLabel, ignoreCase = true) }
+            AlertDialog(
+                onDismissRequest = { managingFavorite = null },
+                containerColor = KawahariPalette.CarbonSurface,
+                shape = RoundedCornerShape(20.dp),
+                title = {
+                    Text(
+                        text = slotLabel,
+                        fontFamily = KawahariFonts.Display,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        color = KawahariPalette.TextPrimary,
+                    )
+                },
+                text = {
+                    Text(
+                        text = if (addrHint != null) {
+                            "$addrHint\n\nWould you like to change or remove this saved place?"
+                        } else {
+                            "Would you like to change or remove this saved place?"
+                        },
+                        fontSize = 13.sp,
+                        color = KawahariPalette.TextSecondary,
+                    )
+                },
+                confirmButton = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (managed.slot == MapFavoriteSlot.HOME || managed.slot == MapFavoriteSlot.WORK) {
+                            TextButton(
+                                onClick = {
+                                    val slotKey = if (managed.slot == MapFavoriteSlot.HOME) "HOME" else "WORK"
+                                    managingFavorite = null
+                                    previewPlace = null
+                                    previewPicked = null
+                                    previewFavoriteSlot = null
+                                    pickingFavoriteSlot = slotKey
+                                    searchOpen = true
+                                },
+                            ) {
+                                Text(
+                                    text = "CHANGE",
+                                    fontFamily = KawahariFonts.Display,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (managed.slot == MapFavoriteSlot.HOME) KawahariPalette.KawasakiBright else KawahariPalette.RouteCyan,
+                                )
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                when (managed.slot) {
+                                    MapFavoriteSlot.HOME -> container.placesStore.clearHome()
+                                    MapFavoriteSlot.WORK -> container.placesStore.clearWork()
+                                    MapFavoriteSlot.STAR -> container.placesStore.removeFavorite(managed.place.id)
+                                }
+                                if (previewFavoriteSlot == managed.slot) {
+                                    previewPlace = null
+                                    previewPicked = null
+                                    previewFavoriteSlot = null
+                                }
+                                managingFavorite = null
+                            },
+                        ) {
+                            Text(
+                                text = "REMOVE",
+                                fontFamily = KawahariFonts.Display,
+                                fontWeight = FontWeight.Bold,
+                                color = KawahariPalette.Redline,
+                            )
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { managingFavorite = null }) {
+                        Text(
+                            text = "CANCEL",
+                            fontFamily = KawahariFonts.Display,
+                            fontWeight = FontWeight.Bold,
+                            color = KawahariPalette.TextMuted,
+                        )
+                    }
+                },
             )
         }
     }

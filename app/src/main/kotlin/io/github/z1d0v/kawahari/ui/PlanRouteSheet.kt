@@ -21,7 +21,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Home
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,11 +70,15 @@ internal fun PlacePreviewBottomCard(
     place: PlaceSearchResult,
     origin: GeoPoint,
     isStarred: Boolean,
+    activeFavoriteSlot: MapFavoriteSlot? = null,
     isResolving: Boolean = false,
     onClose: () -> Unit,
     onRoute: () -> Unit,
     onToggleStar: () -> Unit,
     onSetHome: () -> Unit,
+    onSetWork: () -> Unit = {},
+    onChangeFavoriteSlot: (() -> Unit)? = null,
+    onRemoveFavoriteSlot: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -129,55 +136,122 @@ internal fun PlacePreviewBottomCard(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = KawahariPalette.KawasakiBright, contentColor = Color.Black),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1.35f).height(44.dp),
+                modifier = Modifier.weight(1.25f).height(44.dp),
             ) {
                 Icon(Icons.Rounded.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
                 Text("ROUTE", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold, letterSpacing = 1.0.sp)
             }
 
-            Box(
-                modifier = Modifier
-                    .weight(0.8f)
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(KawahariPalette.CarbonSurface)
-                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
-                    .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onToggleStar()
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = if (isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
-                        contentDescription = "Save favorite",
-                        tint = if (isStarred) KawahariPalette.AmberAlert else KawahariPalette.TextPrimary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (isStarred) "Saved" else "Star", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
+            if (activeFavoriteSlot == MapFavoriteSlot.HOME || activeFavoriteSlot == MapFavoriteSlot.WORK) {
+                Box(
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(KawahariPalette.CarbonSurface)
+                        .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onChangeFavoriteSlot?.invoke()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Rounded.Edit,
+                            contentDescription = "Change location",
+                            tint = if (activeFavoriteSlot == MapFavoriteSlot.HOME) KawahariPalette.KawasakiBright else KawahariPalette.RouteCyan,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Change", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
+                    }
                 }
-            }
 
-            Box(
-                modifier = Modifier
-                    .weight(0.8f)
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(KawahariPalette.CarbonSurface)
-                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
-                    .clickable {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onSetHome()
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.Home, contentDescription = "Set Home", tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Home", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
+                Box(
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(KawahariPalette.CarbonSurface)
+                        .border(1.dp, KawahariPalette.Redline.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onRemoveFavoriteSlot?.invoke()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove", tint = KawahariPalette.Redline, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Remove", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.Redline)
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .weight(0.75f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(KawahariPalette.CarbonSurface)
+                        .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onToggleStar()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (isStarred) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                            contentDescription = "Save favorite",
+                            tint = if (isStarred) KawahariPalette.AmberAlert else KawahariPalette.TextPrimary,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(if (isStarred) "Saved" else "Star", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(0.72f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(KawahariPalette.CarbonSurface)
+                        .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSetHome()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Home, contentDescription = "Set Home", tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("Home", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(0.72f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(KawahariPalette.CarbonSurface)
+                        .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSetWork()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Work, contentDescription = "Set Work", tint = KawahariPalette.RouteCyan, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("Work", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
+                    }
                 }
             }
         }

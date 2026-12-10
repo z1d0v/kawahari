@@ -133,7 +133,8 @@ fun InteractiveRouteMap(
     controlsBottomPadding: Dp = 200.dp,
     onMapTap: (MapPickedLocation) -> Unit,
     onMapLongPress: (MapPickedLocation) -> Unit = onMapTap,
-    onFavoriteTap: ((SavedPlace) -> Unit)? = null,
+    onFavoriteTap: ((TappedFavorite) -> Unit)? = null,
+    onFavoriteLongPress: ((TappedFavorite) -> Unit)? = null,
     onRequestLocationPermission: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -143,6 +144,7 @@ fun InteractiveRouteMap(
     val latestOnMapTap by rememberUpdatedState(onMapTap)
     val latestOnMapLongPress by rememberUpdatedState(onMapLongPress)
     val latestOnFavoriteTap by rememberUpdatedState(onFavoriteTap)
+    val latestOnFavoriteLongPress by rememberUpdatedState(onFavoriteLongPress)
     val latestPlacesMemory by rememberUpdatedState(placesMemory)
     val offlineFile = pmTilesFile?.takeIf { it.isFile && it.length() > 0L }
     val hasOfflineTiles = offlineFile != null
@@ -226,7 +228,16 @@ fun InteractiveRouteMap(
                     true
                 }
                 map.addOnMapLongClickListener { latLng ->
-                    val picked = inspectRenderedFeatureAt(map, latLng, context.resources.displayMetrics.density)
+                    val density = context.resources.displayMetrics.density
+                    val favLong = latestOnFavoriteLongPress
+                    if (favLong != null) {
+                        val hitFav = findTappedFavorite(map, latLng, density, latestPlacesMemory)
+                        if (hitFav != null) {
+                            favLong(hitFav)
+                            return@addOnMapLongClickListener true
+                        }
+                    }
+                    val picked = inspectRenderedFeatureAt(map, latLng, density)
                     latestOnMapLongPress(picked)
                     true
                 }

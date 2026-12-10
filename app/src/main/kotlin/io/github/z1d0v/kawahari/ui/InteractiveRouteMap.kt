@@ -53,6 +53,8 @@ import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.core.model.ResolvedTheme
 import io.github.z1d0v.kawahari.dash.render.OfflineStyleLoader
 import io.github.z1d0v.kawahari.nav.data.RouteBenchmark
+import io.github.z1d0v.kawahari.service.PlacesMemory
+import io.github.z1d0v.kawahari.service.SavedPlace
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -123,6 +125,7 @@ fun InteractiveRouteMap(
     viaPoints: List<GeoPoint> = emptyList(),
     destinationPin: GeoPoint? = null,
     previewPin: GeoPoint? = null,
+    placesMemory: PlacesMemory = PlacesMemory(),
     isDarkTheme: Boolean = true,
     showBusinesses: Boolean = true,
     routeLineHex: String = "#1EA7FF",
@@ -130,6 +133,7 @@ fun InteractiveRouteMap(
     controlsBottomPadding: Dp = 200.dp,
     onMapTap: (MapPickedLocation) -> Unit,
     onMapLongPress: (MapPickedLocation) -> Unit = onMapTap,
+    onFavoriteTap: ((SavedPlace) -> Unit)? = null,
     onRequestLocationPermission: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -138,6 +142,8 @@ fun InteractiveRouteMap(
     val haptic = LocalHapticFeedback.current
     val latestOnMapTap by rememberUpdatedState(onMapTap)
     val latestOnMapLongPress by rememberUpdatedState(onMapLongPress)
+    val latestOnFavoriteTap by rememberUpdatedState(onFavoriteTap)
+    val latestPlacesMemory by rememberUpdatedState(placesMemory)
     val offlineFile = pmTilesFile?.takeIf { it.isFile && it.length() > 0L }
     val hasOfflineTiles = offlineFile != null
     val initialCenter = userLocation ?: fallbackCenter
@@ -206,7 +212,16 @@ fun InteractiveRouteMap(
                     mapBearing = map.cameraPosition.bearing.toFloat()
                 }
                 map.addOnMapClickListener { latLng ->
-                    val picked = inspectRenderedFeatureAt(map, latLng, context.resources.displayMetrics.density)
+                    val density = context.resources.displayMetrics.density
+                    val favTap = latestOnFavoriteTap
+                    if (favTap != null) {
+                        val hitFav = findTappedFavorite(map, latLng, density, latestPlacesMemory)
+                        if (hitFav != null) {
+                            favTap(hitFav)
+                            return@addOnMapClickListener true
+                        }
+                    }
+                    val picked = inspectRenderedFeatureAt(map, latLng, density)
                     latestOnMapTap(picked)
                     true
                 }
@@ -235,10 +250,19 @@ fun InteractiveRouteMap(
         }
         map.setStyle(builder) { style ->
             enhanceBuildingVisibility(style, isDarkTheme)
+            ensureFavoriteMapLayers(style, isDarkTheme, showLabels = true, iconScale = 0.48f)
             ensureOverlayLayers(style, routeLineHex, routeCasingHex)
+            updateFavoritesMapSource(style, latestPlacesMemory)
             applyBusinessPoiVisibility(style, showBusinesses)
             styleReady = true
         }
+    }
+
+    // Keep Home, Work & Starred Favorites live on the map whenever the user stars or edits them
+    LaunchedEffect(placesMemory, styleReady) {
+        val style = mapRef?.style ?: return@LaunchedEffect
+        if (!styleReady) return@LaunchedEffect
+        updateFavoritesMapSource(style, placesMemory)
     }
 
     // Update active route line color live when user switches Nav Blue <-> Kawasaki Green in Settings

@@ -100,6 +100,7 @@ fun LiveRideScreen(
     val controller = container.rideController
     val state by controller.state.collectAsState()
     val prefs by controller.prefs.collectAsState()
+    val placesMem by container.placesStore.memory.collectAsState()
     val liveGps by controller.gnssLocation.location.collectAsState()
 
     val pmTiles = remember { container.mapPackManager.firstAvailablePmTiles() }
@@ -175,7 +176,9 @@ fun LiveRideScreen(
         }
         map.setStyle(builder) { style ->
             enhanceBuildingVisibility(style, isDark)
+            ensureFavoriteMapLayers(style, isDark, showLabels = false, iconScale = 0.40f)
             ensureLiveNavLayers(style)
+            updateFavoritesMapSource(style, placesMem)
             val vis = if (prefs.showBusinesses) Property.VISIBLE else Property.NONE
             for (layer in style.layers) {
                 val id = layer.id.lowercase()
@@ -185,6 +188,12 @@ fun LiveRideScreen(
             }
             styleReady = true
         }
+    }
+
+    LaunchedEffect(placesMem, styleReady) {
+        val style = mapRef?.style ?: return@LaunchedEffect
+        if (!styleReady) return@LaunchedEffect
+        updateFavoritesMapSource(style, placesMem)
     }
 
     DisposableEffect(lifecycleOwner, mapView) {

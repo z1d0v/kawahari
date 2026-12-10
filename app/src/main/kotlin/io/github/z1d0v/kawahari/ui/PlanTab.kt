@@ -446,6 +446,7 @@ fun PlanTab(
             viaPoints = routingState.viaPoints,
             destinationPin = displayedDestPin,
             previewPin = previewPlace?.location,
+            placesMemory = placesMem,
             isDarkTheme = KawahariPalette.isDark,
             showBusinesses = prefs.showBusinesses,
             routeLineHex = prefs.routeLineColor.lineHex,
@@ -486,6 +487,34 @@ fun PlanTab(
                 showSavedDrawer = false
                 showAudioPicker = false
                 beginPinPreview(picked)
+            },
+            onFavoriteTap = { fav ->
+                if (searchOpen) {
+                    closeSearch(clearText = false)
+                    return@InteractiveRouteMap
+                }
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                val destPt = routingState.selectedDestPoint
+                if (addViaMode && destPt != null) {
+                    startRouteTo(
+                        destName = routingState.selectedDestName,
+                        dest = destPt,
+                        subtitle = routingState.selectedDestSubtitle,
+                        vias = routingState.viaPoints + fav.location,
+                    )
+                } else {
+                    showSavedDrawer = false
+                    showAudioPicker = false
+                    previewRequestId += 1
+                    previewPicked = null
+                    previewResolving = false
+                    previewPlace = PlaceSearchResult(
+                        name = fav.name,
+                        subtitle = fav.subtitle.ifBlank { "Saved favorite" },
+                        location = fav.location,
+                        isOffline = true,
+                    )
+                }
             },
             onRequestLocationPermission = onRequestLocationPermission,
             modifier = Modifier.fillMaxSize(),

@@ -1,0 +1,65 @@
+# Changelog
+
+## [0.9.3] - 2026-12-15
+
+### Added
+
+- **Configurable curvy loop picker:** tap `Loop` on the Plan screen to choose distance (`50`, `80`, `120`, or `180 km`) and compass direction (`Any`, `N`, `E`, `S`, `W`) for spontaneous round-trip rides.
+- **One-tap reverse route:** added a reverse action on every Saved Ride and on the Route Command Sheet header to ride imported GPX tracks, saved loops, or outbound routes in reverse along paved roads.
+- **Smart forward-only rerouting:** off-route recalculations automatically drop the trip origin and any passed or bypassed intermediate shaping points, preventing U-turn loop-backs while preserving upcoming stops and the final destination.
+
+### Changed
+
+- **Curvy routing road-quality tuning:** updated the BRouter motorcycle profiles (`motorcycle-curvy.brf`, `motorcycle-extra-curvy.brf`, and `motorcycle-fastest.brf`) to avoid agricultural/forestry lanes, river fords, broken or impassable smoothness, extra unpaved surfaces (`pebblestone`, `fine_gravel`, `compacted`, `rock`, `clay`, `wood`), and single-lane (`lanes=1`) unclassified farm tracks.
+
+## [0.9.2] - 2026-12-15
+
+### Changed
+
+- **R8-optimized `arm64-v8a` release APKs (`104 MB` → `15.9 MB`):** switched published APKs from unminified debug builds to R8-minified, resource-shrunk release builds with an ART Baseline Profile, shrinking `classes.dex` from `55.6 MB` to `3.65 MB` and dropping desktop emulator and 32-bit native libraries while keeping `libmaplibre.so` uncompressed for fast zero-copy startup.
+- **Zero idle background dash rendering:** skips `864×320` Canvas redraws, preview bitmap copies, and JPEG encoding whenever neither the Cockpit preview tab nor the bike TFT link is active.
+- **Smoother map panning and cold startup:** throttled camera bearing updates to eliminate wasted Compose recompositions while panning or zooming, cached favorite pin bitmaps per theme, and deferred `TextToSpeech` Binder IPC initialization until after the first UI frame draws.
+
+## [0.9.1] - 2026-12-09
+
+### Added
+
+- **Instant offline place search:** added in-RAM fuzzy subsequence and diacritic-free place matching with a 12,000-POI local GPS hot-radius cache, bilingual European gazetteer, and bold green match highlighting.
+- **Automatic initial region map setup:** prompts for required permissions on first launch, immediately downloads the local offline routing pack once GPS identifies your region (with a live `%` + MB progress bar and Cancel), and auto-computes pending routes as soon as the download completes.
+- **Smart map tap and long-press address resolution:** inspects rendered MapLibre vector tiles at 0 ms to snap pins to the geometric center of tapped buildings or POIs, then runs Nominatim (`zoom=18`) and Komoot Photon in parallel (with local SQLite FTS and bundled index fallbacks) to resolve full street names, house numbers, postcodes, and cities.
+- **Interactive favorite pins on the map:** renders saved **Home** (green house), **Work** (cyan briefcase), and **Starred Favorites** (amber star) as bottom-anchored teardrop pins with zoom-aware labels and 0-ms tap-to-preview on Plan (even with `POIs OFF`), plus icon-only orientation pins on Phone Live Ride View.
+- **Long-press favorite management:** long-press any Home, Work, or Starred pin on the map or chip in Search to change or remove it directly, and tap any map location to assign Home, Work, or Star from the preview card.
+- **Persistent active ride HUD & route line color:** keeps the active route line and live ETA/distance HUD visible on Plan across tab switches, adds **Settings → Route Line Color** (`Nav Blue` default / `Kawasaki Green`), and boosts OpenStreetMap building footprint contrast across dark, light, and offline PMTiles styles.
+
+### Changed
+
+- **Fastest route default & clearer labels:** keeps **Fastest** selected by default while **Curvy** computes in the background, and renamed the camera toggle pill to `Speed Cams`.
+- **MIT license & Obtainium-first releases:** switched the project license to MIT, removed the in-app self-updater and `REQUEST_INSTALL_PACKAGES` permission, published non-prerelease GitHub Releases for `/releases/latest` discovery, and upgraded CI workflows to Node 24 native actions.
+
+### Fixed
+
+- **Persistent APK signing certificate:** replaced ephemeral CI debug keys with a persistent Kawahari signing keystore so every Obtainium update installs cleanly in-place with zero certificate mismatch or data loss.
+- **BRouter pass0 15-second timeouts:** included `sett`, `cobblestone`, and `metal` as paved, replaced hard avoid-road walls with soft penalties, raised BRouter memory allocation to `256 MB` with `carMode = true`, and defaulted `avoidMotorways = false`.
+- **Dash mirror UI-thread crash & route rendering:** moved MapLibre style and layer setup strictly onto the main thread in `MapLibreOffscreenLayer` and added the route overlay to online OpenFreeMap dash snapshots.
+
+## [0.9.0] - 2026-12-09
+
+Initial public pre-1.0 release of **Kawahari (川針)** — an offline-first Android motorcycle navigation app and read-only `864×320` TFT dash companion for the 2024 Kawasaki Ninja H2 SX SE.
+
+### Added
+
+- **Direct read-only mySPIN `2.0.9` link:** Bluetooth Classic RFCOMM handshake, Wi-Fi Direct auto-join, UDP discovery, `TCP_NODELAY` session with ignition-triggered background reconnect, and read-only OEM telemetry parsing.
+- **VSYNC-free `864×320` TFT renderer:** locked-screen offscreen MapLibre + Canvas pipeline with astronomical Solar/Day/Night/Sun themes, rally curve pace-notes, directional speed-camera alerts, low-fuel range guardian, and handlebar menus.
+- **Offline curvy routing & cross-border packs:** embedded BRouter `1.7.10` with three motorcycle profiles (`Fastest`, `Curvy`, `Extra Curvy`), SRTM elevation & twistiness sparklines, European region detection, shared cross-border `.rd5` pool, and multi-pack SQLite FTS5 search & hazard repositories.
+- **Map-first phone UX:** interactive MapLibre Plan screen (Light / Dark / System), progressive bilingual search, Quick Categories, Home/Work/Favorites, GPX import & export, Android Share Sheet integration, `+ Via` waypoint shaping, full-screen 3D Phone Live Ride View, Bluetooth helmet intercom audio switcher, and silent high-precision ride recording with privacy-trimmed GPX export.
+- **Tooling & CI:** custom vector Katana monogram icon, Python `fake_dash.py` desktop simulator, `tools/map-pipeline/build_pack.py` offline region compiler, and automated GitHub Actions release builds with `SHA256SUMS.txt`.
+
+### Security
+
+- **Read-only bike invariant:** write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
+- **Zero VIN storage:** hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
+
+[0.9.3]: https://github.com/z1d0v/kawahari/compare/v0.9.2...v0.9.3
+[0.9.2]: https://github.com/z1d0v/kawahari/compare/v0.9.1...v0.9.2
+[0.9.1]: https://github.com/z1d0v/kawahari/compare/v0.9.0...v0.9.1
+[0.9.0]: https://github.com/z1d0v/kawahari/releases/tag/v0.9.0

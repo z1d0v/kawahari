@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import io.github.z1d0v.kawahari.AppContainer
 import io.github.z1d0v.kawahari.IncomingSharePayload
 import io.github.z1d0v.kawahari.core.model.GeoPoint
+import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.nav.data.BuiltInGazetteer
 import io.github.z1d0v.kawahari.nav.data.GpxCodec
 import io.github.z1d0v.kawahari.nav.data.PlaceSearchResult
@@ -47,6 +48,7 @@ import io.github.z1d0v.kawahari.nav.data.QuickSearchCategory
 import io.github.z1d0v.kawahari.nav.data.RegionCatalog
 import io.github.z1d0v.kawahari.nav.data.RouteBenchmark
 import io.github.z1d0v.kawahari.nav.data.SharedDestination
+import io.github.z1d0v.kawahari.service.RideForegroundService
 import io.github.z1d0v.kawahari.service.SavedPlace
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -759,15 +761,22 @@ fun PlanTab(
         } else if (!hasPlanningSheet && activeRideRoute != null) {
             ActiveRideBottomHudCard(
                 nav = rideState.nav,
+                bikeConnected = rideState.linkStatus == LinkStatus.CONNECTED,
                 onOpenLiveRide = onOpenPhoneRideView,
                 onOpenCockpit = onRouteReady,
-                onEndRide = { controller.clearActiveRoute() },
+                onEndRide = {
+                    controller.clearActiveRoute()
+                    if (rideState.linkStatus == LinkStatus.DISCONNECTED) {
+                        runCatching { RideForegroundService.stop(context) }
+                    }
+                },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         } else {
             RouteCommandBottomSheet(
                 routingState = routingState,
                 bikeTelemetry = rideState.bike,
+                bikeConnected = rideState.linkStatus == LinkStatus.CONNECTED,
                 addViaMode = addViaMode,
                 sheetCollapsed = sheetCollapsed,
                 isCurrentStarred = isCurrentStarred,
@@ -858,6 +867,11 @@ fun PlanTab(
                 },
                 onToggleCameras = { controller.updatePreferences { it.copy(camerasEnabled = !it.camerasEnabled) } },
                 onStartRide = { bm ->
+                    controller.applyPlannedRoute(bm.route.copy(title = routingState.selectedDestName), persist = true)
+                    runCatching { RideForegroundService.start(context, autoConnectBike = false) }
+                    onOpenPhoneRideView()
+                },
+                onSendToDash = { bm ->
                     controller.applyPlannedRoute(bm.route.copy(title = routingState.selectedDestName), persist = true)
                     onRouteReady()
                 },

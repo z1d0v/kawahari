@@ -2,9 +2,14 @@ package io.github.z1d0v.kawahari.ui
 
 import android.app.Activity
 import android.view.WindowManager
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.RoundaboutRight
 import androidx.compose.material.icons.rounded.Straight
@@ -52,7 +58,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -62,15 +70,16 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.z1d0v.kawahari.AppContainer
 import io.github.z1d0v.kawahari.core.model.CurveDirection
 import io.github.z1d0v.kawahari.core.model.CurveSeverity
-import io.github.z1d0v.kawahari.core.model.DashAction
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.core.model.ManeuverType
 import io.github.z1d0v.kawahari.core.model.ResolvedTheme
 import io.github.z1d0v.kawahari.dash.render.OfflineStyleLoader
+import kotlinx.coroutines.delay
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
@@ -85,10 +94,12 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Full-screen heading-up standalone phone motorcycle navigation mode (for bar-mount or second bike).
- * Reuses the exact live GuidanceEngine state: turn banner, speed cameras, hairpin pace-notes,
- * real speed/ETA, voice mute, and 1-tap detour.
+ * Full-screen heading-up turn-by-turn navigation mode (standalone car/motorcycle/everyday nav).
+ * Works directly without a bike as a Waze / Google Maps / Organic Maps replacement while reusing
+ * Kawahari's exact live GuidanceEngine state: turn banner, route overview, speed cameras,
+ * curve pace-notes, tabular speed/ETA/time-left, voice mute, and direct 2 km detour.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LiveRideScreen(
     container: AppContainer,
@@ -110,6 +121,15 @@ fun LiveRideScreen(
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     var styleReady by remember { mutableStateOf(false) }
     var followingRider by remember { mutableStateOf(true) }
+    var overviewMode by remember { mutableStateOf(false) }
+    var showHoldExitHint by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showHoldExitHint) {
+        if (showHoldExitHint) {
+            delay(2_200L)
+            showHoldExitHint = false
+        }
+    }
 
     LaunchedEffect(prefs.routeLineColor, styleReady) {
         val style = mapRef?.style ?: return@LaunchedEffect
@@ -152,6 +172,7 @@ fun LiveRideScreen(
                 map.addOnCameraMoveStartedListener { reason ->
                     if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
                         followingRider = false
+                        overviewMode = false
                     }
                 }
             }
@@ -217,12 +238,13 @@ fun LiveRideScreen(
         }
     }
 
-    // Update live route line & heading-up rider camera at 1 Hz
-    LaunchedEffect(riderLoc.lat, riderLoc.lon, riderLoc.bearingDeg, state.nav.activeRoute?.id, followingRider, styleReady) {
+    // Update live route line & heading-up rider camera at 1 Hz (or fit whole route in Overview mode)
+    LaunchedEffect(riderLoc.lat, riderLoc.lon, riderLoc.bearingDeg, state.nav.activeRoute?.id, followingRider, overviewMode, styleReady) {
         val map = mapRef ?: return@LaunchedEffect
         val style = map.style ?: return@LaunchedEffect
         if (!styleReady) return@LaunchedEffect
 
+        val activeGeom = state.nav.activeRoute?.geometry.orEmpty()
         val ptJson = String.format(
             Locale.US,
             """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[%.6f,%.6f]}}]}""",
@@ -231,10 +253,25 @@ fun LiveRideScreen(
         )
         style.getSourceAs<GeoJsonSource>("live-rider")?.setGeoJson(ptJson)
         style.getSourceAs<GeoJsonSource>("live-route")?.setGeoJson(
-            buildSingleRouteGeoJson(state.nav.activeRoute?.geometry.orEmpty()),
+            buildSingleRouteGeoJson(activeGeom),
         )
 
-        if (followingRider) {
+        if (overviewMode && activeGeom.size >= 2) {
+            runCatching {
+                val b = LatLngBounds.Builder().include(LatLng(riderLoc.lat, riderLoc.lon))
+                val step = (activeGeom.size / 120).coerceAtLeast(1)
+                var i = 0
+                while (i < activeGeom.size) {
+                    b.include(LatLng(activeGeom[i].lat, activeGeom[i].lon))
+                    i += step
+                }
+                b.include(LatLng(activeGeom.last().lat, activeGeom.last().lon))
+                map.animateCamera(
+                    CameraUpdateFactory.newLatLngBounds(b.build(), 96, 260, 96, 260),
+                    450,
+                )
+            }
+        } else if (followingRider) {
             map.animateCamera(
                 CameraUpdateFactory.newCameraPosition(
                     CameraPosition.Builder()
@@ -252,10 +289,22 @@ fun LiveRideScreen(
     val maneuver = state.nav.currentManeuver
     val alert = state.nav.activeAlert?.takeIf { !it.dismissed }
     val curve = state.nav.upcomingCurve
+    val hasActiveRoute = state.nav.activeRoute != null
     val hasBike = state.bike.timestampMs > 0L
     val speedKmh = if (hasBike) state.bike.wheelSpeedKmh else (riderLoc.speedMps * 3.6f).toInt()
-    val etaText = state.nav.etaEpochMs?.let { SimpleDateFormat("HH:mm", Locale.US).format(Date(it)) } ?: "—"
-    val remKm = (state.nav.remainingDistanceMeters + 500) / 1000
+    val nowMs = System.currentTimeMillis()
+    val etaMs = state.nav.etaEpochMs
+    val etaText = etaMs?.let { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it)) } ?: "—"
+    val remMeters = state.nav.remainingDistanceMeters
+    val remDistText = if (remMeters >= 1000) {
+        String.format(Locale.US, "%.1f km", remMeters / 1000.0)
+    } else {
+        "$remMeters m"
+    }
+    val timeLeftText = etaMs?.let {
+        val mins = ((it - nowMs) / 60_000L).coerceAtLeast(1L)
+        if (mins >= 60L) "${mins / 60L}h ${String.format(Locale.US, "%02d", mins % 60L)}m" else "$mins min"
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
@@ -269,14 +318,17 @@ fun LiveRideScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (maneuver != null) {
+                val imminent = maneuver.isImminent
+                val bannerTextColor = if (imminent) Color.White else KawahariPalette.TextPrimary
+                val bannerSubColor = if (imminent) Color(0xFFE4F6E8) else KawahariPalette.TextSecondary
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(if (maneuver.isImminent) KawahariPalette.KawasakiDeep else Color(0xEC070C11))
+                        .background(if (imminent) KawahariPalette.KawasakiDeep else KawahariPalette.GlassSurface)
                         .border(
                             1.5.dp,
-                            if (maneuver.isImminent) KawahariPalette.KawasakiBright else KawahariPalette.KawasakiGreen,
+                            if (imminent) KawahariPalette.KawasakiBright else KawahariPalette.KawasakiGreen,
                             RoundedCornerShape(18.dp),
                         )
                         .padding(horizontal = 16.dp, vertical = 14.dp),
@@ -285,32 +337,39 @@ fun LiveRideScreen(
                     Icon(
                         imageVector = maneuverIcon(maneuver.type),
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = bannerTextColor,
                         modifier = Modifier.size(44.dp),
                     )
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = formatNavDist(maneuver.distanceMeters),
-                            fontFamily = KawahariFonts.Numeric,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 38.sp,
-                            color = Color.White,
+                            style = TextStyle(
+                                fontFamily = KawahariFonts.Numeric,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 38.sp,
+                                fontFeatureSettings = "tnum",
+                                color = bannerTextColor,
+                            ),
                         )
                         Text(
                             text = maneuver.streetName.ifBlank { state.nav.activeRoute?.title ?: "Continue" },
                             fontFamily = KawahariFonts.Display,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 15.sp,
-                            color = Color(0xFFDCE7F0),
+                            color = bannerSubColor,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         maneuver.thenDistanceMeters?.let { thenM ->
                             Text(
                                 text = "↳ then ${formatNavDist(thenM)}",
-                                fontFamily = KawahariFonts.Mono,
-                                fontSize = 12.sp,
-                                color = KawahariPalette.KawasakiBright,
+                                style = TextStyle(
+                                    fontFamily = KawahariFonts.Mono,
+                                    fontSize = 12.sp,
+                                    fontFeatureSettings = "tnum",
+                                    color = if (imminent) Color(0xFFD8FFCA) else KawahariPalette.KawasakiBright,
+                                ),
                             )
                         }
                     }
@@ -320,19 +379,23 @@ fun LiveRideScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xE8070C11))
+                        .background(KawahariPalette.GlassSurface)
                         .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(16.dp))
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = state.nav.activeRoute?.title ?: "FREE RIDE",
+                        text = state.nav.activeRoute?.title ?: "FREE DRIVE",
                         fontFamily = KawahariFonts.Display,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
-                        color = Color.White,
+                        color = KawahariPalette.TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    Spacer(Modifier.width(10.dp))
                     Text(
                         text = "KAWAHARI 川針",
                         fontFamily = KawahariFonts.Display,
@@ -352,7 +415,7 @@ fun LiveRideScreen(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xEE070A0D))
+                            .background(KawahariPalette.GlassSurface)
                             .border(2.dp, KawahariPalette.AmberAlert, RoundedCornerShape(14.dp))
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -364,10 +427,13 @@ fun LiveRideScreen(
                                 append("CAM ${formatNavDist(alert.distanceMeters)}")
                                 alert.enforcedLimitKmh?.let { append(" • $it") }
                             },
-                            fontFamily = KawahariFonts.Display,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = Color.White,
+                            style = TextStyle(
+                                fontFamily = KawahariFonts.Display,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                fontFeatureSettings = "tnum",
+                                color = KawahariPalette.TextPrimary,
+                            ),
                         )
                     }
                 }
@@ -378,125 +444,209 @@ fun LiveRideScreen(
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xEE070A0D))
+                            .background(KawahariPalette.GlassSurface)
                             .border(2.dp, accent, RoundedCornerShape(14.dp))
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = "${if (isHairpin) "HAIRPIN" else "SHARP"} $dir • ${formatNavDist(curve.distanceMeters)}",
-                            fontFamily = KawahariFonts.Display,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
-                            color = accent,
+                            style = TextStyle(
+                                fontFamily = KawahariFonts.Display,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                fontFeatureSettings = "tnum",
+                                color = accent,
+                            ),
                         )
                     }
                 }
             }
         }
 
-        // Bottom Live Speed, ETA & Glove-Friendly Controls Deck
-        Row(
+        // Bottom Deck Column: Hold-to-Exit Hint Pill + Glove-Safe Speed/ETA & Action Bar
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 14.dp, vertical = 14.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(Color(0xF0070C11))
-                .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(20.dp))
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            AnimatedVisibility(visible = showHoldExitHint, enter = fadeIn(), exit = fadeOut()) {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(KawahariPalette.GlassSurface)
+                        .border(1.dp, KawahariPalette.Redline.copy(alpha = 0.7f), CircleShape)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
                     Text(
-                        text = speedKmh.toString(),
-                        fontFamily = KawahariFonts.Numeric,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 42.sp,
-                        color = Color.White,
+                        text = "Hold × to exit live view",
+                        fontFamily = KawahariFonts.Display,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 11.sp,
+                        color = KawahariPalette.TextPrimary,
                     )
-                    Text("KM/H", fontFamily = KawahariFonts.Display, fontSize = 9.sp, color = Color(0xFF93A5B7))
-                }
-                if (state.nav.remainingDistanceMeters > 0) {
-                    Column {
-                        Text(
-                            text = etaText,
-                            fontFamily = KawahariFonts.Numeric,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 26.sp,
-                            color = KawahariPalette.KawasakiBright,
-                        )
-                        Text(
-                            text = "$remKm km left",
-                            fontFamily = KawahariFonts.Mono,
-                            fontSize = 11.sp,
-                            color = Color(0xFF93A5B7),
-                        )
-                    }
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (!followingRider) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(KawahariPalette.GlassSurface)
+                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(20.dp))
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = speedKmh.toString(),
+                            style = TextStyle(
+                                fontFamily = KawahariFonts.Numeric,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 40.sp,
+                                fontFeatureSettings = "tnum",
+                                color = KawahariPalette.TextPrimary,
+                            ),
+                        )
+                        Text(
+                            text = "KM/H",
+                            fontFamily = KawahariFonts.Display,
+                            fontSize = 9.sp,
+                            color = KawahariPalette.TextSecondary,
+                        )
+                    }
+                    if (remMeters > 0) {
+                        Column(modifier = Modifier.padding(bottom = 2.dp)) {
+                            Text(
+                                text = etaText,
+                                style = TextStyle(
+                                    fontFamily = KawahariFonts.Numeric,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 24.sp,
+                                    fontFeatureSettings = "tnum",
+                                    color = KawahariPalette.KawasakiBright,
+                                ),
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = listOfNotNull(timeLeftText, remDistText).joinToString(" · "),
+                                style = TextStyle(
+                                    fontFamily = KawahariFonts.Mono,
+                                    fontSize = 11.sp,
+                                    fontFeatureSettings = "tnum",
+                                    color = KawahariPalette.TextSecondary,
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.width(6.dp))
+
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!followingRider || overviewMode) {
+                        LiveRideActionCircle(
+                            icon = Icons.Rounded.MyLocation,
+                            tint = KawahariPalette.RouteCyan,
+                            highlighted = true,
+                            desc = "Recenter",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                overviewMode = false
+                                followingRider = true
+                            },
+                        )
+                    } else if (hasActiveRoute) {
+                        LiveRideActionCircle(
+                            icon = Icons.Rounded.Map,
+                            tint = KawahariPalette.TextPrimary,
+                            desc = "Route overview",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                followingRider = false
+                                overviewMode = true
+                            },
+                        )
+                    }
+                    if (hasActiveRoute) {
+                        LiveRideActionCircle(
+                            icon = Icons.AutoMirrored.Rounded.AltRoute,
+                            tint = KawahariPalette.TextPrimary,
+                            desc = "Detour 2 km",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                controller.triggerDetour2Km()
+                            },
+                        )
+                    }
                     LiveRideActionCircle(
-                        icon = Icons.Rounded.MyLocation,
-                        tint = KawahariPalette.RouteCyan,
-                        desc = "Recenter",
-                        onClick = { followingRider = true },
+                        icon = if (state.voiceMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                        tint = if (state.voiceMuted) KawahariPalette.AmberAlert else KawahariPalette.KawasakiBright,
+                        desc = "Mute voice",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            controller.toggleVoiceMuted()
+                        },
+                    )
+                    LiveRideActionCircle(
+                        icon = Icons.Rounded.Close,
+                        tint = KawahariPalette.Redline,
+                        desc = "Hold to exit live ride",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showHoldExitHint = true
+                        },
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onExit()
+                        },
                     )
                 }
-                LiveRideActionCircle(
-                    icon = Icons.AutoMirrored.Rounded.AltRoute,
-                    tint = Color.White,
-                    desc = "Detour 2 km",
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        controller.dispatchAction(DashAction.UP)
-                        controller.dispatchAction(DashAction.OK)
-                    },
-                )
-                LiveRideActionCircle(
-                    icon = if (state.voiceMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                    tint = if (state.voiceMuted) KawahariPalette.AmberAlert else KawahariPalette.KawasakiBright,
-                    desc = "Mute voice",
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        controller.toggleVoiceMuted()
-                    },
-                )
-                LiveRideActionCircle(
-                    icon = Icons.Rounded.Close,
-                    tint = KawahariPalette.Redline,
-                    desc = "Exit live ride",
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onExit()
-                    },
-                )
             }
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LiveRideActionCircle(
     icon: ImageVector,
     tint: Color,
     desc: String,
+    highlighted: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
 ) {
+    val clickMod = if (onLongClick != null) {
+        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    } else {
+        Modifier.clickable(onClick = onClick)
+    }
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(48.dp)
             .clip(CircleShape)
-            .background(Color(0xFF131D27))
-            .border(1.dp, Color(0xFF283949), CircleShape)
-            .clickable(onClick = onClick),
+            .background(if (highlighted) KawahariPalette.KawasakiTint else KawahariPalette.ElevatedSlate)
+            .border(
+                1.dp,
+                if (highlighted) tint.copy(alpha = 0.7f) else KawahariPalette.HairlineBorder,
+                CircleShape,
+            )
+            .then(clickMod),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = desc, tint = tint, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = desc, tint = tint, modifier = Modifier.size(22.dp))
     }
 }
 

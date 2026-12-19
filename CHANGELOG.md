@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.9.4] - 2026-12-19
+
+### Added
+
+- **First-class standalone phone navigation:** use Kawahari directly without a bike as an everyday offline-first replacement for Waze, Google Maps, or Organic Maps. Tapping **Start Navigation** launches full-screen turn-by-turn guidance immediately (with a secondary **Dash** button beside it, automatically flipping when linked to an H2 SX SE).
+- **Route overview & time-left HUD in live navigation:** added a one-tap **Route Overview** toggle (`Map` / `Recenter`) and combined **Speed**, **ETA**, **Time Left**, and **Remaining Distance** in the live navigation deck, now fully theme-aware across Light and Dark modes.
+- **Studio About card & structured key–value ledger:** replaced the Settings footer line with an identity card featuring the framed Katana River Monogram, version pill, `川針` name origin, and hairline-separated metadata rows (including clickable GitHub profile and repository links).
+- **Live bike tab status dot & edge-fade scroll cues:** added a `6 dp` live connection status dot on the `Cockpit` tab icon and subtle edge fades on scrollable Cockpit quick pills.
+- **Documentation:** added [PRIVACY.md](PRIVACY.md) and [NOTICE](NOTICE).
+
+### Changed
+
+- **Standalone-safe permissions & foreground service:** first launch now requests only Location and Notifications; Bluetooth and Nearby Wi-Fi permissions are requested on demand only when enabling the optional H2 SX Dash Link, and Android 14+ foreground service types adapt automatically (`location` vs `connectedDevice`).
+- **Glove-ready ergonomics & tabular numerals:** converted all Settings switches to full-row tappable `KawahariToggleRow` controls with `1 dp` hairline dividers, unified **Bike Info** into the same hairline ledger style, enlarged live navigation controls to `48 dp` with long-press **×** exit protection and direct 2 km detour triggering, and enabled `tnum` tabular numerals across live speed, RPM, gear, ETA, and distance readouts.
+
 ## [0.9.3] - 2026-12-15
 
 ### Added
@@ -59,6 +74,7 @@ Initial public pre-1.0 release of **Kawahari (川針)** — an offline-first And
 - **Read-only bike invariant:** write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
 - **Zero VIN storage:** hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
 
+[0.9.4]: https://github.com/z1d0v/kawahari/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/z1d0v/kawahari/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/z1d0v/kawahari/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/z1d0v/kawahari/compare/v0.9.0...v0.9.1

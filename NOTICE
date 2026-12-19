@@ -1,0 +1,31 @@
+Third-Party Notices
+===================
+
+Kawahari (川針) incorporates and relies on the following open-source software,
+open data services, and typefaces:
+
+1. MapLibre Native for Android (org.maplibre.gl:android-sdk)
+   Copyright (c) MapLibre contributors
+   License: BSD 2-Clause License
+
+2. BRouter (org.btools:brouter-*)
+   Copyright (c) Arndt Brenschede & BRouter contributors
+   License: MIT License
+
+3. OkHttp (com.squareup.okhttp3:okhttp)
+   Copyright (c) Square, Inc.
+   License: Apache License 2.0
+
+4. Jetpack Compose, AndroidX & Kotlin Coroutines
+   Copyright (c) The Android Open Source Project & JetBrains s.r.o.
+   License: Apache License 2.0
+
+5. OpenStreetMap Data & OpenFreeMap Tiles
+   Map data (c) OpenStreetMap contributors (ODbL 1.0)
+   Vector tile hosting & styles: OpenFreeMap (https://openfreemap.org)
+   Live geocoding fallback: OpenStreetMap Nominatim & Komoot Photon
+
+6. Bundled Typefaces
+   - Chakra Petch (Cadson Demak) — SIL Open Font License 1.1
+   - Barlow Condensed (Jeremy Tribby) — SIL Open Font License 1.1
+   - JetBrains Mono (JetBrains s.r.o.) — SIL Open Font License 1.1

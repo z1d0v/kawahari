@@ -29,6 +29,8 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -263,6 +266,7 @@ internal fun PlacePreviewBottomCard(
 internal fun RouteCommandBottomSheet(
     routingState: PlanRoutingState,
     bikeTelemetry: BikeTelemetry,
+    bikeConnected: Boolean = false,
     addViaMode: Boolean,
     sheetCollapsed: Boolean,
     isCurrentStarred: Boolean,
@@ -285,6 +289,7 @@ internal fun RouteCommandBottomSheet(
     onToggleAvoidUnpaved: () -> Unit,
     onToggleCameras: () -> Unit,
     onStartRide: (RouteBenchmark) -> Unit,
+    onSendToDash: (RouteBenchmark) -> Unit = onStartRide,
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -576,16 +581,22 @@ internal fun RouteCommandBottomSheet(
                                         val dur = if (mins >= 60) "${mins / 60}h${String.format(Locale.US, "%02d", mins % 60)}" else "${mins}m"
                                         Text(
                                             text = String.format(Locale.US, "%.0f km", km),
-                                            fontFamily = KawahariFonts.Numeric,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 21.sp,
-                                            color = Color.White,
+                                            style = TextStyle(
+                                                fontFamily = KawahariFonts.Numeric,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 21.sp,
+                                                fontFeatureSettings = "tnum",
+                                                color = if (active) Color.White else KawahariPalette.TextPrimary,
+                                            ),
                                         )
                                         Text(
                                             text = dur,
-                                            fontFamily = KawahariFonts.Mono,
-                                            fontSize = 10.sp,
-                                            color = if (active) Color(0xFFE7FFE0) else KawahariPalette.TextMuted,
+                                            style = TextStyle(
+                                                fontFamily = KawahariFonts.Mono,
+                                                fontSize = 10.sp,
+                                                fontFeatureSettings = "tnum",
+                                                color = if (active) Color(0xFFE7FFE0) else KawahariPalette.TextMuted,
+                                            ),
                                         )
                                     }
                                     isComputing -> {
@@ -631,30 +642,81 @@ internal fun RouteCommandBottomSheet(
                     CompactTogglePill("Speed Cams", camerasEnabled, Modifier.weight(1f), onToggleCameras)
                 }
 
-                Button(
-                    enabled = chosen != null,
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        chosen?.let(onStartRide)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = KawahariPalette.KawasakiBright,
-                        contentColor = Color.Black,
-                        disabledContainerColor = KawahariPalette.ElevatedSlate,
-                        disabledContentColor = KawahariPalette.TextMuted,
-                    ),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Rounded.Navigation, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (chosen == null && routingState.busy) "CALCULATING ROUTE…" else "READY TO RIDE",
-                        fontFamily = KawahariFonts.Display,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp,
-                        letterSpacing = 1.4.sp,
-                    )
+                    Button(
+                        enabled = chosen != null,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            chosen?.let { bm ->
+                                if (bikeConnected) onSendToDash(bm) else onStartRide(bm)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = KawahariPalette.KawasakiBright,
+                            contentColor = Color.Black,
+                            disabledContainerColor = KawahariPalette.ElevatedSlate,
+                            disabledContentColor = KawahariPalette.TextMuted,
+                        ),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1.65f).height(46.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (bikeConnected) Icons.Rounded.Speed else Icons.Rounded.Navigation,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            text = when {
+                                chosen == null && routingState.busy -> "CALCULATING…"
+                                bikeConnected -> "START ON DASH"
+                                else -> "START NAVIGATION"
+                            },
+                            fontFamily = KawahariFonts.Display,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            letterSpacing = 1.1.sp,
+                            maxLines = 1,
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(0.72f)
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(KawahariPalette.CarbonSurface)
+                            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(14.dp))
+                            .clickable(enabled = chosen != null) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                chosen?.let { bm ->
+                                    if (bikeConnected) onStartRide(bm) else onSendToDash(bm)
+                                }
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = if (bikeConnected) Icons.Rounded.Smartphone else Icons.Rounded.Speed,
+                                contentDescription = if (bikeConnected) "Phone navigation" else "Send to H2 SX dash",
+                                tint = if (chosen != null) KawahariPalette.TextPrimary else KawahariPalette.TextMuted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = if (bikeConnected) "PHONE" else "DASH",
+                                fontFamily = KawahariFonts.Display,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                letterSpacing = 0.8.sp,
+                                color = if (chosen != null) KawahariPalette.TextPrimary else KawahariPalette.TextMuted,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -664,6 +726,7 @@ internal fun RouteCommandBottomSheet(
 @Composable
 internal fun ActiveRideBottomHudCard(
     nav: NavState,
+    bikeConnected: Boolean = false,
     onOpenLiveRide: () -> Unit,
     onOpenCockpit: () -> Unit,
     onEndRide: () -> Unit,
@@ -771,26 +834,37 @@ internal fun ActiveRideBottomHudCard(
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = KawahariPalette.KawasakiBright, contentColor = Color.Black),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.weight(1.3f).height(42.dp),
+                modifier = Modifier.weight(1.4f).height(42.dp),
             ) {
                 Icon(Icons.Rounded.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("LIVE RIDE VIEW", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.8.sp)
+                Text("NAVIGATE", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.8.sp)
             }
             Box(
                 modifier = Modifier
-                    .weight(0.9f)
+                    .weight(0.85f)
                     .height(42.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(KawahariPalette.CarbonSurface)
-                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
+                    .background(if (bikeConnected) KawahariPalette.KawasakiTint else KawahariPalette.CarbonSurface)
+                    .border(
+                        1.dp,
+                        if (bikeConnected) KawahariPalette.KawasakiGreen else KawahariPalette.HairlineBorder,
+                        RoundedCornerShape(12.dp),
+                    )
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onOpenCockpit()
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Text("COCKPIT", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.8.sp, color = KawahariPalette.TextPrimary)
+                Text(
+                    text = if (bikeConnected) "H2 SX DASH" else "COCKPIT",
+                    fontFamily = KawahariFonts.Display,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    letterSpacing = 0.8.sp,
+                    color = if (bikeConnected) KawahariPalette.KawasakiBright else KawahariPalette.TextPrimary,
+                )
             }
         }
     }
@@ -821,10 +895,13 @@ private fun RideKpiPill(
         )
         Text(
             text = value,
-            fontFamily = KawahariFonts.Numeric,
-            fontWeight = FontWeight.Bold,
-            fontSize = 18.sp,
-            color = accent,
+            style = TextStyle(
+                fontFamily = KawahariFonts.Numeric,
+                fontWeight = FontWeight.Bold,
+                fontSize = 18.sp,
+                fontFeatureSettings = "tnum",
+                color = accent,
+            ),
             maxLines = 1,
         )
     }

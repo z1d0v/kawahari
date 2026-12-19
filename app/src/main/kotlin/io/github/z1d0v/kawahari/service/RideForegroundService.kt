@@ -1,5 +1,6 @@
 package io.github.z1d0v.kawahari.service
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,16 +8,19 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import io.github.z1d0v.kawahari.KawahariApplication
 import io.github.z1d0v.kawahari.ui.MainActivity
 
 /**
- * Foreground service that owns active dash streaming & navigation while the phone screen is locked.
+ * Foreground service that owns standalone turn-by-turn phone navigation and/or H2 SX dash streaming
+ * while the screen is locked or Kawahari is in the background.
  */
 class RideForegroundService : Service() {
 
@@ -33,13 +37,26 @@ class RideForegroundService : Service() {
             return START_NOT_STICKY
         }
 
-        val notification = buildNotification()
+        val autoConnectBike = intent?.getBooleanExtra(EXTRA_AUTO_CONNECT_BIKE, false) == true
+        val notification = buildNotification(autoConnectBike)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE,
-            )
+            val hasLoc = hasPerm(Manifest.permission.ACCESS_FINE_LOCATION) ||
+                hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION)
+            val hasConnDevice = hasPerm(Manifest.permission.BLUETOOTH_CONNECT) ||
+                hasPerm(Manifest.permission.NEARBY_WIFI_DEVICES)
+            var fgsType = 0
+            if (hasLoc) fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            if (autoConnectBike && hasConnDevice) {
+                fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            }
+            if (fgsType == 0 && hasConnDevice) {
+                fgsType = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            }
+            if (fgsType != 0) {
+                startForeground(NOTIFICATION_ID, notification, fgsType)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
@@ -47,12 +64,15 @@ class RideForegroundService : Service() {
         acquireWakeLock()
         val controller = (application as KawahariApplication).container.rideController
         controller.setServiceActive(true)
-        if (intent?.getBooleanExtra(EXTRA_AUTO_CONNECT_BIKE, false) == true) {
+        if (autoConnectBike) {
             controller.startDirectBikeLink()
         }
 
         return START_STICKY
     }
+
+    private fun hasPerm(p: String): Boolean =
+        ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
 
     override fun onDestroy() {
         val controller = (application as KawahariApplication).container.rideController
@@ -90,16 +110,21 @@ class RideForegroundService : Service() {
         mgr.createNotificationChannel(channel)
     }
 
-    private fun buildNotification(): Notification {
+    private fun buildNotification(bikeLinkMode: Boolean): Notification {
         val openIntent = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        val contentText = if (bikeLinkMode) {
+            "H2 SX dash link & guidance active (screen-lock safe)"
+        } else {
+            "Turn-by-turn navigation & voice guidance active"
+        }
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Kawahari active")
-            .setContentText("Dash render pipeline running (screen-lock safe)")
+            .setContentTitle("Kawahari navigation")
+            .setContentText(contentText)
             .setSmallIcon(android.R.drawable.ic_menu_compass)
             .setOngoing(true)
             .setContentIntent(openIntent)

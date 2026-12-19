@@ -6,15 +6,15 @@
 [![CI](https://github.com/z1d0v/kawahari/actions/workflows/android-ci.yml/badge.svg)](https://github.com/z1d0v/kawahari/actions/workflows/android-ci.yml)
 [![Release](https://img.shields.io/github/v/release/z1d0v/kawahari?include_prereleases&color=52B030)](https://github.com/z1d0v/kawahari/releases)
 
-An open-source, offline-first Android motorcycle navigation and instrument-dash app for the **Kawasaki Ninja H2 SX SE** (2022+). Streams maps, turn-by-turn curvy guidance, speed-camera alerts, and live telemetry directly onto the bike's `864×320` TFT display — **with your phone locked in your pocket**.
+An open-source, offline-first Android navigation app — built to work **directly on your phone** as a free, private replacement for Waze, Google Maps, or Organic Maps, **and** as a locked-pocket `864×320` TFT instrument-dash companion for the **Kawasaki Ninja H2 SX SE** (2022+).
 
 ### Core Focus
 
 Kawahari is built around three goals:
 
-1. **Great Free Maps & Navigation** — 100% free, subscription-free OpenStreetMap vector maps (full offline packs + online fallback), offline curvy motorcycle routing (`Fastest`, `Curvy`, `Extra Curvy`, `No Hwy`, `No Dirt`), instant multilingual search, GPX import/export, directional speed-camera alerts, rally curve pace-notes, and Bluetooth helmet voice guidance — with **zero ads, zero accounts, and zero signal required** in mountain passes.
-2. **Reliable, Automated Bike Connection** — Eliminates the hiccups, manual pairing loops, and screen-on requirement of the stock Kawasaki SPIN / Rideology connection. Kawahari wakes automatically on ignition, runs a direct RFCOMM → Wi-Fi Direct → TCP handshake, recovers cleanly from drops, and mirrors to the `864×320` TFT while your phone stays **locked safely in your jacket** (no bar mount, no rain, no camera OIS vibration damage).
-3. **Gather Real Info & Telemetry From the Bike** — Continuously reads live and diagnostic bike data directly from the H2 SX SE (RPM, gear, wheel speed, supercharger boost, throttle, lean angle, fuel level & 19 L tank arrival reserve, coolant temperature, battery voltage, total odometer, service reminders, ECU fault codes, and dash firmware/part info), with optional high-precision ride recording & CSV/GPX export.
+1. **Everyday Standalone Navigation (No Bike Required)** — Use Kawahari straight on your phone in a car, on a bar mount, or on any bike. Free OpenStreetMap vector maps (offline packs + online fallback), instant multilingual search, 1-tap full-screen turn-by-turn navigation (`START NAVIGATION`) with voice guidance, route overview, speed cameras, `Fastest` / `Curvy` / `Extra Curvy` profiles, Home/Work/Favorites, GPX import/export, and **zero ads, zero accounts, and zero tracking**.
+2. **Reliable, Automated H2 SX Dash Connection** — Optional read-only integration for the Ninja H2 SX SE that eliminates the hiccups, manual pairing loops, and screen-on requirement of stock Kawasaki SPIN / Rideology. Wakes on ignition, runs a direct RFCOMM → Wi-Fi Direct → TCP handshake, and mirrors to the `864×320` TFT while your phone stays **locked safely in your jacket**.
+3. **Gather Real Info & Telemetry From the Bike** — When linked to an H2 SX SE, continuously reads live and diagnostic bike data (RPM, gear, wheel speed, supercharger boost, throttle, lean angle, fuel level & 19 L tank arrival reserve, coolant temperature, battery voltage, total odometer, service reminders, ECU fault codes, and dash firmware/part info), with optional high-precision trip recording & CSV/GPX export.
 
 | Capability | Kawahari (川針) | Stock Kawasaki SPIN / Sygic | Car Nav on Bar Mount (Waze / Maps) |
 | :--- | :---: | :---: | :---: |
@@ -118,11 +118,10 @@ python3 tools/fake-dash/fake_dash.py
 
 ## Quick Start
 
-1. Open **Kawahari** — it launches straight onto the **Plan** map with live GPS lock.
-2. Search any town, street, café, or fuel stop (or tap the map to preview a place), compare **Fastest / Curvy / Extra Curvy** with the elevation & twistiness sparkline, and tap **Ready to Ride**.
-3. Open **Settings (`⚙`) → Offline Maps** to download your current country (and pick **Light / Dark / System** theme or **Audio Output**).
-4. Make sure your phone's **Wi-Fi Hotspot is OFF**, switch to **Cockpit**, and tap **Connect H2 SX** (or let Bluetooth ignition wake connect automatically).
-5. Lock your phone and put it in your pocket — use the left handlebar switches to open **Quick Actions** (`UP`), **Fuel Along Route** (`DOWN`), or dismiss alerts (`OK`).
+1. Open **Kawahari** — it launches straight onto the **Plan** map with live GPS lock and automatically fetches your local offline routing map.
+2. Search any town, street, business, café, or fuel stop (or tap/long-press anywhere on the map), compare **Fastest / Curvy / Extra Curvy**, and tap **Start Navigation** for full-screen turn-by-turn phone guidance right away (no bike needed).
+3. Open **Settings (`⚙`)** anytime for Light/Dark/System theme, route line color, audio output, and additional offline European regions.
+4. *(Optional — H2 SX SE)* Make sure your phone's **Wi-Fi Hotspot is OFF**, tap **Dash** (or switch to **Cockpit**), and tap **Connect H2 SX** — then lock your phone in your pocket and control alerts, fuel stops, and detours from the left handlebar switches.
 
 ---
 
@@ -148,6 +147,8 @@ kawahari/
 ```
 
 - [Changelog](CHANGELOG.md) — version history and release notes
+- [Privacy Policy](PRIVACY.md) — local-first data handling and optional open-data endpoints
+- [Third-Party Notices](NOTICE) — open-source library, map data, and typeface attributions
 - [Roadmap & Field Checklist](docs/ROADMAP.md) — H2 SX verification steps and planned upgrades
 - [H2 SX Bike Checklist](docs/BIKE_CHECKLIST.md) — safe read-only first-connect verification
 
@@ -155,7 +156,7 @@ kawahari/
 
 ## Status & Roadmap
 
-Kawahari is currently at **`v0.9.3` (pre-1.0)** — an R8-optimized `16 MB` `arm64-v8a` Android build, tested against the `fake_dash.py` simulator and unit suites, ready for full on-bike validation on the 2024 Ninja H2 SX SE.
+Kawahari is currently at **`v0.9.4` (pre-1.0)** — an R8-optimized `16 MB` `arm64-v8a` Android build, tested against the `fake_dash.py` simulator and unit suites, ready for everyday phone navigation and full on-bike validation on the 2024 Ninja H2 SX SE.
 
 **Works today**
 - Full map-first planning, live multilingual OSM + offline FTS5 search, Favorites/Home/Work, GPX import/export, Share-to-Kawahari, Saved Rides, and `+ Via` shaping

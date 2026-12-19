@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
@@ -82,7 +83,7 @@ class MainActivity : ComponentActivity() {
             val prefs = getSharedPreferences("kawahari_onboarding", MODE_PRIVATE)
             if (!prefs.getBoolean("prompted_initial_permissions", false)) {
                 prefs.edit().putBoolean("prompted_initial_permissions", true).apply()
-                requestRidePermissions()
+                requestNavigationPermissions()
             }
         }
         handleIncomingIntent(intent, container)
@@ -103,7 +104,8 @@ class MainActivity : ComponentActivity() {
             KawahariTheme(appThemeMode = prefs.appThemeMode) {
                 KawahariRoot(
                     container = container,
-                    onRequestPermissions = { requestRidePermissions() },
+                    onRequestPermissions = { requestNavigationPermissions() },
+                    onRequestBikePermissions = { requestBikeLinkPermissions() },
                 )
             }
         }
@@ -158,7 +160,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun requestRidePermissions() {
+    private fun requestNavigationPermissions() {
+        val perms = buildList {
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        permissionLauncher.launch(perms.toTypedArray())
+    }
+
+    private fun requestBikeLinkPermissions() {
         val perms = buildList {
             add(Manifest.permission.ACCESS_FINE_LOCATION)
             add(Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -181,6 +194,7 @@ private data class NavTabItem(val label: String, val icon: ImageVector)
 private fun KawahariRoot(
     container: AppContainer,
     onRequestPermissions: () -> Unit,
+    onRequestBikePermissions: () -> Unit,
 ) {
     // Map-first workflow (Waze / CoMaps style): 0 = Plan (Map), 1 = Cockpit (Live Bike Dash).
     // Offline Maps & Bike Setup live cleanly inside the Settings modal opened via the top-right gear icon.
@@ -246,6 +260,7 @@ private fun KawahariRoot(
                 initialSelectedRegionId = focusedMapRegionId,
                 onClose = { showSettings = false },
                 onRequestPermissions = onRequestPermissions,
+                onRequestBikePermissions = onRequestBikePermissions,
             )
         }
         return
@@ -272,6 +287,12 @@ private fun KawahariRoot(
                 ) {
                     tabs.forEachIndexed { idx, tab ->
                         val active = selectedTab == idx
+                        val showBikeDot = idx == 1 && linkStatus != LinkStatus.DISCONNECTED
+                        val bikeDotColor = if (linkStatus == LinkStatus.CONNECTED) {
+                            KawahariPalette.KawasakiBright
+                        } else {
+                            KawahariPalette.AmberAlert
+                        }
                         Row(
                             modifier = Modifier
                                 .weight(1f)
@@ -290,12 +311,23 @@ private fun KawahariRoot(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = tab.label,
-                                tint = if (active) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
-                                modifier = Modifier.size(19.dp),
-                            )
+                            Box {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = if (active) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                                if (showBikeDot) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(bikeDotColor),
+                                    )
+                                }
+                            }
                             Text(
                                 text = "  ${tab.label.uppercase()}",
                                 fontFamily = KawahariFonts.Display,
@@ -335,6 +367,7 @@ private fun KawahariRoot(
                         showSettings = true
                     },
                     onOpenPhoneRideView = { showPhoneLiveRide = true },
+                    onRequestBikePermissions = onRequestBikePermissions,
                 )
             }
         }

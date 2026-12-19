@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.MyLocation
@@ -33,13 +34,13 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,7 +58,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -83,6 +88,7 @@ fun SettingsAndMapsScreen(
     initialSelectedRegionId: String? = null,
     onClose: () -> Unit,
     onRequestPermissions: () -> Unit,
+    onRequestBikePermissions: () -> Unit = onRequestPermissions,
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -133,7 +139,8 @@ fun SettingsAndMapsScreen(
     val hasBt = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) hasPerm(Manifest.permission.BLUETOOTH_CONNECT) else true
     val hasWifiNearby = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) hasPerm(Manifest.permission.NEARBY_WIFI_DEVICES) else true
     val hasNotif = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) hasPerm(Manifest.permission.POST_NOTIFICATIONS) else true
-    val allPermsOk = hasFineLoc && hasBt && hasWifiNearby && hasNotif
+    val navPermsOk = hasFineLoc && hasNotif
+    val bikePermsOk = hasBt && hasWifiNearby
 
     fun triggerDownload(region: RegionSpec) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -260,21 +267,13 @@ fun SettingsAndMapsScreen(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Show Businesses & POIs", fontWeight = FontWeight.SemiBold, color = KawahariPalette.TextPrimary, fontSize = 14.sp)
-                    Text("Rich places on phone map; H2 SX dash stays focused on roads", fontSize = 11.sp, color = KawahariPalette.TextMuted)
-                }
-                Switch(
-                    checked = prefs.showBusinesses,
-                    onCheckedChange = { enabled -> controller.updatePreferences { it.copy(showBusinesses = enabled) } },
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = KawahariPalette.KawasakiBright),
-                )
-            }
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            KawahariToggleRow(
+                title = "Show Businesses & POIs",
+                subtitle = "Rich places on phone map; H2 SX dash stays focused on roads",
+                checked = prefs.showBusinesses,
+                onCheckedChange = { enabled -> controller.updatePreferences { it.copy(showBusinesses = enabled) } },
+            )
         }
 
         // 2. Voice & Audio Output Routing
@@ -288,61 +287,30 @@ fun SettingsAndMapsScreen(
         MachinedCard {
             SectionLabel("Telemetry & Ride Recording")
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Bike Telemetry Display", fontWeight = FontWeight.SemiBold, color = KawahariPalette.TextPrimary, fontSize = 14.sp)
-                    Text("Show RPM, gear & fuel gauge on phone and 864×320 dash", fontSize = 11.sp, color = KawahariPalette.TextMuted)
-                }
-                Switch(
-                    checked = prefs.telemetryEnabled,
-                    onCheckedChange = { enabled -> controller.updatePreferences { it.copy(telemetryEnabled = enabled) } },
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = KawahariPalette.KawasakiBright),
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Auto-Record Rides (>10 km/h)", fontWeight = FontWeight.SemiBold, color = KawahariPalette.TextPrimary, fontSize = 14.sp)
-                    Text("High-precision GPS, lean & bike stats with 500 m privacy trim", fontSize = 11.sp, color = KawahariPalette.TextMuted)
-                }
-                Switch(
-                    checked = prefs.autoRecordRides,
-                    onCheckedChange = { enabled -> controller.updatePreferences { it.copy(autoRecordRides = enabled) } },
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = KawahariPalette.KawasakiBright),
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Log Full Telemetry to File", fontWeight = FontWeight.SemiBold, color = KawahariPalette.TextPrimary, fontSize = 14.sp)
-                    Text(
-                        if (prefs.logTelemetryToFile) {
-                            "Saves uncompressed CSV + GPX ($logsCount files · ${formatStorageSize(logsBytes)})"
-                        } else {
-                            "Off — ride summaries stay in memory without raw log files"
-                        },
-                        fontSize = 11.sp,
-                        color = KawahariPalette.TextMuted,
-                    )
-                }
-                Switch(
-                    checked = prefs.logTelemetryToFile,
-                    onCheckedChange = { enabled -> controller.updatePreferences { it.copy(logTelemetryToFile = enabled) } },
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = KawahariPalette.KawasakiBright),
-                )
-            }
+            KawahariToggleRow(
+                title = "Bike Telemetry Display",
+                subtitle = "Show RPM, gear & fuel gauge on phone and 864×320 dash",
+                checked = prefs.telemetryEnabled,
+                onCheckedChange = { enabled -> controller.updatePreferences { it.copy(telemetryEnabled = enabled) } },
+            )
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            KawahariToggleRow(
+                title = "Auto-Record Trips (>10 km/h)",
+                subtitle = "High-precision GPS, lean & stats with 500 m privacy trim",
+                checked = prefs.autoRecordRides,
+                onCheckedChange = { enabled -> controller.updatePreferences { it.copy(autoRecordRides = enabled) } },
+            )
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            KawahariToggleRow(
+                title = "Log Full Telemetry to File",
+                subtitle = if (prefs.logTelemetryToFile) {
+                    "Saves uncompressed CSV + GPX ($logsCount files · ${formatStorageSize(logsBytes)})"
+                } else {
+                    "Off — summaries stay in memory without raw log files"
+                },
+                checked = prefs.logTelemetryToFile,
+                onCheckedChange = { enabled -> controller.updatePreferences { it.copy(logTelemetryToFile = enabled) } },
+            )
 
             if (logsCount > 0) {
                 Row(
@@ -369,26 +337,30 @@ fun SettingsAndMapsScreen(
         // 3b. Bike Info Gathered from Ninja H2 SX SE (Read-Only, Zero VIN Stored)
         BikeInfoCard(bikeInfo = bikeInfo)
 
-        // 4. H2 SX Link, Permissions, Intercom & Dash Rendering
-        MachinedCard(highlighted = !allPermsOk) {
+        // 4. Navigation Permissions, Voice & Optional H2 SX Dash Link
+        MachinedCard(highlighted = !hasFineLoc) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SectionLabel("H2 SX Link & Permissions")
+                SectionLabel("Navigation & Optional H2 SX Link")
                 StatusPill(
-                    label = if (allPermsOk) "READY" else "PERMISSIONS",
-                    dotColor = if (allPermsOk) KawahariPalette.KawasakiBright else KawahariPalette.AmberAlert,
+                    label = when {
+                        navPermsOk && bikePermsOk -> "ALL READY"
+                        navPermsOk -> "NAV READY"
+                        else -> "ENABLE GPS"
+                    },
+                    dotColor = if (navPermsOk) KawahariPalette.KawasakiBright else KawahariPalette.AmberAlert,
                 )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ReadinessBadge("GNSS", hasFineLoc, Modifier.weight(1f))
-                ReadinessBadge("BT Link", hasBt, Modifier.weight(1f))
-                ReadinessBadge("Wi-Fi P2P", hasWifiNearby, Modifier.weight(1f))
+                ReadinessBadge("GPS", hasFineLoc, Modifier.weight(1f))
                 ReadinessBadge("Notify", hasNotif, Modifier.weight(1f))
+                ReadinessBadge("BT Dash", hasBt, Modifier.weight(1f))
+                ReadinessBadge("Wi-Fi P2P", hasWifiNearby, Modifier.weight(1f))
             }
-            if (!allPermsOk) {
+            if (!navPermsOk) {
                 Button(
                     onClick = onRequestPermissions,
                     colors = ButtonDefaults.buttonColors(
@@ -398,66 +370,50 @@ fun SettingsAndMapsScreen(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Grant Ride & Dash Permissions", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold)
+                    Text("Grant Navigation Permissions", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold)
                 }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Live Fused + 1 Hz GNSS", fontWeight = FontWeight.SemiBold, color = KawahariPalette.TextPrimary, fontSize = 14.sp)
+            } else if (!bikePermsOk) {
+                OutlinedButton(
+                    onClick = onRequestBikePermissions,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text(
-                        if (gnssActive) "Active · source: ${gpsProvider.uppercase()}" else "Enable instant indoor/outdoor lock",
-                        fontSize = 11.sp,
-                        color = KawahariPalette.TextMuted,
+                        "Enable Optional H2 SX Dash Link (BT & Wi-Fi)",
+                        fontFamily = KawahariFonts.Display,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        color = KawahariPalette.TextSecondary,
                     )
                 }
-                Switch(
-                    checked = prefs.useLiveGnss,
-                    onCheckedChange = { enabled ->
-                        controller.updatePreferences { it.copy(useLiveGnss = enabled) }
-                        if (enabled) controller.gnssLocation.start() else controller.gnssLocation.stop()
-                    },
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = KawahariPalette.KawasakiBright),
-                )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Intercom 300 ms Lead-In", fontWeight = FontWeight.SemiBold, color = KawahariPalette.TextPrimary, fontSize = 14.sp)
-                    Text("Prevents Cardo/Sena clipping first word", fontSize = 11.sp, color = KawahariPalette.TextMuted)
-                }
-                Switch(
-                    checked = prefs.intercomLeadInMs > 0L,
-                    onCheckedChange = { on -> controller.updatePreferences { it.copy(intercomLeadInMs = if (on) 300L else 0L) } },
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = KawahariPalette.KawasakiBright),
-                )
-            }
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            KawahariToggleRow(
+                title = "Live Fused + 1 Hz GNSS",
+                subtitle = if (gnssActive) "Active · source: ${gpsProvider.uppercase()}" else "Enable instant indoor/outdoor lock",
+                checked = prefs.useLiveGnss,
+                onCheckedChange = { enabled ->
+                    controller.updatePreferences { it.copy(useLiveGnss = enabled) }
+                    if (enabled) controller.gnssLocation.start() else controller.gnssLocation.stop()
+                },
+            )
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            KawahariToggleRow(
+                title = "Bluetooth 300 ms Lead-In",
+                subtitle = "Prevents helmet intercoms (Cardo/Sena) or car BT clipping first word",
+                checked = prefs.intercomLeadInMs > 0L,
+                onCheckedChange = { on -> controller.updatePreferences { it.copy(intercomLeadInMs = if (on) 300L else 0L) } },
+            )
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            KawahariToggleRow(
+                title = "Less Chatty Voice",
+                subtitle = "Announce only imminent turns and speed cameras",
+                checked = prefs.lessChattyVoice,
+                onCheckedChange = { on -> controller.updatePreferences { it.copy(lessChattyVoice = on) } },
+            )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Less Chatty Voice", fontWeight = FontWeight.SemiBold, color = KawahariPalette.TextPrimary, fontSize = 14.sp)
-                    Text("Announce only imminent turns and speed cameras", fontSize = 11.sp, color = KawahariPalette.TextMuted)
-                }
-                Switch(
-                    checked = prefs.lessChattyVoice,
-                    onCheckedChange = { on -> controller.updatePreferences { it.copy(lessChattyVoice = on) } },
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = KawahariPalette.KawasakiBright),
-                )
-            }
-
-            Spacer(Modifier.height(2.dp))
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
             SectionLabel("864×320 Dash Layout Mode")
             SegmentedPillRow(
                 items = DashChromeMode.entries,
@@ -488,21 +444,13 @@ fun SettingsAndMapsScreen(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Developer Bench Lab", fontWeight = FontWeight.SemiBold, color = KawahariPalette.TextPrimary, fontSize = 14.sp)
-                    Text("Show fake-dash TCP & switchgear simulator in Cockpit", fontSize = 11.sp, color = KawahariPalette.TextMuted)
-                }
-                Switch(
-                    checked = prefs.showDeveloperBench,
-                    onCheckedChange = { on -> controller.updatePreferences { it.copy(showDeveloperBench = on) } },
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = KawahariPalette.KawasakiBright),
-                )
-            }
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            KawahariToggleRow(
+                title = "Developer Bench Lab",
+                subtitle = "Show fake-dash TCP & switchgear simulator in Cockpit",
+                checked = prefs.showDeveloperBench,
+                onCheckedChange = { on -> controller.updatePreferences { it.copy(showDeveloperBench = on) } },
+            )
         }
 
         // 5. Offline Maps Section (grouped cleanly at bottom, above Offline Storage)
@@ -657,16 +605,11 @@ fun SettingsAndMapsScreen(
             }
         }
 
-        // 6. Offline Storage (always cleanly at the very bottom below Offline Maps)
+        // 6. Offline Storage (below Offline Maps)
         StorageMeterCard(usedBytes = usedBytes, freeBytes = freeBytes)
 
-        Text(
-            text = "KAWAHARI 川針  v${BuildConfig.VERSION_NAME}",
-            fontFamily = KawahariFonts.Mono,
-            fontSize = 11.sp,
-            color = KawahariPalette.TextMuted,
-            modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 4.dp),
-        )
+        // 7. About — Studio Card & Structured Key-Value Ledger
+        AboutStudioSection(appVersion = BuildConfig.VERSION_NAME)
     }
 }
 
@@ -1077,27 +1020,41 @@ private fun BikeInfoCard(bikeInfo: BikeProfileInfo) {
 
         if (!bikeInfo.hasAnyData) {
             Text(
-                text = "Connect to your Ninja H2 SX SE to read odometer, maintenance reminders, battery voltage, dash hardware part number, and mySPIN protocol version. VIN is never stored.",
-                fontSize = 12.sp,
-                color = KawahariPalette.TextSecondary,
+                text = "Optional — connect a Kawasaki Ninja H2 SX SE to display odometer, service reminders, battery voltage, dash hardware part number, and mySPIN version. Works fully standalone without a bike; VIN is never stored.",
+                style = TextStyle(
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
+                    lineBreak = LineBreak.Heading,
+                    color = KawahariPalette.TextSecondary,
+                ),
             )
         } else {
-            BikeInfoRow("Total Odometer", bikeInfo.odometerKm?.let { String.format(Locale.US, "%,d km", it) } ?: "—")
-            BikeInfoRow("Maintenance / Service", bikeInfo.serviceReminderText ?: "—")
-            BikeInfoRow(
-                "Battery / Coolant",
-                listOfNotNull(
+            val rows = listOf(
+                "Total Odometer" to (bikeInfo.odometerKm?.let { String.format(Locale.US, "%,d km", it) } ?: "—"),
+                "Maintenance / Service" to (bikeInfo.serviceReminderText ?: "—"),
+                "Battery / Coolant" to listOfNotNull(
                     bikeInfo.batteryVoltage?.let { String.format(Locale.US, "%.1f V", it) },
                     bikeInfo.coolantTempC?.let { "$it °C" },
-                ).joinToString("  •  ").ifBlank { "—" },
+                ).joinToString(" · ").ifBlank { "—" },
+                "ECU Fault Codes" to if (bikeInfo.faultCodes.isEmpty()) "None (OK)" else bikeInfo.faultCodes.joinToString(", ") { "0x%04X".format(it) },
+                "Dash Unit" to (bikeInfo.dashModel ?: "ICC_6_5"),
+                "Part Number" to (bikeInfo.partNumber ?: "—"),
+                "mySPIN Protocol" to (bikeInfo.mySpinProtocolVersion ?: "2.0.9"),
             )
-            BikeInfoRow(
-                "ECU Fault Codes",
-                if (bikeInfo.faultCodes.isEmpty()) "None (OK)" else bikeInfo.faultCodes.joinToString(", ") { "0x%04X".format(it) },
-            )
-            BikeInfoRow("Dash Unit", bikeInfo.dashModel ?: "ICC_6_5")
-            BikeInfoRow("Part Number", bikeInfo.partNumber ?: "—")
-            BikeInfoRow("mySPIN Protocol", bikeInfo.mySpinProtocolVersion ?: "2.0.9")
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(KawahariPalette.VoidBlack.copy(alpha = 0.45f))
+                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(10.dp)),
+            ) {
+                rows.forEachIndexed { idx, (label, value) ->
+                    if (idx > 0) {
+                        HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+                    }
+                    BikeInfoRow(label = label, value = value)
+                }
+            }
         }
     }
 }
@@ -1107,17 +1064,23 @@ private fun BikeInfoRow(label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = label, fontSize = 12.sp, color = KawahariPalette.TextSecondary)
+        Spacer(Modifier.width(12.dp))
         Text(
             text = value,
-            fontFamily = KawahariFonts.Mono,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = KawahariPalette.TextPrimary,
+            style = TextStyle(
+                fontFamily = KawahariFonts.Mono,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
+                color = KawahariPalette.TextPrimary,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -1139,9 +1102,12 @@ private fun StorageMeterCard(usedBytes: Long, freeBytes: Long) {
             }
             Text(
                 text = "${formatStorageSize(usedBytes)} used · ${formatStorageSize(freeBytes)} free",
-                fontFamily = KawahariFonts.Mono,
-                fontSize = 11.sp,
-                color = KawahariPalette.TextSecondary,
+                style = TextStyle(
+                    fontFamily = KawahariFonts.Mono,
+                    fontSize = 11.sp,
+                    fontFeatureSettings = "tnum",
+                    color = KawahariPalette.TextSecondary,
+                ),
             )
         }
         Box(
@@ -1196,5 +1162,183 @@ private fun ReadinessBadge(
             fontWeight = FontWeight.SemiBold,
             color = if (ok) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
         )
+    }
+}
+
+@Composable
+private fun AboutStudioSection(appVersion: String) {
+    val uriHandler = LocalUriHandler.current
+    val haptic = LocalHapticFeedback.current
+    val accentHairline = KawahariPalette.KawasakiGreen.copy(alpha = 0.45f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SectionLabel("About")
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(KawahariPalette.CarbonSurface)
+                .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(14.dp)),
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(KawahariPalette.VoidBlack)
+                            .border(1.dp, accentHairline, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        KawahariLogoMark(size = 38.dp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Kawahari 川針",
+                                fontFamily = KawahariFonts.Display,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp,
+                                color = KawahariPalette.TextPrimary,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(KawahariPalette.KawasakiTint)
+                                    .border(1.dp, accentHairline, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            ) {
+                                Text(
+                                    text = "v$appVersion",
+                                    style = TextStyle(
+                                        fontFamily = KawahariFonts.Mono,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 11.sp,
+                                        fontFeatureSettings = "tnum",
+                                        color = KawahariPalette.KawasakiBright,
+                                    ),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Offline maps & H2 SX navigation",
+                            fontSize = 12.sp,
+                            color = KawahariPalette.TextSecondary,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "川 (kawa, river) + 針 (hari, needle) — Kawasaki's River Mark meeting the crisp directional blade of a touring compass.",
+                    style = TextStyle(
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        lineBreak = LineBreak.Heading,
+                        color = KawahariPalette.TextSecondary,
+                    ),
+                )
+            }
+
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            AboutMetaRow(
+                label = "Developed by",
+                value = "z1d0v",
+                accentValue = true,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    runCatching { uriHandler.openUri("https://github.com/z1d0v") }
+                },
+            )
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            AboutMetaRow(
+                label = "Source",
+                value = "z1d0v/kawahari",
+                accentValue = true,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    runCatching { uriHandler.openUri("https://github.com/z1d0v/kawahari") }
+                },
+            )
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            AboutMetaRow(label = "Modes", value = "Standalone phone · H2 SX TFT")
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            AboutMetaRow(label = "Bike link", value = "Read-only mySPIN · Zero VIN")
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            AboutMetaRow(label = "Privacy", value = "No accounts, ads, or tracking")
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            AboutMetaRow(label = "Map & routing", value = "MapLibre · OpenFreeMap · BRouter")
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            AboutMetaRow(label = "License", value = "MIT")
+        }
+    }
+}
+
+@Composable
+private fun AboutMetaRow(
+    label: String,
+    value: String,
+    accentValue: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = KawahariPalette.TextSecondary,
+        )
+        Spacer(Modifier.width(12.dp))
+        Row(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = value,
+                style = if (accentValue) {
+                    TextStyle(
+                        fontFamily = KawahariFonts.Display,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = KawahariPalette.KawasakiBright,
+                    )
+                } else {
+                    TextStyle(
+                        fontFamily = KawahariFonts.Mono,
+                        fontWeight = FontWeight.Normal,
+                        fontSize = 11.sp,
+                        fontFeatureSettings = "tnum",
+                        color = KawahariPalette.TextPrimary.copy(alpha = 0.85f),
+                    )
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (onClick != null) {
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = if (accentValue) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
     }
 }

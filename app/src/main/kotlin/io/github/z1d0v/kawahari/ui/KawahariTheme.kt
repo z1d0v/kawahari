@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -475,6 +478,63 @@ fun <T> SegmentedPillRow(
 }
 
 @Composable
+fun KawahariToggleRow(
+    title: String,
+    subtitle: String? = null,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(!checked)
+            }
+            .padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = title,
+                fontWeight = FontWeight.SemiBold,
+                color = KawahariPalette.TextPrimary,
+                fontSize = 14.sp,
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = TextStyle(
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        lineBreak = LineBreak.Heading,
+                        color = KawahariPalette.TextMuted,
+                    ),
+                )
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(it)
+            },
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = if (KawahariPalette.isDark) Color.Black else Color.White,
+                checkedTrackColor = KawahariPalette.KawasakiBright,
+                uncheckedThumbColor = KawahariPalette.TextMuted,
+                uncheckedTrackColor = KawahariPalette.VoidBlack,
+                uncheckedBorderColor = KawahariPalette.HairlineBorder,
+            ),
+        )
+    }
+}
+
+@Composable
 fun TelemetryStat(
     value: String,
     unit: String,
@@ -487,10 +547,13 @@ fun TelemetryStat(
     ) {
         Text(
             text = value,
-            fontFamily = KawahariFonts.Numeric,
-            fontWeight = FontWeight.Bold,
-            fontSize = 20.sp,
-            color = accent,
+            style = TextStyle(
+                fontFamily = KawahariFonts.Numeric,
+                fontWeight = FontWeight.Bold,
+                fontSize = 20.sp,
+                fontFeatureSettings = "tnum",
+                color = accent,
+            ),
         )
         Text(
             text = unit.uppercase(),

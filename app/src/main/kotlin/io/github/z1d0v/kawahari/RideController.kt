@@ -356,7 +356,7 @@ class RideController(
         }
     }
 
-    private fun triggerDetour2Km() {
+    fun triggerDetour2Km() {
         val current = _state.value
         val origin = gnssLocation.location.value ?: current.nav.currentLocation ?: return
         val active = current.nav.activeRoute ?: return

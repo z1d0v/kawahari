@@ -3,6 +3,7 @@
 
 ---context:global
 assign validForFoot = true
+assign considerTurnRestrictions = false
 assign turnInstructionMode = 2
 assign pass1coefficient = 1.5
 assign avoid_stairs = false

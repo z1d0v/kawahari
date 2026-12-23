@@ -201,6 +201,164 @@ def parse_speed(raw: str | None) -> int | None:
     return int(digits) if digits else None
 
 
+PLACE_IMPORTANCE = {
+    "city": 100, "town": 80, "village": 60, "suburb": 50,
+    "hamlet": 35, "locality": 25, "neighbourhood": 20,
+}
+
+AMENITY_IMPORTANCE = {
+    "fuel": 45,
+    "charging_station": 42,
+    "hospital": 36,
+    "pharmacy": 32,
+    "parking": 30,
+    "motorcycle_parking": 32,
+    "restaurant": 28,
+    "cafe": 28,
+    "bar": 26,
+    "pub": 26,
+    "fast_food": 26,
+    "supermarket": 30,
+    "marketplace": 28,
+    "bank": 24,
+    "atm": 20,
+    "clinic": 28,
+    "doctors": 24,
+    "dentist": 22,
+    "post_office": 26,
+    "police": 30,
+    "library": 24,
+    "cinema": 24,
+    "theatre": 24,
+}
+
+TOURISM_CATEGORIES = {
+    "viewpoint", "hotel", "motel", "guest_house", "hostel",
+    "attraction", "museum", "camp_site", "caravan_site", "information",
+}
+
+WAY_ID_OFFSET = 1_000_000_000_000
+
+
+def format_osm_address(tags) -> str:
+    street = tags.get("addr:street")
+    housenumber = tags.get("addr:housenumber")
+    city = tags.get("addr:city") or tags.get("addr:town") or tags.get("addr:village")
+    street_part = " ".join(v for v in (street, housenumber) if v)
+    return ", ".join(v for v in (street_part, city) if v)
+
+
+def join_subtitle(*parts: str | None) -> str:
+    return " · ".join(p.strip() for p in parts if p and p.strip())
+
+
+def extract_place_record(
+    row_id: int,
+    tags,
+    lat: float,
+    lon: float,
+) -> tuple[int, str, str, float, float, int] | None:
+    """
+    Extracts a searchable SQLite `places` row from either an OSM Node or a Way (building/area).
+    Preserves category prefixes (fuel, restaurant, cafe, parking, viewpoint, shop, craft, office, etc.)
+    for QuickSearchCategory prefix matching while enriching subtitles with `addr:street` & alternates.
+    """
+    place = tags.get("place")
+    name = tags.get("name")
+    name_en = tags.get("name:en")
+    alt_name = tags.get("alt_name")
+    brand = tags.get("brand") or tags.get("operator") or ""
+    extra_names = " · ".join(v for v in (name_en, alt_name) if v and v != name)
+    addr = format_osm_address(tags)
+
+    amenity = tags.get("amenity")
+    shop = tags.get("shop")
+    craft = tags.get("craft")
+    office = tags.get("office")
+    tourism = tags.get("tourism")
+    building = tags.get("building")
+
+    if place in PLACE_IMPORTANCE and name:
+        sub = join_subtitle(place, extra_names)
+        return (row_id, name, sub, lat, lon, PLACE_IMPORTANCE[place])
+
+    if amenity == "fuel":
+        station_name = name or (f"{brand} Fuel" if brand else "Fuel Station")
+        sub = join_subtitle("fuel", brand if brand != station_name else None, addr)
+        return (row_id, station_name, sub, lat, lon, AMENITY_IMPORTANCE["fuel"])
+
+    if amenity == "charging_station":
+        station_name = name or (f"{brand} Charging" if brand else "EV Charging Station")
+        sub = join_subtitle("charging_station", brand if brand != station_name else None, addr)
+        return (row_id, station_name, sub, lat, lon, AMENITY_IMPORTANCE["charging_station"])
+
+    if name and amenity in AMENITY_IMPORTANCE:
+        sub = join_subtitle(amenity, extra_names, addr)
+        return (row_id, name, sub, lat, lon, AMENITY_IMPORTANCE[amenity])
+
+    if shop:
+        shop_name = name or brand
+        if shop_name:
+            sub = join_subtitle("shop", shop, extra_names, addr)
+            imp = 30 if shop in ("supermarket", "motorcycle", "mall", "department_store") else 24
+            return (row_id, shop_name, sub, lat, lon, imp)
+
+    if craft:
+        craft_name = name or brand
+        if craft_name:
+            sub = join_subtitle("craft", craft, extra_names, addr)
+            return (row_id, craft_name, sub, lat, lon, 24)
+
+    if office:
+        office_name = name or brand
+        if office_name:
+            sub = join_subtitle("office", office, extra_names, addr)
+            return (row_id, office_name, sub, lat, lon, 22)
+
+    if name and tourism in TOURISM_CATEGORIES:
+        sub = join_subtitle(tourism, extra_names, addr)
+        return (row_id, name, sub, lat, lon, 32)
+
+    if name and building and building != "no":
+        sub = join_subtitle("building", extra_names, addr)
+        return (row_id, name, sub, lat, lon, 16)
+
+    # Pure street address on a building or entrance node (enables offline "Street Name 42" lookup)
+    street = tags.get("addr:street")
+    housenumber = tags.get("addr:housenumber")
+    if street and housenumber:
+        city = tags.get("addr:city") or tags.get("addr:town") or tags.get("addr:village")
+        addr_name = f"{street} {housenumber}"
+        sub = join_subtitle("address", city)
+        return (row_id, addr_name, sub, lat, lon, 12)
+
+    return None
+
+
+def compute_way_centroid(coords: list[tuple[float, float]]) -> tuple[float, float] | None:
+    if not coords:
+        return None
+    pts = coords[:-1] if len(coords) >= 4 and coords[0] == coords[-1] else coords
+    n = len(pts)
+    return (sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n)
+
+
+def resolve_enforcement_bearing(
+    from_pt: tuple[float, float] | None,
+    device_pt: tuple[float, float] | None,
+    to_pt: tuple[float, float] | None,
+) -> float | None:
+    if device_pt is None:
+        return None
+    if from_pt is not None and to_pt is not None and from_pt != to_pt:
+        return bearing_deg(from_pt[0], from_pt[1], to_pt[0], to_pt[1])
+    if from_pt is not None and from_pt != device_pt:
+        return bearing_deg(from_pt[0], from_pt[1], device_pt[0], device_pt[1])
+    if to_pt is not None and to_pt != device_pt:
+        return bearing_deg(device_pt[0], device_pt[1], to_pt[0], to_pt[1])
+    return None
+
+
 def build_sqlite_dbs(pbf_path: Path, search_db: Path, hazards_db: Path):
     try:
         import osmium
@@ -250,13 +408,11 @@ def build_sqlite_dbs(pbf_path: Path, search_db: Path, hazards_db: Path):
         """
     )
 
-    place_importance = {
-        "city": 100, "town": 80, "village": 60, "suburb": 50,
-        "hamlet": 35, "locality": 25, "neighbourhood": 20,
-    }
-
     node_coords: dict[int, tuple[float, float]] = {}
-    enforcement_rels: list[tuple[int, str, int | None, int | None, int | None, int | None]] = []
+    way_coords: dict[int, tuple[float, float]] = {}
+    enforcement_rels: list[
+        tuple[int, str, tuple[str, int] | None, int | None, tuple[str, int] | None, int | None]
+    ] = []
     camera_nodes: dict[int, tuple[float, float, int | None]] = {}
 
     class Handler(osmium.SimpleHandler):
@@ -264,6 +420,13 @@ def build_sqlite_dbs(pbf_path: Path, search_db: Path, hazards_db: Path):
             super().__init__()
             self.places_batch = []
             self.hazards_batch = []
+            self.node_places = 0
+            self.way_places = 0
+
+        def _flush_places(self):
+            if self.places_batch:
+                s_conn.executemany("INSERT OR IGNORE INTO places VALUES (?,?,?,?,?,?)", self.places_batch)
+                self.places_batch.clear()
 
         def node(self, n):
             if not n.location.valid():
@@ -271,35 +434,12 @@ def build_sqlite_dbs(pbf_path: Path, search_db: Path, hazards_db: Path):
             tags = n.tags
             lat, lon = n.location.lat, n.location.lon
 
-            place = tags.get("place")
-            name = tags.get("name")
-            name_en = tags.get("name:en")
-            alt_name = tags.get("alt_name")
-            extra_names = " · ".join(v for v in (name_en, alt_name) if v and v != name)
-            amenity = tags.get("amenity")
-            shop = tags.get("shop")
-            tourism = tags.get("tourism")
-            building = tags.get("building")
-            if place in place_importance and name:
-                sub = f"{place} · {extra_names}" if extra_names else place
-                self.places_batch.append((n.id, name, sub, lat, lon, place_importance[place]))
-            elif amenity == "fuel":
-                brand = tags.get("brand") or tags.get("operator") or ""
-                station_name = name or (f"{brand} Fuel" if brand else "Fuel Station")
-                subtitle = f"fuel · {brand}" if brand else "fuel"
-                self.places_batch.append((n.id, station_name, subtitle, lat, lon, 45))
-            elif name and amenity in ("restaurant", "cafe", "bar", "pub", "fast_food", "pharmacy", "hospital", "parking", "motorcycle_parking"):
-                self.places_batch.append((n.id, name, amenity, lat, lon, 28))
-            elif name and shop:
-                self.places_batch.append((n.id, name, f"shop · {shop}", lat, lon, 24))
-            elif name and tourism in ("viewpoint", "hotel", "motel", "guest_house", "attraction", "museum", "camp_site"):
-                self.places_batch.append((n.id, name, tourism, lat, lon, 32))
-            elif name and building and building != "no":
-                self.places_batch.append((n.id, name, "building", lat, lon, 15))
-
-            if len(self.places_batch) >= 5000:
-                s_conn.executemany("INSERT OR IGNORE INTO places VALUES (?,?,?,?,?,?)", self.places_batch)
-                self.places_batch.clear()
+            rec = extract_place_record(n.id, tags, lat, lon)
+            if rec is not None:
+                self.places_batch.append(rec)
+                self.node_places += 1
+                if len(self.places_batch) >= 5000:
+                    self._flush_places()
 
             highway = tags.get("highway")
             railway = tags.get("railway")
@@ -309,6 +449,33 @@ def build_sqlite_dbs(pbf_path: Path, search_db: Path, hazards_db: Path):
                 node_coords[n.id] = (lat, lon)
             elif railway == "level_crossing":
                 self.hazards_batch.append((f"rail-{n.id}", "LEVEL_CROSSING", lat, lon, None, None))
+
+        def way(self, w):
+            tags = w.tags
+            if not tags:
+                return
+            # Fast reject plain road ways that carry no POI/building/address tags
+            if not (
+                "amenity" in tags
+                or "shop" in tags
+                or "craft" in tags
+                or "office" in tags
+                or "tourism" in tags
+                or "building" in tags
+                or "place" in tags
+                or "addr:street" in tags
+            ):
+                return
+            coords = [(nd.location.lat, nd.location.lon) for nd in w.nodes if nd.location.valid()]
+            center = compute_way_centroid(coords)
+            if center is None:
+                return
+            rec = extract_place_record(WAY_ID_OFFSET + w.id, tags, center[0], center[1])
+            if rec is not None:
+                self.places_batch.append(rec)
+                self.way_places += 1
+                if len(self.places_batch) >= 5000:
+                    self._flush_places()
 
         def relation(self, r):
             if r.tags.get("type") != "enforcement":
@@ -321,47 +488,75 @@ def build_sqlite_dbs(pbf_path: Path, search_db: Path, hazards_db: Path):
                 "average_speed": "AVERAGE_SPEED_ZONE",
                 "traffic_signals": "RED_LIGHT_CAMERA",
             }[enf]
-            from_id = via_id = to_id = None
+            from_ref: tuple[str, int] | None = None
+            via_id: int | None = None
+            to_ref: tuple[str, int] | None = None
             for m in r.members:
-                if m.type == "n":
-                    if m.role == "from":
-                        from_id = m.ref
-                    elif m.role in ("via", "device"):
-                        via_id = m.ref
-                    elif m.role == "to":
-                        to_id = m.ref
+                if m.role == "from" and m.type in ("n", "w") and from_ref is None:
+                    from_ref = (m.type, m.ref)
+                elif m.role in ("via", "device") and m.type == "n" and via_id is None:
+                    via_id = m.ref
+                elif m.role == "to" and m.type in ("n", "w") and to_ref is None:
+                    to_ref = (m.type, m.ref)
             maxspd = parse_speed(r.tags.get("maxspeed"))
-            enforcement_rels.append((r.id, htype, from_id, via_id, to_id, maxspd))
+            enforcement_rels.append((r.id, htype, from_ref, via_id, to_ref, maxspd))
 
-    print(f"[osm] scanning {pbf_path.name} for places, cameras & enforcement relations...", flush=True)
+    print(f"[osm] scanning {pbf_path.name} for node & building/area places, cameras & enforcement relations...", flush=True)
     handler = Handler()
-    handler.apply_file(str(pbf_path), locations=False)
-    if handler.places_batch:
-        s_conn.executemany("INSERT OR IGNORE INTO places VALUES (?,?,?,?,?,?)", handler.places_batch)
+    handler.apply_file(str(pbf_path), locations=True, idx="flex_mem")
+    handler._flush_places()
 
-    needed = {nid for _, _, f, v, t, _ in enforcement_rels for nid in (f, v, t) if nid is not None}
-    if needed:
+    needed_nodes = {
+        ref for _, _, f, v, t, _ in enforcement_rels
+        for ref in (
+            f[1] if f and f[0] == "n" else None,
+            v,
+            t[1] if t and t[0] == "n" else None,
+        )
+        if ref is not None and ref not in node_coords
+    }
+    needed_ways = {
+        ref for _, _, f, _, t, _ in enforcement_rels
+        for ref in (
+            f[1] if f and f[0] == "w" else None,
+            t[1] if t and t[0] == "w" else None,
+        )
+        if ref is not None
+    }
+    if needed_nodes or needed_ways:
         class CoordPass(osmium.SimpleHandler):
             def node(self, n):
-                if n.id in needed and n.location.valid():
+                if n.id in needed_nodes and n.location.valid():
                     node_coords[n.id] = (n.location.lat, n.location.lon)
 
-        print(f"[osm] resolving {len(needed)} enforcement relation nodes for travel direction...", flush=True)
-        CoordPass().apply_file(str(pbf_path), locations=False)
+            def way(self, w):
+                if w.id in needed_ways:
+                    coords = [(nd.location.lat, nd.location.lon) for nd in w.nodes if nd.location.valid()]
+                    center = compute_way_centroid(coords)
+                    if center is not None:
+                        way_coords[w.id] = center
+
+        print(
+            f"[osm] resolving {len(needed_nodes)} enforcement nodes & {len(needed_ways)} ways for travel direction...",
+            flush=True,
+        )
+        CoordPass().apply_file(
+            str(pbf_path),
+            locations=bool(needed_ways),
+            idx="flex_mem" if needed_ways else "none",
+        )
+
+    def lookup_ref(ref: tuple[str, int] | None) -> tuple[float, float] | None:
+        if ref is None:
+            return None
+        return node_coords.get(ref[1]) if ref[0] == "n" else way_coords.get(ref[1])
 
     directional_device_ids = set()
-    for rel_id, htype, from_id, via_id, to_id, maxspd in enforcement_rels:
+    for rel_id, htype, from_ref, via_id, to_ref, maxspd in enforcement_rels:
         device = node_coords.get(via_id) if via_id else None
         if not device:
             continue
-        brg = None
-        if from_id in node_coords and to_id in node_coords:
-            f_lat, f_lon = node_coords[from_id]
-            t_lat, t_lon = node_coords[to_id]
-            brg = bearing_deg(f_lat, f_lon, t_lat, t_lon)
-        elif from_id in node_coords:
-            f_lat, f_lon = node_coords[from_id]
-            brg = bearing_deg(f_lat, f_lon, device[0], device[1])
+        brg = resolve_enforcement_bearing(lookup_ref(from_ref), device, lookup_ref(to_ref))
         h_conn.execute(
             "INSERT OR REPLACE INTO hazards VALUES (?,?,?,?,?,?)",
             (f"enf-{rel_id}", htype, device[0], device[1], maxspd, brg),
@@ -378,6 +573,7 @@ def build_sqlite_dbs(pbf_path: Path, search_db: Path, hazards_db: Path):
     if handler.hazards_batch:
         h_conn.executemany("INSERT OR IGNORE INTO hazards VALUES (?,?,?,?,?,?)", handler.hazards_batch)
 
+    s_conn.execute("CREATE INDEX idx_places_lat_lon ON places(lat, lon)")
     s_conn.execute("INSERT INTO places_fts(places_fts) VALUES('rebuild')")
     s_conn.commit()
     h_conn.commit()
@@ -386,7 +582,11 @@ def build_sqlite_dbs(pbf_path: Path, search_db: Path, hazards_db: Path):
     dir_count = h_conn.execute("SELECT COUNT(*) FROM hazards WHERE bearing_deg IS NOT NULL").fetchone()[0]
     s_conn.close()
     h_conn.close()
-    print(f"[osm] built search.db ({p_count} places) & hazards.db ({h_count} hazards, {dir_count} directional)", flush=True)
+    print(
+        f"[osm] built search.db ({p_count} places: {handler.node_places} nodes + {handler.way_places} ways) "
+        f"& hazards.db ({h_count} hazards, {dir_count} directional)",
+        flush=True,
+    )
 
 
 def write_manifest(region: str, out_dir: Path):

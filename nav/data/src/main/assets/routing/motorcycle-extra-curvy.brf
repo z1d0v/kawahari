@@ -4,6 +4,7 @@
 
 ---context:global
 assign validForCars = true
+assign considerTurnRestrictions = true
 assign turnInstructionMode = 2
 assign pass1coefficient = 1.9
 assign uphillcost = 0

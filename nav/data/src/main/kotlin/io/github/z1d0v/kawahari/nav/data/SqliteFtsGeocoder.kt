@@ -298,14 +298,15 @@ class SqliteFtsGeocoder(
 
     companion object {
         private val BUSINESS_PREFIXES = listOf(
-            "shop", "restaurant", "cafe", "bar", "pub", "hotel", "motel", "guest_house",
-            "pharmacy", "supermarket", "bakery", "commercial", "business", "mall", "cinema",
-            "fast_food", "motorcycle", "dealer", "building",
+            "shop", "craft", "office", "restaurant", "cafe", "bar", "pub", "hotel", "motel",
+            "guest_house", "hostel", "pharmacy", "supermarket", "marketplace", "bakery",
+            "commercial", "business", "mall", "cinema", "theatre", "fast_food", "motorcycle",
+            "dealer", "building", "bank", "clinic", "doctors", "dentist",
         )
 
         fun isBusinessSubtitle(subtitle: String): Boolean {
             val low = subtitle.lowercase()
-            if (low.startsWith("fuel")) return false
+            if (low.startsWith("fuel") || low.startsWith("charging_station") || low.startsWith("address")) return false
             return BUSINESS_PREFIXES.any { low.startsWith(it) || low.contains("· $it") }
         }
     }

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.7] - 2026-12-23
+
+### Added
+
+- **In-navigation quick sheet (`⋮` menu):** tap `⋮` during active phone navigation to switch **Audio Output**, open **Settings & Offline Maps** (returning straight to live turn-by-turn on Back), jump to **H2 SX Cockpit** (with live connection status), minimize to **Browse Map & Search** without stopping your route, drop a **Parked Bike** pin, or explicitly **End Navigation**.
+- **Live `H2 SX LIVE` pill in Phone Nav:** shows a tappable green status badge whenever phone navigation is open while simultaneously mirroring to the bike's `864×320` TFT dash.
+
+### Fixed
+
+- **Seamless H2 SX connect handoff during phone navigation:** automatically transitions from full-screen phone navigation to `Cockpit` when the physical H2 SX connects (and clears full-screen navigation when a new Google Maps share or GPX intent arrives), while allowing you to manually reopen Phone Nav anytime without bouncing back.
+- **Settings layering over live navigation:** `Settings` now renders above `LiveRideScreen` so Back always returns directly to your active turn-by-turn view.
+
 ## [0.9.6] - 2026-12-23
 
 ### Added
@@ -99,6 +111,7 @@ Initial public pre-1.0 release of **Kawahari (川針)** — an offline-first And
 - **Read-only bike invariant:** write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
 - **Zero VIN storage:** hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
 
+[0.9.7]: https://github.com/z1d0v/kawahari/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/z1d0v/kawahari/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/z1d0v/kawahari/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/z1d0v/kawahari/compare/v0.9.3...v0.9.4

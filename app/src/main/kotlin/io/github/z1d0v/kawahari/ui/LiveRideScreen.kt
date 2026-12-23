@@ -2,14 +2,16 @@ package io.github.z1d0v.kawahari.ui
 
 import android.app.Activity
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,8 +35,13 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.LocalParking
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.RoundaboutRight
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Straight
 import androidx.compose.material.icons.rounded.TurnLeft
 import androidx.compose.material.icons.rounded.TurnRight
@@ -43,7 +51,9 @@ import androidx.compose.material.icons.rounded.TurnSlightLeft
 import androidx.compose.material.icons.rounded.TurnSlightRight
 import androidx.compose.material.icons.rounded.UTurnLeft
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -75,6 +85,7 @@ import io.github.z1d0v.kawahari.AppContainer
 import io.github.z1d0v.kawahari.core.model.CurveDirection
 import io.github.z1d0v.kawahari.core.model.CurveSeverity
 import io.github.z1d0v.kawahari.core.model.GeoPoint
+import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.core.model.ManeuverType
 import io.github.z1d0v.kawahari.core.model.ResolvedTheme
 import io.github.z1d0v.kawahari.core.model.RouteProfile
@@ -107,11 +118,13 @@ import java.util.Locale
  * Kawahari's exact live GuidanceEngine state: turn banner, route overview, speed cameras,
  * curve pace-notes, tabular speed/ETA/time-left, voice mute, and direct 2 km detour.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LiveRideScreen(
     container: AppContainer,
-    onExit: () -> Unit,
+    onBrowseMap: () -> Unit,
+    onOpenCockpit: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onEndNavigation: () -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -121,6 +134,7 @@ fun LiveRideScreen(
     val state by controller.state.collectAsState()
     val prefs by controller.prefs.collectAsState()
     val placesMem by container.placesStore.memory.collectAsState()
+    val audioStatus by controller.voiceGuidance.routeStatus.collectAsState()
     val liveGps by controller.gnssLocation.location.collectAsState()
     val compassAzimuth by container.compassHeading.azimuthDeg.collectAsState()
 
@@ -134,19 +148,14 @@ fun LiveRideScreen(
     var followingRider by remember { mutableStateOf(true) }
     var overviewMode by remember { mutableStateOf(false) }
     var compassFollow by remember { mutableStateOf(true) }
-    var showHoldExitHint by remember { mutableStateOf(false) }
+    var showNavMenu by remember { mutableStateOf(false) }
     var handoffBannerMsg by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(enabled = showNavMenu) { showNavMenu = false }
 
     DisposableEffect(container.compassHeading) {
         container.compassHeading.acquire()
         onDispose { container.compassHeading.release() }
-    }
-
-    LaunchedEffect(showHoldExitHint) {
-        if (showHoldExitHint) {
-            delay(2_200L)
-            showHoldExitHint = false
-        }
     }
 
     LaunchedEffect(handoffBannerMsg) {
@@ -511,11 +520,41 @@ fun LiveRideScreen(
                 }
             }
 
-            // Secondary Alert Row: Speed Camera & Hairpin Pace-Note
+            // Secondary Alert Row: Live H2 SX Mirror Pill + Speed Camera & Hairpin Pace-Note
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (state.linkStatus == LinkStatus.CONNECTED) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(KawahariPalette.KawasakiTint)
+                            .border(1.2.dp, KawahariPalette.KawasakiBright, RoundedCornerShape(14.dp))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenCockpit()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(KawahariPalette.KawasakiBright),
+                        )
+                        Text(
+                            text = "H2 SX LIVE",
+                            fontFamily = KawahariFonts.Display,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.sp,
+                            letterSpacing = 0.8.sp,
+                            color = KawahariPalette.KawasakiBright,
+                        )
+                    }
+                }
                 if (alert != null) {
                     Row(
                         modifier = Modifier
@@ -639,24 +678,6 @@ fun LiveRideScreen(
                         )
                     }
                     Icon(Icons.Rounded.LocalParking, contentDescription = null, tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(16.dp))
-                }
-            }
-
-            AnimatedVisibility(visible = showHoldExitHint, enter = fadeIn(), exit = fadeOut()) {
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(KawahariPalette.GlassSurface)
-                        .border(1.dp, KawahariPalette.Redline.copy(alpha = 0.7f), CircleShape)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        text = "Hold × to exit live view",
-                        fontFamily = KawahariFonts.Display,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 11.sp,
-                        color = KawahariPalette.TextPrimary,
-                    )
                 }
             }
 
@@ -839,17 +860,184 @@ fun LiveRideScreen(
                         },
                     )
                     LiveRideActionCircle(
-                        icon = Icons.Rounded.Close,
-                        tint = KawahariPalette.Redline,
-                        desc = "Hold to exit live ride",
+                        icon = Icons.Rounded.MoreVert,
+                        tint = if (showNavMenu) KawahariPalette.KawasakiBright else KawahariPalette.TextPrimary,
+                        highlighted = showNavMenu,
+                        desc = "Navigation menu, settings & bike link",
                         onClick = {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            showHoldExitHint = true
+                            showNavMenu = !showNavMenu
                         },
-                        onLongClick = {
+                    )
+                }
+            }
+        }
+
+        // Slide-up Navigation Quick Sheet (Settings, Audio, H2 SX Cockpit, Browse Map, End Navigation)
+        AnimatedVisibility(
+            visible = showNavMenu,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                    ) { showNavMenu = false },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showNavMenu,
+            enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+            exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            val bikeBadgeLabel = when (state.linkStatus) {
+                LinkStatus.CONNECTED -> "H2 SX LIVE"
+                LinkStatus.LISTENING_BT, LinkStatus.JOINING_WIFI_DIRECT, LinkStatus.CONNECTING_TCP -> "HANDSHAKING"
+                LinkStatus.DISCONNECTED -> "STANDBY"
+            }
+            val bikeBadgeColor = when (state.linkStatus) {
+                LinkStatus.CONNECTED -> KawahariPalette.KawasakiBright
+                LinkStatus.LISTENING_BT, LinkStatus.JOINING_WIFI_DIRECT, LinkStatus.CONNECTING_TCP -> KawahariPalette.AmberAlert
+                LinkStatus.DISCONNECTED -> KawahariPalette.TextMuted
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(KawahariPalette.CarbonSurface)
+                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(22.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        SectionLabel(if (isWalking) "Walking Navigation" else "Live Navigation")
+                        Text(
+                            text = activeRoute?.title ?: "Free Drive",
+                            fontFamily = KawahariFonts.Display,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp,
+                            color = KawahariPalette.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(onClick = { showNavMenu = false }, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close menu", tint = KawahariPalette.TextSecondary)
+                    }
+                }
+
+                // Inline Audio Output switcher (Auto / Helmet BT / Speaker / Muted)
+                AudioOutputQuickCard(
+                    status = audioStatus,
+                    onSelectMode = { mode -> controller.setAudioOutputMode(mode) },
+                    onTestVoice = { controller.voiceGuidance.speak("In 200 meters, turn right.") },
+                )
+
+                // Structured navigation actions (all keep guidance running live except End Navigation)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(KawahariPalette.VoidBlack.copy(alpha = 0.55f))
+                        .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(14.dp)),
+                ) {
+                    LiveNavMenuRow(
+                        icon = Icons.Rounded.Settings,
+                        tint = KawahariPalette.TextPrimary,
+                        title = "Settings & Offline Maps",
+                        subtitle = "Theme, audio, regions — returns here on Back",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showNavMenu = false
+                            onOpenSettings()
+                        },
+                    )
+                    HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+                    LiveNavMenuRow(
+                        icon = Icons.Rounded.Speed,
+                        tint = bikeBadgeColor,
+                        title = "H2 SX Cockpit & Bike Link",
+                        subtitle = if (state.linkStatus == LinkStatus.CONNECTED) {
+                            "Streaming this route to 864×320 TFT"
+                        } else {
+                            "Connect bike or view 864×320 dash mirror"
+                        },
+                        badgeText = bikeBadgeLabel,
+                        badgeColor = bikeBadgeColor,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showNavMenu = false
+                            onOpenCockpit()
+                        },
+                    )
+                    HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+                    LiveNavMenuRow(
+                        icon = Icons.Rounded.Search,
+                        tint = KawahariPalette.RouteCyan,
+                        title = "Browse Map & Search",
+                        subtitle = "Minimize live view — voice & route stay active",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showNavMenu = false
+                            onBrowseMap()
+                        },
+                    )
+                    if (!isWalking) {
+                        HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+                        LiveNavMenuRow(
+                            icon = Icons.Rounded.LocalParking,
+                            tint = KawahariPalette.KawasakiBright,
+                            title = "Drop Parked Bike Pin Here",
+                            subtitle = "Save spot for 1-tap walking return later",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                controller.parkBikeHere(speak = true)
+                                handoffBannerMsg = "Parked Bike pin saved"
+                                showNavMenu = false
+                            },
+                        )
+                    }
+                }
+
+                // Clearly separated End / Exit action so minimizing vs stopping is never ambiguous
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(KawahariPalette.Redline.copy(alpha = 0.16f))
+                        .border(1.dp, KawahariPalette.Redline.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+                        .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onExit()
+                            showNavMenu = false
+                            onEndNavigation()
                         },
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.Stop, contentDescription = null, tint = KawahariPalette.Redline, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        text = if (hasActiveRoute) "END NAVIGATION" else "EXIT LIVE VIEW",
+                        fontFamily = KawahariFonts.Display,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        letterSpacing = 1.0.sp,
+                        color = KawahariPalette.Redline,
                     )
                 }
             }
@@ -857,7 +1045,63 @@ fun LiveRideScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LiveNavMenuRow(
+    icon: ImageVector,
+    tint: Color,
+    title: String,
+    subtitle: String,
+    badgeText: String? = null,
+    badgeColor: Color = KawahariPalette.KawasakiBright,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
+                color = KawahariPalette.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                fontSize = 11.sp,
+                color = KawahariPalette.TextMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (badgeText != null) {
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(badgeColor.copy(alpha = 0.14f))
+                    .border(1.dp, badgeColor.copy(alpha = 0.55f), CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = badgeText,
+                    fontFamily = KawahariFonts.Display,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 9.sp,
+                    letterSpacing = 0.7.sp,
+                    color = badgeColor,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun LiveRideActionCircle(
     icon: ImageVector,
@@ -865,13 +1109,7 @@ private fun LiveRideActionCircle(
     desc: String,
     highlighted: Boolean = false,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null,
 ) {
-    val clickMod = if (onLongClick != null) {
-        Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
-    } else {
-        Modifier.clickable(onClick = onClick)
-    }
     Box(
         modifier = Modifier
             .size(48.dp)
@@ -882,7 +1120,7 @@ private fun LiveRideActionCircle(
                 if (highlighted) tint.copy(alpha = 0.7f) else KawahariPalette.HairlineBorder,
                 CircleShape,
             )
-            .then(clickMod),
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = desc, tint = tint, modifier = Modifier.size(22.dp))

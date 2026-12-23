@@ -58,6 +58,7 @@ import io.github.z1d0v.kawahari.KawahariApplication
 import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.nav.data.GpxCodec
 import io.github.z1d0v.kawahari.nav.data.SharedDestinationParser
+import io.github.z1d0v.kawahari.service.RideForegroundService
 
 class MainActivity : ComponentActivity() {
 
@@ -204,6 +205,8 @@ private fun KawahariRoot(
     var focusedMapRegionId by remember { mutableStateOf<String?>(null) }
     val pendingShare by container.pendingShare.collectAsState()
     val linkStatus by container.dashLink.linkStatus.collectAsState()
+    var prevLinkStatus by remember { mutableStateOf(linkStatus) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val haptic = LocalHapticFeedback.current
 
     val tabs = remember {
@@ -217,35 +220,22 @@ private fun KawahariRoot(
     LaunchedEffect(pendingShare) {
         if (pendingShare != null) {
             showSettings = false
+            showPhoneLiveRide = false
             selectedTab = 0
         }
     }
 
-    // Automatically bring Cockpit forward when the physical H2 SX connects
+    // Automatically hand off from phone nav / Plan to Cockpit when the physical H2 SX connects
     LaunchedEffect(linkStatus) {
-        if (linkStatus == LinkStatus.CONNECTED) {
+        if (linkStatus == LinkStatus.CONNECTED && prevLinkStatus != LinkStatus.CONNECTED) {
             showSettings = false
+            showPhoneLiveRide = false
             selectedTab = 1
         }
+        prevLinkStatus = linkStatus
     }
 
-    if (showPhoneLiveRide) {
-        BackHandler { showPhoneLiveRide = false }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(KawahariPalette.VoidBlack)
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-        ) {
-            LiveRideScreen(
-                container = container,
-                onExit = { showPhoneLiveRide = false },
-            )
-        }
-        return
-    }
-
+    // Settings renders above both LiveRideScreen and Scaffold so Back returns cleanly to active navigation
     if (showSettings) {
         BackHandler { showSettings = false }
         Box(
@@ -261,6 +251,42 @@ private fun KawahariRoot(
                 onClose = { showSettings = false },
                 onRequestPermissions = onRequestPermissions,
                 onRequestBikePermissions = onRequestBikePermissions,
+            )
+        }
+        return
+    }
+
+    if (showPhoneLiveRide) {
+        BackHandler { showPhoneLiveRide = false }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(KawahariPalette.VoidBlack)
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            LiveRideScreen(
+                container = container,
+                onBrowseMap = {
+                    showPhoneLiveRide = false
+                    selectedTab = 0
+                },
+                onOpenCockpit = {
+                    showPhoneLiveRide = false
+                    selectedTab = 1
+                },
+                onOpenSettings = {
+                    focusedMapRegionId = null
+                    showSettings = true
+                },
+                onEndNavigation = {
+                    container.rideController.clearActiveRoute()
+                    if (linkStatus == LinkStatus.DISCONNECTED) {
+                        runCatching { RideForegroundService.stop(context) }
+                    }
+                    showPhoneLiveRide = false
+                    selectedTab = 0
+                },
             )
         }
         return

@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.5] - 2026-12-23
+
+### Added
+
+- **Ride | Walk dual-mode navigation:** added a one-tap `Ride` / `Walk` switcher inside the Route Sheet (plus a 1-tap **Walk** action on nearby place previews and an automatic short-distance walk nudge under `900 m`) powered by two new bundled offline BRouter pedestrian profiles (`walk-direct.brf` and `walk-scenic.brf`) using your existing `.rd5` region files with zero extra map downloads, `No Stairs` routing, and climb-adjusted walking ETAs.
+- **60 FPS hardware-compass viewing cone:** projects a smooth translucent viewing-cone beam from your GPS puck while browsing or walking on foot (via fused `TYPE_ROTATION_VECTOR` orientation), automatically hiding at riding speeds so motorcycle magnetic fields never interfere.
+- **Pedestrian guidance, dotted path & eyes-up pocket haptics:** walking routes render as spaced rounded luminous dots, zoom closer (`17.6×`) with a 1-tap **Compass-Up / North-Up** toggle, silence speed-camera and hairpin banners, use human-scale turn/arrival distances (`60 m` / `18 m`), replace the speedometer with **Walk Time Left + ETA + Distance/Climb**, and vibrate distinct pocket haptic patterns (double-tap left, long pulse right, triple pulse on arrival).
+- **Park & Walk bridge (`Parked Bike` pin):** auto-saves a teal `P` **Parked Bike** pin when disconnecting from the H2 SX (or via the 1-tap **Park Bike** pill), offers a 1-tap **"Park bike & walk final X m"** last-mile handoff when stopped near a destination, lets you walk straight back to your bike from Search or the map, and clears automatically once you ride away.
+
+### Fixed
+
+- **Home & Work teardrop pin cutout:** replaced the overlapping CW circle + CCW cone path in `MapFavoriteLayer` with a single continuous $G^1$-tangent clockwise teardrop contour and full-silhouette rim stroke so pin fills render completely solid beneath the glyph.
+
 ## [0.9.4] - 2026-12-19
 
 ### Added
@@ -74,6 +87,7 @@ Initial public pre-1.0 release of **Kawahari (川針)** — an offline-first And
 - **Read-only bike invariant:** write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
 - **Zero VIN storage:** hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
 
+[0.9.5]: https://github.com/z1d0v/kawahari/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/z1d0v/kawahari/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/z1d0v/kawahari/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/z1d0v/kawahari/compare/v0.9.1...v0.9.2

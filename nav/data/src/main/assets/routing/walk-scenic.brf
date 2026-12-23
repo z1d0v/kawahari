@@ -1,0 +1,45 @@
+# Kawahari — Walk Scenic (BRouter .brf profile)
+# Prefers parks, pedestrian zones, footpaths, quiet living streets, and greenways over loud arterial roads.
+
+---context:global
+assign validForFoot = true
+assign turnInstructionMode = 2
+assign pass1coefficient = 1.6
+assign avoid_stairs = false
+assign avoid_motorways = false
+assign avoid_unpaved = false
+
+---context:way
+assign ismotorway = or highway=motorway or highway=motorway_link or highway=trunk highway=trunk_link
+assign ispedestrian = or highway=pedestrian or highway=footway or highway=path highway=living_street
+assign issteps = highway=steps
+assign isgreenway = or highway=track or highway=bridleway highway=cycleway
+assign isresidential = or highway=residential or highway=unclassified highway=service
+assign istertiary = or highway=tertiary highway=tertiary_link
+assign isarterial = or highway=primary or highway=primary_link or highway=secondary highway=secondary_link
+assign hassidewalk = or sidewalk=both or sidewalk=left or sidewalk=right or sidewalk=yes or footway=sidewalk footway=both
+
+assign foot_blocked =
+  if or foot=no or foot=private or access=no or access=private or highway=construction highway=abandoned then true
+  else if ismotorway then true
+  else false
+
+assign turncost = 8
+assign initialcost = 0
+
+assign costfactor =
+  if foot_blocked then 10000
+  else if and avoid_stairs issteps then 30.0
+  else if issteps then 1.45
+  else if ispedestrian then 0.92
+  else if isgreenway then 1.0
+  else if isresidential then 1.25
+  else if istertiary then ( if hassidewalk then 1.65 else 2.4 )
+  else if isarterial then ( if hassidewalk then 2.8 else 5.5 )
+  else 1.8
+
+---context:node
+assign initialcost =
+  if highway=traffic_signals then 25
+  else if barrier=gate then 80
+  else 0

@@ -4,6 +4,7 @@ import io.github.z1d0v.kawahari.AppContainer
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.core.model.PlannedRoute
 import io.github.z1d0v.kawahari.core.model.RouteProfile
+import io.github.z1d0v.kawahari.core.model.TravelMode
 import io.github.z1d0v.kawahari.nav.data.ParsedGpxRoute
 import io.github.z1d0v.kawahari.nav.data.PlaceSearchResult
 import io.github.z1d0v.kawahari.nav.data.RegionCatalog
@@ -20,6 +21,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 data class PlanRoutingState(
+    val travelMode: TravelMode = TravelMode.RIDE,
     val selectedDestName: String = "",
     val selectedDestSubtitle: String = "",
     val selectedDestPoint: GeoPoint? = null,
@@ -78,11 +80,30 @@ class PlanStateHolder(
     fun selectSavedRoute(title: String, benchmark: RouteBenchmark) {
         cancelActiveRouting()
         _state.value = PlanRoutingState(
+            travelMode = benchmark.route.profile.mode,
             selectedDestName = title,
-            selectedDestSubtitle = "Saved ride",
+            selectedDestSubtitle = if (benchmark.route.profile.isWalking) "Saved walk" else "Saved ride",
             selectedDestPoint = benchmark.route.geometry.lastOrNull(),
             benchmarks = listOf(benchmark),
             selectedIndex = 0,
+        )
+    }
+
+    fun switchTravelMode(origin: GeoPoint, mode: TravelMode) {
+        val cur = _state.value
+        if (cur.travelMode == mode) return
+        val dest = cur.selectedDestPoint
+        if (dest == null) {
+            _state.update { it.copy(travelMode = mode) }
+            return
+        }
+        computeRoutesProgressively(
+            origin = origin,
+            destName = cur.selectedDestName,
+            dest = dest,
+            subtitle = cur.selectedDestSubtitle,
+            vias = cur.viaPoints,
+            travelMode = mode,
         )
     }
 
@@ -100,12 +121,14 @@ class PlanStateHolder(
         dest: GeoPoint,
         subtitle: String = "",
         vias: List<GeoPoint> = _state.value.viaPoints,
+        travelMode: TravelMode = _state.value.travelMode,
         avoidMotorways: Boolean = container.rideController.prefs.value.avoidMotorways,
         avoidUnpaved: Boolean = container.rideController.prefs.value.avoidUnpaved,
+        avoidStairs: Boolean = container.rideController.prefs.value.avoidStairs,
     ) {
         cancelActiveRouting()
 
-        if (!destName.startsWith("Pin ")) {
+        if (!destName.startsWith("Pin ") && !destName.equals("Parked Bike", ignoreCase = true)) {
             container.placesStore.recordRecent(destName, subtitle.ifBlank { "Destination" }, dest)
         }
 
@@ -115,6 +138,7 @@ class PlanStateHolder(
         val missingBeforeRoute = container.mapPackManager.missingRegionsForRoute(neededRegions).firstOrNull()
         if (missingBeforeRoute != null) {
             _state.value = PlanRoutingState(
+                travelMode = travelMode,
                 selectedDestName = destName,
                 selectedDestSubtitle = subtitle,
                 selectedDestPoint = dest,
@@ -124,62 +148,80 @@ class PlanStateHolder(
             return
         }
 
-        val straightKm = origin.distanceMetersTo(dest) / 1000.0
+        val straightM = origin.distanceMetersTo(dest)
+        val distHint = if (straightM < 1000.0) {
+            "${straightM.toInt()} m"
+        } else {
+            String.format(Locale.US, "%.1f km", straightM / 1000.0)
+        }
+        val primaryProfile = if (travelMode == TravelMode.WALK) RouteProfile.WALK_DIRECT else RouteProfile.FASTEST
+        val secondaryProfile = if (travelMode == TravelMode.WALK) RouteProfile.WALK_SCENIC else RouteProfile.CURVY
+
         _state.value = PlanRoutingState(
+            travelMode = travelMode,
             selectedDestName = destName,
             selectedDestSubtitle = subtitle,
             selectedDestPoint = dest,
             viaPoints = vias,
             busy = true,
-            loadingProfiles = setOf(RouteProfile.FASTEST, RouteProfile.CURVY),
-            routingStage = "Calculating Fastest route (${String.format(Locale.US, "%.0f", straightKm)} km)…",
+            loadingProfiles = setOf(primaryProfile, secondaryProfile),
+            routingStage = if (travelMode == TravelMode.WALK) {
+                "Finding footpaths ($distHint)…"
+            } else {
+                "Calculating Fastest route ($distHint)…"
+            },
         )
 
         routingJob = scope.launch {
             val collected = mutableListOf<RouteBenchmark>()
             try {
-                // Wave 1: FASTEST first -> draw immediately & unlock READY TO RIDE
-                val fastest = container.offlineRouter.computeRoute(
+                // Wave 1: Primary profile first (Fastest for Ride, Direct for Walk) -> unlocks Start immediately
+                val wave1 = container.offlineRouter.computeRoute(
                     origin = origin,
                     destination = dest,
                     viaPoints = vias,
                     options = RouteOptions(
-                        profile = RouteProfile.FASTEST,
+                        profile = primaryProfile,
                         avoidMotorways = avoidMotorways,
                         avoidUnpaved = avoidUnpaved,
+                        avoidStairs = avoidStairs,
                     ),
                 )
-                collected += fastest
+                collected += wave1
                 _state.update {
                     it.copy(
                         benchmarks = collected.toList(),
                         selectedIndex = 0,
                         busy = false,
-                        loadingProfiles = setOf(RouteProfile.CURVY),
-                        routingStage = "Fastest ready • finding Curvy bends…",
+                        loadingProfiles = setOf(secondaryProfile),
+                        routingStage = if (travelMode == TravelMode.WALK) {
+                            "Direct walk ready • finding scenic footpaths…"
+                        } else {
+                            "Fastest ready • finding Curvy bends…"
+                        },
                     )
                 }
 
-                // Wave 2: CURVY in background while READY TO RIDE is already enabled
+                // Wave 2: Secondary profile in background (Curvy for Ride, Scenic for Walk)
                 try {
-                    val curvy = container.offlineRouter.computeRoute(
+                    val wave2 = container.offlineRouter.computeRoute(
                         origin = origin,
                         destination = dest,
                         viaPoints = vias,
                         options = RouteOptions(
-                            profile = RouteProfile.CURVY,
+                            profile = secondaryProfile,
                             avoidMotorways = avoidMotorways,
                             avoidUnpaved = avoidUnpaved,
+                            avoidStairs = avoidStairs,
                         ),
                     )
-                    collected += curvy
+                    collected += wave2
                     val sorted = collected.sortedBy { it.route.profile.ordinal }
                     _state.update { cur ->
-                        // Keep Fastest selected by default unless the rider already picked another profile
                         val targetProfile = if (cur.userPickedProfile) {
-                            cur.chosen?.route?.profile ?: RouteProfile.FASTEST
+                            cur.chosen?.route?.profile ?: primaryProfile
                         } else {
-                            RouteProfile.FASTEST
+                            primaryProfile
                         }
                         val nextIdx = sorted.indexOfFirst { it.route.profile == targetProfile }.coerceAtLeast(0)
                         cur.copy(benchmarks = sorted, selectedIndex = nextIdx)
@@ -187,7 +229,7 @@ class PlanStateHolder(
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (_: Throwable) {
-                    // Fastest route is already shown and rideable
+                    // Wave 1 route is already shown and navigable
                 }
 
                 val crossed = _state.value.chosen?.let {
@@ -240,6 +282,7 @@ class PlanStateHolder(
                         profile = profile,
                         avoidMotorways = prefs.avoidMotorways,
                         avoidUnpaved = prefs.avoidUnpaved,
+                        avoidStairs = prefs.avoidStairs,
                     ),
                 )
                 _state.update { cur ->

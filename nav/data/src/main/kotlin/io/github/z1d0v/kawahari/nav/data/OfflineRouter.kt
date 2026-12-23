@@ -8,6 +8,7 @@ data class RouteOptions(
     val profile: RouteProfile = RouteProfile.CURVY,
     val avoidMotorways: Boolean = false,
     val avoidUnpaved: Boolean = true,
+    val avoidStairs: Boolean = false,
 )
 
 data class RouteBenchmark(

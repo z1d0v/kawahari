@@ -12,7 +12,7 @@ An open-source, offline-first Android navigation app — built to work **directl
 
 Kawahari is built around three goals:
 
-1. **Everyday Standalone Navigation (No Bike Required)** — Use Kawahari straight on your phone in a car, on a bar mount, or on any bike. Free OpenStreetMap vector maps (offline packs + online fallback), instant multilingual search, 1-tap full-screen turn-by-turn navigation (`START NAVIGATION`) with voice guidance, route overview, speed cameras, `Fastest` / `Curvy` / `Extra Curvy` profiles, Home/Work/Favorites, GPX import/export, and **zero ads, zero accounts, and zero tracking**.
+1. **Everyday Standalone Navigation (Ride & Walk, No Bike Required)** — Use Kawahari straight on your phone while walking, driving, or riding any bike. Free OpenStreetMap vector maps (offline packs + online fallback), instant multilingual search, 1-tap **Ride | Walk** routing (`Fastest`, `Curvy`, `Extra Curvy` + offline `Direct` / `Scenic` walking with `No Stairs`), 60 FPS compass viewing cone on foot, eyes-up walking pocket haptics, Park & Walk last-mile bike handoff, speed cameras, Home/Work/Favorites, GPX import/export, and **zero ads, zero accounts, and zero tracking**.
 2. **Reliable, Automated H2 SX Dash Connection** — Optional read-only integration for the Ninja H2 SX SE that eliminates the hiccups, manual pairing loops, and screen-on requirement of stock Kawasaki SPIN / Rideology. Wakes on ignition, runs a direct RFCOMM → Wi-Fi Direct → TCP handshake, and mirrors to the `864×320` TFT while your phone stays **locked safely in your jacket**.
 3. **Gather Real Info & Telemetry From the Bike** — When linked to an H2 SX SE, continuously reads live and diagnostic bike data (RPM, gear, wheel speed, supercharger boost, throttle, lean angle, fuel level & 19 L tank arrival reserve, coolant temperature, battery voltage, total odometer, service reminders, ECU fault codes, and dash firmware/part info), with optional high-precision trip recording & CSV/GPX export.
 
@@ -156,7 +156,7 @@ kawahari/
 
 ## Status & Roadmap
 
-Kawahari is currently at **`v0.9.4` (pre-1.0)** — an R8-optimized `16 MB` `arm64-v8a` Android build, tested against the `fake_dash.py` simulator and unit suites, ready for everyday phone navigation and full on-bike validation on the 2024 Ninja H2 SX SE.
+Kawahari is currently at **`v0.9.5` (pre-1.0)** — an R8-optimized `16 MB` `arm64-v8a` Android build, tested against the `fake_dash.py` simulator and unit suites, ready for everyday walking & riding phone navigation and full on-bike validation on the 2024 Ninja H2 SX SE.
 
 **Works today**
 - Full map-first planning, live multilingual OSM + offline FTS5 search, Favorites/Home/Work, GPX import/export, Share-to-Kawahari, Saved Rides, and `+ Via` shaping

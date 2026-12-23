@@ -22,6 +22,7 @@ import io.github.z1d0v.kawahari.nav.data.SqliteFtsGeocoder
 import io.github.z1d0v.kawahari.nav.data.SqliteHazardRepository
 import io.github.z1d0v.kawahari.nav.engine.GuidanceEngine
 import io.github.z1d0v.kawahari.nav.engine.InputController
+import io.github.z1d0v.kawahari.service.CompassHeadingSource
 import io.github.z1d0v.kawahari.service.GnssLocationSource
 import io.github.z1d0v.kawahari.service.PlacesStore
 import io.github.z1d0v.kawahari.service.PlanStore
@@ -29,6 +30,7 @@ import io.github.z1d0v.kawahari.service.PreferencesStore
 import io.github.z1d0v.kawahari.service.RideRecorder
 import io.github.z1d0v.kawahari.service.SavedRidesStore
 import io.github.z1d0v.kawahari.service.VoiceGuidanceEngine
+import io.github.z1d0v.kawahari.service.WalkHapticCuePlayer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -64,6 +66,8 @@ class AppContainer(app: Application) {
     )
     val pendingShare = MutableStateFlow<IncomingSharePayload?>(null)
     val gnssLocation = GnssLocationSource(app)
+    val compassHeading = CompassHeadingSource(app)
+    val walkHaptics = WalkHapticCuePlayer(app)
     val voiceGuidance = VoiceGuidanceEngine(app)
 
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -147,6 +151,7 @@ class AppContainer(app: Application) {
         fuelStopRepository = fuelStopRepository,
         gnssLocation = gnssLocation,
         voiceGuidance = voiceGuidance,
+        walkHaptics = walkHaptics,
         preferencesStore = preferencesStore,
         placesStore = placesStore,
         planStore = planStore,

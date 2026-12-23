@@ -68,14 +68,16 @@ class BRouterOfflineRouter(
         val profileFile = ensureProfileFile(options.profile)
         val startNs = System.nanoTime()
 
+        val isWalking = options.profile.isWalking
         val rc = RoutingContext().apply {
             localFunction = profileFile.absolutePath
             turnInstructionMode = 2
             memoryclass = 256
-            carMode = true
+            carMode = !isWalking
             keyValues = hashMapOf(
                 "avoid_motorways" to if (options.avoidMotorways) "1" else "0",
                 "avoid_unpaved" to if (options.avoidUnpaved) "1" else "0",
+                "avoid_stairs" to if (options.avoidStairs) "1" else "0",
             )
         }
 
@@ -89,6 +91,8 @@ class BRouterOfflineRouter(
             RouteProfile.FASTEST -> 25_000L
             RouteProfile.CURVY -> 30_000L
             RouteProfile.EXTRA_CURVY -> 30_000L
+            RouteProfile.WALK_DIRECT -> 20_000L
+            RouteProfile.WALK_SCENIC -> 25_000L
         }
 
         val engine = RoutingEngine(null, null, segDir, waypoints, rc, RoutingEngine.BROUTER_ENGINEMODE_ROUTING)
@@ -159,24 +163,29 @@ class BRouterOfflineRouter(
         }
 
         val distanceM = track.distance
-        // Estimate riding time if BRouter totalSeconds is 0
-        val durationSec = if (track.totalSeconds > 0) {
+        // Walking uses realistic pedestrian flat + climb timing (Tobler-style ~4.85 km/h + climb);
+        // motorcycling uses BRouter totalSeconds with sensible fallback.
+        val durationSec = if (isWalking) {
+            estimateWalkingDurationSec(distanceM, geometry)
+        } else if (track.totalSeconds > 0) {
             track.totalSeconds
         } else {
             val avgSpeedMps = when (options.profile) {
                 RouteProfile.FASTEST -> 22.0
                 RouteProfile.CURVY -> 16.5
                 RouteProfile.EXTRA_CURVY -> 14.0
+                RouteProfile.WALK_DIRECT, RouteProfile.WALK_SCENIC -> 1.35
             }
             (distanceM / avgSpeedMps).toInt()
         }
 
+        val titleDist = if (distanceM < 1000) "${distanceM} m" else String.format(Locale.US, "%.1f km", distanceM / 1000.0)
         val result = RouteBenchmark(
             engineName = engineName,
             computeMs = computeMs,
             route = PlannedRoute(
                 id = UUID.randomUUID().toString(),
-                title = "${options.profile.label} (${distanceM / 1000} km)",
+                title = "${options.profile.label} ($titleDist)",
                 profile = options.profile,
                 totalDistanceMeters = distanceM,
                 estimatedDurationSec = durationSec,
@@ -201,7 +210,7 @@ class BRouterOfflineRouter(
         }
         return String.format(
             Locale.US,
-            "%.4f,%.4f>%.4f,%.4f|%s|%s|%b|%b",
+            "%.4f,%.4f>%.4f,%.4f|%s|%s|%b|%b|%b",
             origin.lat,
             origin.lon,
             destination.lat,
@@ -210,6 +219,7 @@ class BRouterOfflineRouter(
             options.profile.name,
             options.avoidMotorways,
             options.avoidUnpaved,
+            options.avoidStairs,
         )
     }
 
@@ -238,6 +248,8 @@ class BRouterOfflineRouter(
             RouteProfile.FASTEST -> "motorcycle-fastest.brf"
             RouteProfile.CURVY -> "motorcycle-curvy.brf"
             RouteProfile.EXTRA_CURVY -> "motorcycle-extra-curvy.brf"
+            RouteProfile.WALK_DIRECT -> "walk-direct.brf"
+            RouteProfile.WALK_SCENIC -> "walk-scenic.brf"
         }
         val dest = File(profilesDir, filename)
         context.assets.open("routing/$filename").use { input ->
@@ -290,6 +302,11 @@ class BRouterOfflineRouter(
                 highway.startsWith("tertiary") -> "Back road"
                 highway == "unclassified" -> "Country road"
                 highway == "residential" || highway == "living_street" -> "Local street"
+                highway == "footway" -> "Footpath"
+                highway == "pedestrian" -> "Pedestrian street"
+                highway == "path" -> "Path"
+                highway == "steps" -> "Stairs"
+                highway == "cycleway" -> "Shared path"
                 else -> null
             }
             if (type == ManeuverType.ROUNDABOUT && exit > 0) {
@@ -321,6 +338,22 @@ class BRouterOfflineRouter(
             ManeuverType.UTURN -> "U-turn"
             ManeuverType.ARRIVE -> "Destination"
             ManeuverType.STRAIGHT -> "Continue"
+        }
+
+        internal fun estimateWalkingDurationSec(distanceMeters: Int, geometry: List<GeoPoint>): Int {
+            var climbM = 0.0
+            for (i in 1 until geometry.size) {
+                val prev = geometry[i - 1].elevationM
+                val cur = geometry[i].elevationM
+                if (prev != null && cur != null && cur > prev) {
+                    val delta = (cur - prev).toDouble()
+                    if (delta in 0.3..40.0) climbM += delta
+                }
+            }
+            // Naismith/Tobler urban-trail hybrid: 1.35 m/s (~4.86 km/h) + ~8 s per vertical meter climbed
+            val baseSec = distanceMeters / 1.35
+            val climbSec = climbM * 8.0
+            return (baseSec + climbSec).toInt().coerceAtLeast(30)
         }
 
         fun toBRouterLon(lonDeg: Double): Int = ((lonDeg + 180.0) * 1_000_000.0 + 0.5).toInt()

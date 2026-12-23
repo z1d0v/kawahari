@@ -69,6 +69,7 @@ import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.MultiPolygon
@@ -119,6 +120,7 @@ data class MapPickedLocation(
 fun InteractiveRouteMap(
     pmTilesFile: File?,
     userLocation: GeoPoint?,
+    compassAzimuthDeg: Float? = null,
     fallbackCenter: GeoPoint,
     routes: List<RouteBenchmark>,
     selectedIndex: Int,
@@ -265,7 +267,7 @@ fun InteractiveRouteMap(
         }
         map.setStyle(builder) { style ->
             enhanceBuildingVisibility(style, isDarkTheme)
-            ensureOverlayLayers(style, routeLineHex, routeCasingHex)
+            ensureOverlayLayers(style, isDarkTheme, routeLineHex, routeCasingHex)
             ensureFavoriteMapLayers(style, isDarkTheme, showLabels = true, iconScale = 0.85f)
             updateFavoritesMapSource(style, latestPlacesMemory)
             applyBusinessPoiVisibility(style, showBusinesses)
@@ -285,7 +287,20 @@ fun InteractiveRouteMap(
         val style = mapRef?.style ?: return@LaunchedEffect
         if (!styleReady) return@LaunchedEffect
         style.getLayerAs<LineLayer>("layer-sel-route")?.setProperties(PropertyFactory.lineColor(routeLineHex))
+        style.getLayerAs<LineLayer>("layer-sel-route-walk")?.setProperties(PropertyFactory.lineColor(routeLineHex))
         style.getLayerAs<LineLayer>("layer-sel-route-casing")?.setProperties(PropertyFactory.lineColor(routeCasingHex))
+    }
+
+    // Rotate 60 FPS hardware-compass viewing cone smoothly while standing/walking
+    LaunchedEffect(compassAzimuthDeg, userLocation?.speedMps, styleReady) {
+        val style = mapRef?.style ?: return@LaunchedEffect
+        if (!styleReady) return@LaunchedEffect
+        val coneLayer = style.getLayerAs<SymbolLayer>("layer-user-compass-cone") ?: return@LaunchedEffect
+        val showCone = userLocation != null && compassAzimuthDeg != null && userLocation.speedMps < 3.5f
+        coneLayer.setProperties(
+            PropertyFactory.visibility(if (showCone) Property.VISIBLE else Property.NONE),
+            PropertyFactory.iconRotate(compassAzimuthDeg ?: 0f),
+        )
     }
 
     // Toggle business/POI map layers live without reloading style
@@ -379,12 +394,23 @@ fun InteractiveRouteMap(
         val altGeoJson = buildRoutesFeatureCollection(routes.filterIndexed { i, _ -> i != selectedIndex })
         val selRoute = routes.getOrNull(selectedIndex)
         val selGeoJson = buildRoutesFeatureCollection(listOfNotNull(selRoute))
+        val isWalkRoute = selRoute?.route?.profile?.isWalking == true
 
         style.getSourceAs<GeoJsonSource>(SRC_ALT_ROUTES)?.setGeoJson(altGeoJson)
         style.getSourceAs<GeoJsonSource>(SRC_SEL_ROUTE)?.setGeoJson(selGeoJson)
+        style.getLayerAs<LineLayer>("layer-sel-route")?.setProperties(
+            PropertyFactory.visibility(if (isWalkRoute) Property.NONE else Property.VISIBLE),
+        )
+        style.getLayerAs<LineLayer>("layer-sel-route-casing")?.setProperties(
+            PropertyFactory.lineOpacity(if (isWalkRoute) 0.42f else 1.0f),
+            PropertyFactory.lineWidth(if (isWalkRoute) 10.5f else 12f),
+        )
+        style.getLayerAs<LineLayer>("layer-sel-route-walk")?.setProperties(
+            PropertyFactory.visibility(if (isWalkRoute) Property.VISIBLE else Property.NONE),
+        )
 
         val destKey = selRoute?.route?.waypoints?.lastOrNull()?.let {
-            String.format(Locale.US, "%.4f,%.4f|%d", it.lat, it.lon, viaPoints.size)
+            String.format(Locale.US, "%.4f,%.4f|%d|%b", it.lat, it.lon, viaPoints.size, isWalkRoute)
         } ?: routes.firstOrNull()?.route?.id
         if (destKey != null && destKey != lastFittedRouteKey) {
             lastFittedRouteKey = destKey
@@ -587,9 +613,11 @@ private const val SRC_VIA_PINS = "kawahari-via-pins"
 
 private fun ensureOverlayLayers(
     style: Style,
+    isDarkTheme: Boolean = true,
     routeLineHex: String = "#1EA7FF",
     routeCasingHex: String = "#061E3A",
 ) {
+    style.addImage(IMG_COMPASS_CONE, getCachedCompassConeBitmap(isDarkTheme))
     if (style.getSource(SRC_ALT_ROUTES) == null) {
         style.addSource(GeoJsonSource(SRC_ALT_ROUTES, EMPTY_FC))
         style.addLayer(
@@ -618,6 +646,17 @@ private fun ensureOverlayLayers(
                 PropertyFactory.lineWidth(6.8f),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+            ),
+        )
+        // Spaced luminous rounded dots/capsules for pedestrian routes (instant visual distinction from Ride)
+        style.addLayer(
+            LineLayer("layer-sel-route-walk", SRC_SEL_ROUTE).withProperties(
+                PropertyFactory.lineColor(routeLineHex),
+                PropertyFactory.lineWidth(6.2f),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                PropertyFactory.lineDasharray(arrayOf(0.18f, 1.9f)),
+                PropertyFactory.visibility(Property.NONE),
             ),
         )
     }
@@ -652,6 +691,18 @@ private fun ensureOverlayLayers(
     }
     if (style.getSource(SRC_USER_LOC) == null) {
         style.addSource(GeoJsonSource(SRC_USER_LOC, EMPTY_FC))
+        style.addLayer(
+            SymbolLayer("layer-user-compass-cone", SRC_USER_LOC).withProperties(
+                PropertyFactory.iconImage(IMG_COMPASS_CONE),
+                PropertyFactory.iconSize(1.05f),
+                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),
+                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
+                PropertyFactory.iconAllowOverlap(true),
+                PropertyFactory.iconIgnorePlacement(true),
+                PropertyFactory.visibility(Property.NONE),
+            ),
+        )
         style.addLayer(
             CircleLayer("layer-user-halo", SRC_USER_LOC).withProperties(
                 PropertyFactory.circleRadius(20f),

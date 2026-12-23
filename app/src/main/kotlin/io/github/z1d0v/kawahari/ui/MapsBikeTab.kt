@@ -412,6 +412,13 @@ fun SettingsAndMapsScreen(
                 checked = prefs.lessChattyVoice,
                 onCheckedChange = { on -> controller.updatePreferences { it.copy(lessChattyVoice = on) } },
             )
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            KawahariToggleRow(
+                title = "Walking Pocket Haptics",
+                subtitle = "Eyes-up vibration cues on foot: double-tap left, long pulse right",
+                checked = prefs.walkPocketHaptics,
+                onCheckedChange = { on -> controller.updatePreferences { it.copy(walkPocketHaptics = on) } },
+            )
 
             HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
             SectionLabel("864×320 Dash Layout Mode")

@@ -37,6 +37,7 @@ When you are online and use live map streaming, live search, or in-app map downl
 
 - **Location (`ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`):** Live GPS position, turn-by-turn guidance, speed display, and detecting your local offline map region. Never uploaded to any Kawahari server.
 - **Notifications (`POST_NOTIFICATIONS`) & Foreground Service:** Keeps turn-by-turn voice guidance and optional locked-pocket dash streaming alive while the screen is off or in the background.
+- **Vibrate (`VIBRATE`):** Used for optional eyes-up pocket haptic turn cues during walking navigation (toggleable in the Route Sheet or **Settings**).
 - **Bluetooth & Nearby Wi-Fi (`BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN`, `NEARBY_WIFI_DEVICES`):** Optional — requested only if you enable the Kawasaki Ninja H2 SX SE dash link. Unused during standalone phone navigation.
 
 ## Contact

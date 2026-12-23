@@ -11,8 +11,15 @@ import io.github.z1d0v.kawahari.core.model.RouteStep
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+enum class WalkHapticCue {
+    LEFT,
+    RIGHT,
+    ARRIVED,
+}
+
 sealed interface GuidanceEvent {
     data class Speak(val phrase: String) : GuidanceEvent
+    data class WalkHaptic(val cue: WalkHapticCue) : GuidanceEvent
     data class RerouteNeeded(val from: GeoPoint, val remainingWaypoints: List<GeoPoint>) : GuidanceEvent
     data object Arrived : GuidanceEvent
 }
@@ -68,15 +75,20 @@ class GuidanceEngine(
         nowMs: Long = fix.timestampMs,
     ): GuidanceUpdate {
         val route = currentNav.activeRoute
+        val isWalking = route?.profile?.isWalking == true
         val events = mutableListOf<GuidanceEvent>()
 
-        // Handle directional hazard alert (independent of active route so free-ride still alerts!)
-        val resolvedAlert = nearbyHazard?.let { hazard ->
-            val dismissed = hazard.id in dismissedAlertIds
-            if (!dismissed && spokenAlertIds.add(hazard.id)) {
-                events.add(GuidanceEvent.Speak(formatHazardPhrase(hazard)))
+        // Suppress vehicle speed-camera alerts while walking on foot
+        val resolvedAlert = if (isWalking) {
+            null
+        } else {
+            nearbyHazard?.let { hazard ->
+                val dismissed = hazard.id in dismissedAlertIds
+                if (!dismissed && spokenAlertIds.add(hazard.id)) {
+                    events.add(GuidanceEvent.Speak(formatHazardPhrase(hazard)))
+                }
+                hazard.copy(dismissed = dismissed)
             }
-            hazard.copy(dismissed = dismissed)
         }
 
         if (route == null || route.geometry.size < 2) {
@@ -118,16 +130,22 @@ class GuidanceEngine(
             rerouteRequestedForExcursion = false
         }
 
-        // Arrival check
+        // Arrival check (tighter radius on foot so you reach the exact door/corner)
         val dest = route.geometry.last()
-        if (!arrivedEmitted && fix.distanceMetersTo(dest) <= arrivalRadiusMeters && remainingM < 150) {
+        val effectiveArrivalRadius = if (isWalking) 18.0 else arrivalRadiusMeters
+        val effectiveArrivalRem = if (isWalking) 65 else 150
+        if (!arrivedEmitted && fix.distanceMetersTo(dest) <= effectiveArrivalRadius && remainingM < effectiveArrivalRem) {
             arrivedEmitted = true
             events.add(GuidanceEvent.Speak("You have arrived at your destination"))
+            if (isWalking) {
+                events.add(GuidanceEvent.WalkHaptic(WalkHapticCue.ARRIVED))
+            }
             events.add(GuidanceEvent.Arrived)
         }
 
         // Find next upcoming step
-        val nextIdx = route.steps.indexOfFirst { it.distanceFromStartMeters > alongM + 8 }
+        val stepLeadM = if (isWalking) 4 else 8
+        val nextIdx = route.steps.indexOfFirst { it.distanceFromStartMeters > alongM + stepLeadM }
             .takeIf { it >= 0 }
             ?: route.steps.lastIndex
 
@@ -136,12 +154,14 @@ class GuidanceEngine(
             val distToTurn = (step.distanceFromStartMeters - alongM).coerceAtLeast(0)
             val following = route.steps.getOrNull(nextIdx + 1)
             val thenGap = following?.let { (it.distanceFromStartMeters - step.distanceFromStartMeters).coerceAtLeast(0) }
+            val showThenThreshold = if (isWalking) 45 else Maneuver.SHOW_THEN_THRESHOLD_M
 
             scheduleVoiceCues(
                 stepIndex = nextIdx,
                 step = step,
                 distToTurnMeters = distToTurn,
-                speedMps = max(fix.speedMps, 8f),
+                speedMps = if (isWalking) max(fix.speedMps, 1.35f) else max(fix.speedMps, 8f),
+                isWalking = isWalking,
                 lessChatty = lessChatty,
                 events = events,
             )
@@ -151,20 +171,25 @@ class GuidanceEngine(
                 distanceMeters = roundDisplayDistance(distToTurn),
                 streetName = step.streetName.ifBlank { defaultLabel(step.type) },
                 roundaboutExit = step.roundaboutExit,
-                thenType = following?.type?.takeIf { thenGap != null && thenGap <= Maneuver.SHOW_THEN_THRESHOLD_M },
-                thenDistanceMeters = thenGap?.takeIf { it <= Maneuver.SHOW_THEN_THRESHOLD_M }?.let { roundDisplayDistance(it) },
+                thenType = following?.type?.takeIf { thenGap != null && thenGap <= showThenThreshold },
+                thenDistanceMeters = thenGap?.takeIf { it <= showThenThreshold }?.let { roundDisplayDistance(it) },
             )
         } else {
             currentNav.currentManeuver
         }
 
-        // Dynamic ETA from route nominal speed blended with current speed
-        val nominalMps = totalM.toDouble() / route.estimatedDurationSec.coerceAtLeast(60)
-        val blendedMps = if (fix.speedMps > 3f) (nominalMps * 0.65 + fix.speedMps * 0.35) else nominalMps
-        val etaSec = (remainingM / blendedMps.coerceAtLeast(5.0)).roundToInt()
+        // Dynamic ETA from route nominal speed blended with current speed (walking vs riding scale)
+        val nominalMps = totalM.toDouble() / route.estimatedDurationSec.coerceAtLeast(30)
+        val blendedMps = if (isWalking) {
+            if (fix.speedMps in 0.5f..3.0f) (nominalMps * 0.65 + fix.speedMps * 0.35) else nominalMps
+        } else {
+            if (fix.speedMps > 3f) (nominalMps * 0.65 + fix.speedMps * 0.35) else nominalMps
+        }
+        val minSpeedMps = if (isWalking) 0.8 else 5.0
+        val etaSec = (remainingM / blendedMps.coerceAtLeast(minSpeedMps)).roundToInt()
 
-        // Rally pace-note curve-ahead detector (hairpins / sharp bends 65..360 m ahead)
-        val upcomingCurve = if (!snap.isOffRoute) {
+        // Rally pace-note curve-ahead detector (motorcycle riding only — silent on foot)
+        val upcomingCurve = if (!isWalking && !snap.isOffRoute) {
             CurveAnalyzer.detectUpcomingCurve(
                 geometry = route.geometry,
                 currentIndex = snap.segmentIndex,
@@ -192,21 +217,32 @@ class GuidanceEngine(
         step: RouteStep,
         distToTurnMeters: Int,
         speedMps: Float,
+        isWalking: Boolean,
         lessChatty: Boolean,
         events: MutableList<GuidanceEvent>,
     ) {
         if (step.type == ManeuverType.ARRIVE) return
 
-        val earlyTriggerM = max(200f, speedMps * 15f).roundToInt().coerceAtMost(800)
-        val confirmTriggerM = max(55f, speedMps * 4f).roundToInt().coerceAtMost(180)
+        val earlyTriggerM = if (isWalking) 60 else max(200f, speedMps * 15f).roundToInt().coerceAtMost(800)
+        val confirmTriggerM = if (isWalking) 18 else max(55f, speedMps * 4f).roundToInt().coerceAtMost(180)
 
         if (distToTurnMeters <= confirmTriggerM && spokenConfirmSteps.add(stepIndex)) {
             events.add(GuidanceEvent.Speak(formatTurnPhrase(step, null)))
+            if (isWalking) {
+                hapticCueFor(step.type)?.let { events.add(GuidanceEvent.WalkHaptic(it)) }
+            }
         } else if (!lessChatty && distToTurnMeters <= earlyTriggerM && distToTurnMeters > confirmTriggerM &&
             spokenEarlySteps.add(stepIndex)
         ) {
             events.add(GuidanceEvent.Speak(formatTurnPhrase(step, roundDisplayDistance(distToTurnMeters))))
         }
+    }
+
+    private fun hapticCueFor(type: ManeuverType): WalkHapticCue? = when (type) {
+        ManeuverType.LEFT, ManeuverType.SHARP_LEFT, ManeuverType.SLIGHT_LEFT, ManeuverType.UTURN -> WalkHapticCue.LEFT
+        ManeuverType.RIGHT, ManeuverType.SHARP_RIGHT, ManeuverType.SLIGHT_RIGHT, ManeuverType.ROUNDABOUT -> WalkHapticCue.RIGHT
+        ManeuverType.ARRIVE -> WalkHapticCue.ARRIVED
+        ManeuverType.STRAIGHT -> null
     }
 
     private fun formatTurnPhrase(step: RouteStep, distanceMeters: Int?): String {

@@ -1,12 +1,15 @@
 package io.github.z1d0v.kawahari.nav.engine
 
+import io.github.z1d0v.kawahari.core.model.ActiveAlert
 import io.github.z1d0v.kawahari.core.model.GeoPoint
+import io.github.z1d0v.kawahari.core.model.HazardType
 import io.github.z1d0v.kawahari.core.model.ManeuverType
 import io.github.z1d0v.kawahari.core.model.NavState
 import io.github.z1d0v.kawahari.core.model.PlannedRoute
 import io.github.z1d0v.kawahari.core.model.RouteProfile
 import io.github.z1d0v.kawahari.core.model.RouteStep
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -94,5 +97,52 @@ class GuidanceEngineTest {
             alongRouteMeters = 1800,
         )
         assertEquals(listOf(viaAhead, dest), remaining)
+    }
+
+    @Test
+    fun `walking guidance uses pedestrian ETA, suppresses speed cameras, and emits pocket haptics`() {
+        val p0 = GeoPoint(47.3000, 8.5400)
+        val p1 = GeoPoint(47.3050, 8.5400) // ~556 m North
+        val walkRoute = PlannedRoute(
+            id = "walk-1",
+            title = "Cafe Walk",
+            profile = RouteProfile.WALK_DIRECT,
+            totalDistanceMeters = 556,
+            estimatedDurationSec = 420,
+            geometry = listOf(p0, p1),
+            waypoints = listOf(p1),
+            steps = listOf(
+                RouteStep(ManeuverType.LEFT, distanceFromStartMeters = 200, geometryIndex = 0, streetName = "Footpath"),
+                RouteStep(ManeuverType.ARRIVE, distanceFromStartMeters = 556, geometryIndex = 1, streetName = "Cafe"),
+            ),
+        )
+        val engine = GuidanceEngine()
+        val nav = NavState(activeRoute = walkRoute)
+        val camera = ActiveAlert(
+            id = "cam-1",
+            type = HazardType.FIXED_SPEED_CAMERA,
+            distanceMeters = 120,
+            enforcedLimitKmh = 50,
+        )
+
+        // ~150 m along (50 m before LEFT turn) -> early 60 m cue fires, NO camera alert, pedestrian ETA (>250 s)
+        val fix1 = GeoPoint(lat = 47.30135, lon = 8.5400, speedMps = 1.35f, timestampMs = 10_000L)
+        val u1 = engine.onLocationUpdate(fix1, nav, nearbyHazard = camera, nowMs = 10_000L)
+        assertNull("Speed cameras must be suppressed in walking mode", u1.navState.activeAlert)
+        assertNull("Rally curve warnings must be suppressed in walking mode", u1.navState.upcomingCurve)
+        val etaSec = ((u1.navState.etaEpochMs!! - 10_000L) / 1000L).toInt()
+        assertTrue("Expected walking ETA ~300s, got $etaSec", etaSec in 240..380)
+        assertTrue(u1.events.any { it is GuidanceEvent.Speak && it.phrase.contains("turn left") })
+
+        // ~188 m along (12 m before LEFT turn) -> confirm cue + LEFT pocket haptic fires
+        val fix2 = GeoPoint(lat = 47.30169, lon = 8.5400, speedMps = 1.3f, timestampMs = 35_000L)
+        val u2 = engine.onLocationUpdate(fix2, u1.navState, nowMs = 35_000L)
+        assertTrue(u2.events.contains(GuidanceEvent.WalkHaptic(WalkHapticCue.LEFT)))
+
+        // ~8 m from destination -> arrives & emits ARRIVED pocket haptic
+        val fix3 = GeoPoint(lat = 47.30493, lon = 8.5400, speedMps = 1.2f, timestampMs = 300_000L)
+        val u3 = engine.onLocationUpdate(fix3, u2.navState, nowMs = 300_000L)
+        assertTrue(u3.events.contains(GuidanceEvent.Arrived))
+        assertTrue(u3.events.contains(GuidanceEvent.WalkHaptic(WalkHapticCue.ARRIVED)))
     }
 }

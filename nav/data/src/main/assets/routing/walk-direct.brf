@@ -1,0 +1,43 @@
+# Kawahari — Walk Direct (BRouter .brf profile)
+# Shortest safe pedestrian route: footpaths, plazas, alleys, footbridges, and contra-flow city streets.
+
+---context:global
+assign validForFoot = true
+assign turnInstructionMode = 2
+assign pass1coefficient = 1.5
+assign avoid_stairs = false
+assign avoid_motorways = false
+assign avoid_unpaved = false
+
+---context:way
+assign ismotorway = or highway=motorway or highway=motorway_link or highway=trunk highway=trunk_link
+assign isfootway = or highway=footway or highway=pedestrian or highway=living_street or highway=path or highway=corridor highway=platform
+assign issteps = highway=steps
+assign isquiet = or highway=residential or highway=service or highway=unclassified or highway=track or highway=cycleway highway=bridleway
+assign isarterial = or highway=primary or highway=primary_link or highway=secondary highway=secondary_link
+assign istertiary = or highway=tertiary highway=tertiary_link
+assign hassidewalk = or sidewalk=both or sidewalk=left or sidewalk=right or sidewalk=yes or footway=sidewalk footway=both
+
+assign foot_blocked =
+  if or foot=no or foot=private or access=no or access=private or highway=construction highway=abandoned then true
+  else if ismotorway then true
+  else false
+
+assign turncost = 10
+assign initialcost = 0
+
+assign costfactor =
+  if foot_blocked then 10000
+  else if and avoid_stairs issteps then 25.0
+  else if issteps then 1.35
+  else if isfootway then 1.0
+  else if isquiet then 1.08
+  else if istertiary then ( if hassidewalk then 1.15 else 1.45 )
+  else if isarterial then ( if hassidewalk then 1.30 else 2.6 )
+  else 1.6
+
+---context:node
+assign initialcost =
+  if highway=traffic_signals then 15
+  else if barrier=gate then 60
+  else 0

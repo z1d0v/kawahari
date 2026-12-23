@@ -16,6 +16,8 @@ class PreferencesStore(context: Context) {
     fun load(): RiderPreferences = RiderPreferences(
         avoidMotorways = sp.getBoolean("avoidMotorways", false),
         avoidUnpaved = sp.getBoolean("avoidUnpaved", true),
+        avoidStairs = sp.getBoolean("avoidStairs", false),
+        walkPocketHaptics = sp.getBoolean("walkPocketHaptics", true),
         camerasEnabled = sp.getBoolean("camerasEnabled", true),
         lessChattyVoice = sp.getBoolean("lessChattyVoice", false),
         intercomLeadInMs = sp.getLong("intercomLeadInMs", 300L),
@@ -40,6 +42,8 @@ class PreferencesStore(context: Context) {
         sp.edit()
             .putBoolean("avoidMotorways", p.avoidMotorways)
             .putBoolean("avoidUnpaved", p.avoidUnpaved)
+            .putBoolean("avoidStairs", p.avoidStairs)
+            .putBoolean("walkPocketHaptics", p.walkPocketHaptics)
             .putBoolean("camerasEnabled", p.camerasEnabled)
             .putBoolean("lessChattyVoice", p.lessChattyVoice)
             .putLong("intercomLeadInMs", p.intercomLeadInMs)

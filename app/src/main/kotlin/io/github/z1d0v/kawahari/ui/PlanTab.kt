@@ -18,6 +18,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -41,6 +42,7 @@ import io.github.z1d0v.kawahari.AppContainer
 import io.github.z1d0v.kawahari.IncomingSharePayload
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.core.model.LinkStatus
+import io.github.z1d0v.kawahari.core.model.TravelMode
 import io.github.z1d0v.kawahari.nav.data.BuiltInGazetteer
 import io.github.z1d0v.kawahari.nav.data.GpxCodec
 import io.github.z1d0v.kawahari.nav.data.PlaceSearchResult
@@ -80,6 +82,12 @@ fun PlanTab(
     val audioStatus by controller.voiceGuidance.routeStatus.collectAsState()
     val pendingShare by container.pendingShare.collectAsState()
     val liveGps by controller.gnssLocation.location.collectAsState()
+    val compassAzimuth by container.compassHeading.azimuthDeg.collectAsState()
+
+    DisposableEffect(container.compassHeading) {
+        container.compassHeading.acquire()
+        onDispose { container.compassHeading.release() }
+    }
 
     val planner = remember(container, scope) { PlanStateHolder(container, scope) }
     val routingState by planner.state.collectAsState()
@@ -116,7 +124,13 @@ fun PlanTab(
         if (clearText) searchQuery = ""
     }
 
-    fun startRouteTo(destName: String, dest: GeoPoint, subtitle: String = "", vias: List<GeoPoint> = emptyList()) {
+    fun startRouteTo(
+        destName: String,
+        dest: GeoPoint,
+        subtitle: String = "",
+        vias: List<GeoPoint> = emptyList(),
+        travelMode: TravelMode = routingState.travelMode,
+    ) {
         closeSearch(clearText = true)
         previewPlace = null
         showSavedDrawer = false
@@ -127,6 +141,7 @@ fun PlanTab(
             dest = dest,
             subtitle = subtitle,
             vias = vias,
+            travelMode = travelMode,
         )
     }
 
@@ -447,10 +462,11 @@ fun PlanTab(
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // 1. Interactive full-bleed MapLibre map (shows planned OR active blue route line continuously!)
+        // 1. Interactive full-bleed MapLibre map (shows planned OR active route line + 60 FPS compass cone!)
         InteractiveRouteMap(
             pmTilesFile = pmTiles,
             userLocation = liveGps,
+            compassAzimuthDeg = compassAzimuth,
             fallbackCenter = fallbackCenter,
             routes = displayedRoutes,
             selectedIndex = displayedSelectedIndex,
@@ -598,6 +614,9 @@ fun PlanTab(
             onToggleEditFavorites = { editingFavorites = !editingFavorites },
             onPickFavoriteSlot = { slot -> pickingFavoriteSlot = slot },
             onRouteToSavedPlace = { saved -> startRouteTo(saved.name, saved.location, saved.subtitle) },
+            onWalkToParkedBike = { parked -> startRouteTo("Parked Bike", parked.location, parked.subtitle, travelMode = TravelMode.WALK) },
+            onParkBikeHere = { controller.parkBikeHere(speak = true) },
+            onClearParkedBike = { controller.clearParkedBike() },
             onLongPressFavorite = { tappedFav -> managingFavorite = tappedFav },
             onRemoveFavoriteId = { id -> container.placesStore.removeFavorite(id) },
             onSetHomeHere = {
@@ -705,7 +724,15 @@ fun PlanTab(
                     previewPicked = null
                     previewFavoriteSlot = null
                     previewResolving = false
-                    startRouteTo(target.name, target.location, target.subtitle)
+                    startRouteTo(target.name, target.location, target.subtitle, travelMode = TravelMode.RIDE)
+                },
+                onWalk = {
+                    val target = activePreview
+                    previewPlace = null
+                    previewPicked = null
+                    previewFavoriteSlot = null
+                    previewResolving = false
+                    startRouteTo(target.name, target.location, target.subtitle, travelMode = TravelMode.WALK)
                 },
                 onToggleStar = { container.placesStore.toggleFavorite(activePreview.name, activePreview.subtitle, activePreview.location) },
                 onSetHome = {
@@ -749,6 +776,7 @@ fun PlanTab(
                     when (previewFavoriteSlot) {
                         MapFavoriteSlot.HOME -> container.placesStore.clearHome()
                         MapFavoriteSlot.WORK -> container.placesStore.clearWork()
+                        MapFavoriteSlot.PARKED_BIKE -> container.placesStore.clearParkedBike()
                         else -> Unit
                     }
                     previewPlace = null
@@ -759,11 +787,23 @@ fun PlanTab(
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
         } else if (!hasPlanningSheet && activeRideRoute != null) {
+            val activeDest = activeRideRoute.waypoints.lastOrNull() ?: activeRideRoute.geometry.lastOrNull()
+            val distToActiveDestM = activeDest?.let { origin.distanceMetersTo(it) } ?: Double.MAX_VALUE
+            val canParkAndWalkFinal = !activeRideRoute.profile.isWalking &&
+                activeDest != null &&
+                distToActiveDestM in 40.0..950.0
             ActiveRideBottomHudCard(
                 nav = rideState.nav,
                 bikeConnected = rideState.linkStatus == LinkStatus.CONNECTED,
                 onOpenLiveRide = onOpenPhoneRideView,
                 onOpenCockpit = onRouteReady,
+                onParkAndWalkFinal = if (canParkAndWalkFinal) {
+                    val targetDest = activeDest!!
+                    {
+                        controller.parkBikeHere(subtitle = "Parked near ${activeRideRoute.title}", speak = false)
+                        startRouteTo(activeRideRoute.title, targetDest, "Final walk", travelMode = TravelMode.WALK)
+                    }
+                } else null,
                 onEndRide = {
                     controller.clearActiveRoute()
                     if (rideState.linkStatus == LinkStatus.DISCONNECTED) {
@@ -775,6 +815,7 @@ fun PlanTab(
         } else {
             RouteCommandBottomSheet(
                 routingState = routingState,
+                origin = origin,
                 bikeTelemetry = rideState.bike,
                 bikeConnected = rideState.linkStatus == LinkStatus.CONNECTED,
                 addViaMode = addViaMode,
@@ -784,7 +825,10 @@ fun PlanTab(
                 dlProgress = dlProgress,
                 avoidMotorways = prefs.avoidMotorways,
                 avoidUnpaved = prefs.avoidUnpaved,
+                avoidStairs = prefs.avoidStairs,
+                walkPocketHaptics = prefs.walkPocketHaptics,
                 camerasEnabled = prefs.camerasEnabled,
+                onSwitchTravelMode = { mode -> planner.switchTravelMode(origin, mode) },
                 onToggleCollapse = { sheetCollapsed = !sheetCollapsed },
                 onToggleStar = {
                     routingState.selectedDestPoint?.let { pt ->
@@ -865,6 +909,24 @@ fun PlanTab(
                         )
                     }
                 },
+                onToggleAvoidStairs = {
+                    val nextStairs = !prefs.avoidStairs
+                    controller.updatePreferences { it.copy(avoidStairs = nextStairs) }
+                    routingState.selectedDestPoint?.let { dest ->
+                        planner.computeRoutesProgressively(
+                            origin = origin,
+                            destName = routingState.selectedDestName,
+                            dest = dest,
+                            subtitle = routingState.selectedDestSubtitle,
+                            vias = routingState.viaPoints,
+                            travelMode = TravelMode.WALK,
+                            avoidStairs = nextStairs,
+                        )
+                    }
+                },
+                onToggleWalkHaptics = {
+                    controller.updatePreferences { it.copy(walkPocketHaptics = !it.walkPocketHaptics) }
+                },
                 onToggleCameras = { controller.updatePreferences { it.copy(camerasEnabled = !it.camerasEnabled) } },
                 onStartRide = { bm ->
                     controller.applyPlannedRoute(bm.route.copy(title = routingState.selectedDestName), persist = true)
@@ -885,6 +947,7 @@ fun PlanTab(
             val slotLabel = when (managed.slot) {
                 MapFavoriteSlot.HOME -> "Home"
                 MapFavoriteSlot.WORK -> "Work"
+                MapFavoriteSlot.PARKED_BIKE -> "Parked Bike"
                 MapFavoriteSlot.STAR -> managed.place.name.ifBlank { "Favorite" }
             }
             val addrHint = managed.place.subtitle.takeIf { it.isNotBlank() && !it.equals(slotLabel, ignoreCase = true) }
@@ -939,6 +1002,7 @@ fun PlanTab(
                                 when (managed.slot) {
                                     MapFavoriteSlot.HOME -> container.placesStore.clearHome()
                                     MapFavoriteSlot.WORK -> container.placesStore.clearWork()
+                                    MapFavoriteSlot.PARKED_BIKE -> container.placesStore.clearParkedBike()
                                     MapFavoriteSlot.STAR -> container.placesStore.removeFavorite(managed.place.id)
                                 }
                                 if (previewFavoriteSlot == managed.slot) {

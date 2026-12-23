@@ -20,6 +20,7 @@ data class SavedPlace(
 data class PlacesMemory(
     val home: SavedPlace? = null,
     val work: SavedPlace? = null,
+    val parkedBike: SavedPlace? = null,
     val favorites: List<SavedPlace> = emptyList(),
     val recents: List<SavedPlace> = emptyList(),
 )
@@ -47,6 +48,16 @@ class PlacesStore(
 
     fun clearWork() {
         update { it.copy(work = null) }
+    }
+
+    fun setParkedBike(place: SavedPlace) {
+        update { it.copy(parkedBike = place.copy(name = "Parked Bike", updatedAtMs = System.currentTimeMillis())) }
+    }
+
+    fun clearParkedBike() {
+        if (_memory.value.parkedBike != null) {
+            update { it.copy(parkedBike = null) }
+        }
     }
 
     fun isFavorite(point: GeoPoint): Boolean =
@@ -99,6 +110,7 @@ class PlacesStore(
             val root = JSONObject().apply {
                 mem.home?.let { put("home", encodePlace(it)) }
                 mem.work?.let { put("work", encodePlace(it)) }
+                mem.parkedBike?.let { put("parkedBike", encodePlace(it)) }
                 put("favorites", JSONArray().apply { mem.favorites.forEach { put(encodePlace(it)) } })
                 put("recents", JSONArray().apply { mem.recents.forEach { put(encodePlace(it)) } })
             }
@@ -115,6 +127,7 @@ class PlacesStore(
             PlacesMemory(
                 home = root.optJSONObject("home")?.let(::decodePlace),
                 work = root.optJSONObject("work")?.let(::decodePlace),
+                parkedBike = root.optJSONObject("parkedBike")?.let(::decodePlace),
                 favorites = decodeArray(root.optJSONArray("favorites")),
                 recents = decodeArray(root.optJSONArray("recents")),
             )

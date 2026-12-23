@@ -93,6 +93,7 @@ import io.github.z1d0v.kawahari.service.PlacesMemory
 import io.github.z1d0v.kawahari.service.SavedPlace
 import java.util.Locale
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun PlanSearchOverlay(
     searchQuery: String,
@@ -130,6 +131,9 @@ internal fun PlanSearchOverlay(
     onToggleEditFavorites: () -> Unit,
     onPickFavoriteSlot: (String) -> Unit,
     onRouteToSavedPlace: (SavedPlace) -> Unit,
+    onWalkToParkedBike: (SavedPlace) -> Unit = onRouteToSavedPlace,
+    onParkBikeHere: () -> Unit = {},
+    onClearParkedBike: () -> Unit = {},
     onLongPressFavorite: (TappedFavorite) -> Unit = {},
     onRemoveFavoriteId: (String) -> Unit,
     onSetHomeHere: () -> Unit,
@@ -513,6 +517,21 @@ internal fun PlanSearchOverlay(
                                 }
                             },
                         )
+                        placesMem.parkedBike?.let { parked ->
+                            FavoriteQuickChip(
+                                icon = if (editingFavorites) Icons.Rounded.Close else Icons.Rounded.LocalParking,
+                                label = "Parked Bike",
+                                accent = if (editingFavorites) KawahariPalette.Redline else KawahariPalette.KawasakiBright,
+                                onClick = {
+                                    if (editingFavorites) onClearParkedBike()
+                                    else onWalkToParkedBike(parked)
+                                },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onLongPressFavorite(TappedFavorite(MapFavoriteSlot.PARKED_BIKE, parked.copy(name = "Parked Bike")))
+                                },
+                            )
+                        }
                         placesMem.favorites.forEach { fav ->
                             FavoriteQuickChip(
                                 icon = if (editingFavorites) Icons.Rounded.Close else Icons.Rounded.Star,
@@ -678,6 +697,48 @@ internal fun PlanSearchOverlay(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = if (showBusinesses) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
+                    )
+                }
+
+                // Park Bike / Walk Back to Parked Bike quick pill (1-tap Park & Walk bridge)
+                val parkedPin = placesMem.parkedBike
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (parkedPin != null) KawahariPalette.KawasakiTint else KawahariPalette.GlassSurface)
+                        .border(
+                            1.dp,
+                            if (parkedPin != null) KawahariPalette.KawasakiBright else KawahariPalette.HairlineBorder,
+                            CircleShape,
+                        )
+                        .combinedClickable(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (parkedPin != null) onWalkToParkedBike(parkedPin) else onParkBikeHere()
+                            },
+                            onLongClick = parkedPin?.let {
+                                {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onLongPressFavorite(TappedFavorite(MapFavoriteSlot.PARKED_BIKE, it.copy(name = "Parked Bike")))
+                                }
+                            },
+                        )
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.LocalParking,
+                        contentDescription = if (parkedPin != null) "Walk to Parked Bike" else "Park bike here",
+                        tint = if (parkedPin != null) KawahariPalette.KawasakiBright else KawahariPalette.RouteCyan,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (parkedPin != null) "To Bike" else "Park Bike",
+                        fontFamily = KawahariFonts.Display,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (parkedPin != null) KawahariPalette.KawasakiBright else KawahariPalette.TextPrimary,
                     )
                 }
 

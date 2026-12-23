@@ -8,6 +8,7 @@ import io.github.z1d0v.kawahari.core.model.DashScreen
 import io.github.z1d0v.kawahari.core.model.DashThemeMode
 import io.github.z1d0v.kawahari.core.model.DirtyFlags
 import io.github.z1d0v.kawahari.core.model.GeoPoint
+import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.core.model.Maneuver
 import io.github.z1d0v.kawahari.core.model.MenuState
 import io.github.z1d0v.kawahari.core.model.NavState
@@ -37,7 +38,12 @@ import io.github.z1d0v.kawahari.service.PlacesStore
 import io.github.z1d0v.kawahari.service.PlanStore
 import io.github.z1d0v.kawahari.service.PreferencesStore
 import io.github.z1d0v.kawahari.service.RideRecorder
+import io.github.z1d0v.kawahari.service.SavedPlace
 import io.github.z1d0v.kawahari.service.VoiceGuidanceEngine
+import io.github.z1d0v.kawahari.service.WalkHapticCuePlayer
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,6 +69,8 @@ enum class RouteLineColor(val label: String, val lineHex: String, val casingHex:
 data class RiderPreferences(
     val avoidMotorways: Boolean = false,
     val avoidUnpaved: Boolean = true,
+    val avoidStairs: Boolean = false,
+    val walkPocketHaptics: Boolean = true,
     val camerasEnabled: Boolean = true,
     val lessChattyVoice: Boolean = false,
     val intercomLeadInMs: Long = 300L,
@@ -91,6 +99,7 @@ class RideController(
     private val fuelStopRepository: FuelStopRepository,
     val gnssLocation: GnssLocationSource,
     val voiceGuidance: VoiceGuidanceEngine,
+    private val walkHaptics: WalkHapticCuePlayer,
     private val preferencesStore: PreferencesStore,
     private val placesStore: PlacesStore,
     private val planStore: PlanStore,
@@ -130,9 +139,16 @@ class RideController(
         mapLibreLayer.configure(MapRendererBackend.MAPLIBRE_SNAPSHOTTER, mapPackManager.firstAvailablePmTiles())
         framePipeline.submitState(_state.value, DirtyFlags.ALL)
 
-        // Link status observer
+        // Link status observer (auto-saves Parked Bike on H2 SX disconnect, clears when re-linked)
         scope.launch {
+            var prevStatus = LinkStatus.DISCONNECTED
             dashLink.linkStatus.collect { status ->
+                if (prevStatus == LinkStatus.CONNECTED && status == LinkStatus.DISCONNECTED) {
+                    parkBikeHere(subtitle = "H2 SX disconnected", speak = false)
+                } else if (status == LinkStatus.CONNECTED) {
+                    placesStore.clearParkedBike()
+                }
+                prevStatus = status
                 updateState(DirtyFlags.HUD) { it.copy(linkStatus = status, dashPeerLabel = dashLink.peerLabel.value) }
             }
         }
@@ -266,13 +282,7 @@ class RideController(
                 rideRecorder.finishAndSave(_state.value.nav.activeRoute?.title)
                 voiceGuidance.speak("Ride saved")
             }
-            InputSideEffect.SaveParkingLocation -> {
-                val loc = gnssLocation.location.value ?: _state.value.nav.currentLocation
-                if (loc != null) {
-                    placesStore.toggleFavorite("Parked Bike", "Saved parking spot", loc)
-                    voiceGuidance.speak("Parking location saved")
-                }
-            }
+            InputSideEffect.SaveParkingLocation -> parkBikeHere(subtitle = "Saved from handlebar", speak = true)
             InputSideEffect.Detour2Km -> triggerDetour2Km()
             InputSideEffect.OpenFuelStops -> refreshFuelStopsAhead()
             is InputSideEffect.AddFuelStop -> addFuelStopAtIndex(fx.index)
@@ -472,6 +482,21 @@ class RideController(
         }
     }
 
+    fun clearParkedBike() {
+        placesStore.clearParkedBike()
+    }
+
+    fun parkBikeHere(subtitle: String? = null, speak: Boolean = false): Boolean {
+        val loc = gnssLocation.location.value ?: _state.value.nav.currentLocation ?: return false
+        val stamp = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        val label = subtitle?.takeIf { it.isNotBlank() }?.let { "$it · $stamp" } ?: "Parked at $stamp"
+        placesStore.setParkedBike(SavedPlace(name = "Parked Bike", subtitle = label, location = loc))
+        if (speak) {
+            voiceGuidance.speak("Parked bike saved")
+        }
+        return true
+    }
+
     fun startDirectBikeLink() = dashLink.startDirectBikeListener()
 
     fun connectFakeDash(host: String, port: Int = 7195) = dashLink.connectTcp(host, port)
@@ -526,9 +551,16 @@ class RideController(
         for (ev in update.events) {
             when (ev) {
                 is GuidanceEvent.Speak -> voiceGuidance.speak(ev.phrase)
+                is GuidanceEvent.WalkHaptic -> if (prefsNow.walkPocketHaptics) walkHaptics.play(ev.cue)
                 is GuidanceEvent.Arrived -> nextMenu = current.menu.copy(screen = DashScreen.ARRIVAL, focusedIndex = 0)
                 is GuidanceEvent.RerouteNeeded -> triggerAutoReroute(ev.from, ev.remainingWaypoints)
             }
+        }
+
+        // Auto-clear stale Parked Bike pin once you start riding away (>25 km/h & >250 m from spot)
+        val parked = placesStore.memory.value.parkedBike
+        if (parked != null && fix.speedMps > 7.0f && fix.distanceMetersTo(parked.location) > 250.0) {
+            placesStore.clearParkedBike()
         }
 
         val now = System.currentTimeMillis()
@@ -594,6 +626,7 @@ class RideController(
                         profile = activeProfile,
                         avoidMotorways = prefsNow.avoidMotorways,
                         avoidUnpaved = prefsNow.avoidUnpaved,
+                        avoidStairs = prefsNow.avoidStairs,
                     ),
                 )
             }

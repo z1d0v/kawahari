@@ -1,9 +1,28 @@
 package io.github.z1d0v.kawahari.core.model
 
-enum class RouteProfile(val label: String) {
-    FASTEST("Fastest"),
-    CURVY("Curvy"),
-    EXTRA_CURVY("Extra curvy"),
+enum class TravelMode(val label: String) {
+    RIDE("Ride"),
+    WALK("Walk"),
+}
+
+enum class RouteProfile(
+    val label: String,
+    val mode: TravelMode = TravelMode.RIDE,
+) {
+    FASTEST("Fastest", TravelMode.RIDE),
+    CURVY("Curvy", TravelMode.RIDE),
+    EXTRA_CURVY("Extra curvy", TravelMode.RIDE),
+    WALK_DIRECT("Direct", TravelMode.WALK),
+    WALK_SCENIC("Scenic", TravelMode.WALK),
+    ;
+
+    val isWalking: Boolean
+        get() = mode == TravelMode.WALK
+
+    companion object {
+        val RIDE_PROFILES: List<RouteProfile> = listOf(FASTEST, CURVY, EXTRA_CURVY)
+        val WALK_PROFILES: List<RouteProfile> = listOf(WALK_DIRECT, WALK_SCENIC)
+    }
 }
 
 enum class ManeuverType {

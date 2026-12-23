@@ -4,7 +4,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import android.util.DisplayMetrics
 import io.github.z1d0v.kawahari.service.PlacesMemory
 import io.github.z1d0v.kawahari.service.SavedPlace
@@ -20,9 +22,11 @@ import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.FeatureCollection
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.asin
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 internal const val SRC_FAVORITES = "kawahari-favorites"
 private const val LAYER_FAV_ICONS = "kawahari-fav-badges"
@@ -31,10 +35,12 @@ private const val LAYER_FAV_LABELS_STARS = "kawahari-fav-labels-stars"
 
 private const val IMG_FAV_HOME = "kawahari-ic-home"
 private const val IMG_FAV_WORK = "kawahari-ic-work"
+private const val IMG_FAV_PARKED = "kawahari-ic-parked"
 private const val IMG_FAV_STAR = "kawahari-ic-star"
+internal const val IMG_COMPASS_CONE = "kawahari-compass-cone"
 private const val EMPTY_FAV_FC = """{"type":"FeatureCollection","features":[]}"""
 
-enum class MapFavoriteSlot { HOME, WORK, STAR }
+enum class MapFavoriteSlot { HOME, WORK, PARKED_BIKE, STAR }
 
 data class TappedFavorite(
     val slot: MapFavoriteSlot,
@@ -54,6 +60,7 @@ internal fun ensureFavoriteMapLayers(
 ) {
     style.addImage(IMG_FAV_HOME, getCachedFavoritePinBitmap(FavoriteBadgeKind.HOME, isDarkTheme))
     style.addImage(IMG_FAV_WORK, getCachedFavoritePinBitmap(FavoriteBadgeKind.WORK, isDarkTheme))
+    style.addImage(IMG_FAV_PARKED, getCachedFavoritePinBitmap(FavoriteBadgeKind.PARKED_BIKE, isDarkTheme))
     style.addImage(IMG_FAV_STAR, getCachedFavoritePinBitmap(FavoriteBadgeKind.STAR, isDarkTheme))
 
     if (style.getSource(SRC_FAVORITES) == null) {
@@ -161,6 +168,7 @@ internal fun buildFavoritesGeoJson(memory: PlacesMemory): String {
 
     memory.home?.let { appendPlace(it, "home", IMG_FAV_HOME, "Home", priority = 1) }
     memory.work?.let { appendPlace(it, "work", IMG_FAV_WORK, "Work", priority = 2) }
+    memory.parkedBike?.let { appendPlace(it, "parked", IMG_FAV_PARKED, "Parked Bike", priority = 2) }
     memory.favorites.forEach { fav ->
         appendPlace(fav, "star", IMG_FAV_STAR, fav.name.ifBlank { "Favorite" }, priority = 3)
     }
@@ -187,6 +195,7 @@ internal fun findTappedFavorite(
     val allCandidates = buildList {
         memory.home?.let { add(TappedFavorite(MapFavoriteSlot.HOME, it.copy(name = "Home"))) }
         memory.work?.let { add(TappedFavorite(MapFavoriteSlot.WORK, it.copy(name = "Work"))) }
+        memory.parkedBike?.let { add(TappedFavorite(MapFavoriteSlot.PARKED_BIKE, it.copy(name = "Parked Bike"))) }
         memory.favorites.forEach { fav -> add(TappedFavorite(MapFavoriteSlot.STAR, fav)) }
     }
 
@@ -209,9 +218,46 @@ internal fun findTappedFavorite(
     return best
 }
 
-private enum class FavoriteBadgeKind { HOME, WORK, STAR }
+private enum class FavoriteBadgeKind { HOME, WORK, PARKED_BIKE, STAR }
 
-private val pinBitmapCache = HashMap<Pair<FavoriteBadgeKind, Boolean>, Bitmap>(6)
+private val pinBitmapCache = HashMap<Pair<FavoriteBadgeKind, Boolean>, Bitmap>(8)
+private var compassConeCache: Pair<Boolean, Bitmap>? = null
+
+/**
+ * Generates a crisp 128x128 px (DENSITY_XHIGH) translucent viewing-cone beam pointing North (0 deg),
+ * centered at (64, 64) so MapLibre rotates it cleanly around the live GPS dot as you turn on foot.
+ */
+internal fun getCachedCompassConeBitmap(isDarkTheme: Boolean): Bitmap {
+    compassConeCache?.takeIf { it.first == isDarkTheme && !it.second.isRecycled }?.let { return it.second }
+    val size = 128
+    val c = size / 2f
+    val r = 58f
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).apply {
+        density = DisplayMetrics.DENSITY_XHIGH
+    }
+    val canvas = Canvas(bmp)
+    val coneColor = if (isDarkTheme) 0xCC39C5F4.toInt() else 0xB80284C7.toInt()
+    val midColor = if (isDarkTheme) 0x5539C5F4.toInt() else 0x4A0284C7.toInt()
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(
+            c,
+            c,
+            r,
+            intArrayOf(coneColor, midColor, 0x0039C5F4),
+            floatArrayOf(0.08f, 0.55f, 1.0f),
+            Shader.TileMode.CLAMP,
+        )
+    }
+    // 64-degree sector centered straight up (-90 deg = North)
+    val wedge = Path().apply {
+        moveTo(c, c)
+        arcTo(RectF(c - r, c - r, c + r, c + r), -122f, 64f, false)
+        close()
+    }
+    canvas.drawPath(wedge, paint)
+    compassConeCache = isDarkTheme to bmp
+    return bmp
+}
 
 private fun getCachedFavoritePinBitmap(kind: FavoriteBadgeKind, isDarkTheme: Boolean): Bitmap {
     val key = kind to isDarkTheme
@@ -245,15 +291,28 @@ private fun drawFavoritePinBitmap(kind: FavoriteBadgeKind, isDarkTheme: Boolean)
     }
     canvas.drawOval(RectF(cx - 14f, tipY - 4f, cx + 14f, tipY + 5f), tipShadow)
 
-    // Build smooth teardrop pin silhouette (outer border + colored fill)
+    // Single continuous G1-tangent clockwise teardrop contour (zero self-overlap or winding cutouts)
     fun teardropPath(radius: Float, bottomY: Float): Path = Path().apply {
-        val leftX = cx - radius * 0.86f
-        val rightX = cx + radius * 0.86f
-        val joinY = headCy + radius * 0.50f
-        addCircle(cx, headCy, radius, Path.Direction.CW)
-        moveTo(leftX, joinY)
-        quadTo(cx - radius * 0.30f, bottomY - 12f, cx, bottomY)
-        quadTo(cx + radius * 0.30f, bottomY - 12f, rightX, joinY)
+        val dy = (bottomY - headCy).coerceAtLeast(radius + 4f)
+        val sinA = (radius / dy).coerceIn(0.15f, 0.92f)
+        val cosA = sqrt((1f - sinA * sinA).coerceAtLeast(0f))
+        val alphaDeg = (asin(sinA.toDouble()) * 180.0 / PI).toFloat()
+
+        val leftX = cx - radius * cosA
+        val rightX = cx + radius * cosA
+        val joinY = headCy + radius * sinA
+        val tangentLen = (bottomY - joinY) * 0.52f
+        val ctrlOffsetX = radius * cosA - sinA * tangentLen
+        val ctrlY = joinY + cosA * tangentLen
+
+        arcTo(
+            RectF(cx - radius, headCy - radius, cx + radius, headCy + radius),
+            180f - alphaDeg,
+            180f + 2f * alphaDeg,
+            false,
+        )
+        quadTo(cx + ctrlOffsetX, ctrlY, cx, bottomY)
+        quadTo(cx - ctrlOffsetX, ctrlY, leftX, joinY)
         close()
     }
 
@@ -264,18 +323,20 @@ private fun drawFavoritePinBitmap(kind: FavoriteBadgeKind, isDarkTheme: Boolean)
     }
     canvas.drawPath(teardropPath(headR + 4.5f, tipY + 2f), borderPaint)
 
-    // Crisp rim stroke so dark-mode pins pop even over dark buildings
+    // Crisp rim stroke tracing the full teardrop contour so dark-mode pins pop over dark buildings
     val outerRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = if (isDarkTheme) 0xCCFFFFFF.toInt() else 0x33000000
         style = Paint.Style.STROKE
         strokeWidth = 2.0f
+        strokeJoin = Paint.Join.ROUND
     }
-    canvas.drawCircle(cx, headCy, headR + 3.5f, outerRimPaint)
+    canvas.drawPath(teardropPath(headR + 3.5f, tipY + 0.5f), outerRimPaint)
 
     // Main color-coded teardrop fill
     val fillColor = when (kind) {
         FavoriteBadgeKind.HOME -> 0xFF22C55E.toInt() // Kawasaki green
         FavoriteBadgeKind.WORK -> 0xFF0EA5E9.toInt() // Sky cyan
+        FavoriteBadgeKind.PARKED_BIKE -> 0xFF0F766E.toInt() // Deep touring teal-emerald
         FavoriteBadgeKind.STAR -> 0xFFF59E0B.toInt() // Warm amber-gold
     }
     val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -323,6 +384,15 @@ private fun drawFavoritePinBitmap(kind: FavoriteBadgeKind, isDarkTheme: Boolean)
             val latchCutout = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
             canvas.drawRect(cx - 15f, headCy + 1.5f, cx + 15f, headCy + 3.8f, latchCutout)
             canvas.drawRoundRect(RectF(cx - 3.2f, headCy - 0.5f, cx + 3.2f, headCy + 5.5f), 1.5f, 1.5f, glyphPaint)
+        }
+        FavoriteBadgeKind.PARKED_BIKE -> {
+            // Bold crisp 'P' parking badge with sleek underline bar
+            val pStem = RectF(cx - 10f, headCy - 14f, cx - 4.2f, headCy + 12f)
+            canvas.drawRoundRect(pStem, 2.2f, 2.2f, glyphPaint)
+            val pBowl = RectF(cx - 7f, headCy - 12.2f, cx + 10.5f, headCy + 0.5f)
+            canvas.drawRoundRect(pBowl, 6.2f, 6.2f, glyphStroke)
+            val baseBar = RectF(cx - 11f, headCy + 13.5f, cx + 11f, headCy + 16.8f)
+            canvas.drawRoundRect(baseBar, 1.6f, 1.6f, glyphPaint)
         }
         FavoriteBadgeKind.STAR -> {
             val star = Path()

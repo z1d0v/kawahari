@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.9.6] - 2026-12-23
+
+### Added
+
+- **Way/building polygon & address indexing in offline search (`build_pack.py`):** offline `search.db` packs now index businesses and landmarks mapped on building/area `Way` polygons (fuel stations, hotels, supermarkets, workshops, offices) via single-pass `pyosmium` centroid extraction, add `charging_station`, `craft=*`, `office=*`, and additional everyday amenities, enrich POI subtitles with `addr:street` + `addr:housenumber` + city, index standalone street addresses, and build a `(lat, lon)` spatial index for fast Hot Radius Ring queries.
+- **Way-based directional speed cameras (`type=enforcement`):** `hazards.db` now resolves `from`/`to` enforcement relation members mapped as either `Way`s or `Node`s when computing directional camera bearings.
+
+### Changed
+
+- **Explicit turn-restriction handling in BRouter profiles:** set `considerTurnRestrictions = true` in all three motorcycle profiles (`motorcycle-fastest.brf`, `motorcycle-curvy.brf`, `motorcycle-extra-curvy.brf`) and `considerTurnRestrictions = false` in both walking profiles (`walk-direct.brf`, `walk-scenic.brf`) so pedestrians are never blocked by vehicle turn bans.
+- **Expanded offline business filter (`SqliteFtsGeocoder`):** classifies `craft`, `office`, `bank`, `clinic`, `doctors`, `dentist`, `marketplace`, `hostel`, and `theatre` alongside shops/restaurants while keeping `fuel`, `charging_station`, and `address` always searchable even with `POIs OFF`.
+
 ## [0.9.5] - 2026-12-23
 
 ### Added
@@ -87,6 +99,7 @@ Initial public pre-1.0 release of **Kawahari (川針)** — an offline-first And
 - **Read-only bike invariant:** write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
 - **Zero VIN storage:** hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
 
+[0.9.6]: https://github.com/z1d0v/kawahari/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/z1d0v/kawahari/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/z1d0v/kawahari/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/z1d0v/kawahari/compare/v0.9.2...v0.9.3

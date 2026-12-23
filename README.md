@@ -156,7 +156,7 @@ kawahari/
 
 ## Status & Roadmap
 
-Kawahari is currently at **`v0.9.5` (pre-1.0)** — an R8-optimized `16 MB` `arm64-v8a` Android build, tested against the `fake_dash.py` simulator and unit suites, ready for everyday walking & riding phone navigation and full on-bike validation on the 2024 Ninja H2 SX SE.
+Kawahari is currently at **`v0.9.6` (pre-1.0)** — an R8-optimized `16 MB` `arm64-v8a` Android build, tested against the `fake_dash.py` simulator and unit suites, ready for everyday walking & riding phone navigation and full on-bike validation on the 2024 Ninja H2 SX SE.
 
 **Works today**
 - Full map-first planning, live multilingual OSM + offline FTS5 search, Favorites/Home/Work, GPX import/export, Share-to-Kawahari, Saved Rides, and `+ Via` shaping

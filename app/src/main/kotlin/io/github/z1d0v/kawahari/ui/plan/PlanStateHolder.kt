@@ -1,4 +1,4 @@
-package io.github.z1d0v.kawahari.ui
+package io.github.z1d0v.kawahari.ui.plan
 
 import io.github.z1d0v.kawahari.AppContainer
 import io.github.z1d0v.kawahari.core.model.GeoPoint
@@ -6,11 +6,11 @@ import io.github.z1d0v.kawahari.core.model.PlannedRoute
 import io.github.z1d0v.kawahari.core.model.RouteProfile
 import io.github.z1d0v.kawahari.core.model.TravelMode
 import io.github.z1d0v.kawahari.nav.data.ParsedGpxRoute
-import io.github.z1d0v.kawahari.nav.data.PlaceSearchResult
 import io.github.z1d0v.kawahari.nav.data.RegionCatalog
 import io.github.z1d0v.kawahari.nav.data.RegionSpec
 import io.github.z1d0v.kawahari.nav.data.RouteBenchmark
 import io.github.z1d0v.kawahari.nav.data.RouteOptions
+import io.github.z1d0v.kawahari.ui.common.NavFormatters
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 data class PlanRoutingState(
     val travelMode: TravelMode = TravelMode.RIDE,
@@ -149,11 +148,7 @@ class PlanStateHolder(
         }
 
         val straightM = origin.distanceMetersTo(dest)
-        val distHint = if (straightM < 1000.0) {
-            "${straightM.toInt()} m"
-        } else {
-            String.format(Locale.US, "%.1f km", straightM / 1000.0)
-        }
+        val distHint = NavFormatters.formatPreciseDistanceMeters(straightM.toInt())
         val primaryProfile = if (travelMode == TravelMode.WALK) RouteProfile.WALK_DIRECT else RouteProfile.FASTEST
         val secondaryProfile = if (travelMode == TravelMode.WALK) RouteProfile.WALK_SCENIC else RouteProfile.CURVY
 

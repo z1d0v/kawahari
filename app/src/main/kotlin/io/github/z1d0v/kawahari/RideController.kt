@@ -41,9 +41,7 @@ import io.github.z1d0v.kawahari.service.RideRecorder
 import io.github.z1d0v.kawahari.service.SavedPlace
 import io.github.z1d0v.kawahari.service.VoiceGuidanceEngine
 import io.github.z1d0v.kawahari.service.WalkHapticCuePlayer
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import io.github.z1d0v.kawahari.ui.common.NavFormatters
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,36 +52,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-
-enum class AppThemeMode(val label: String) {
-    SYSTEM("System"),
-    LIGHT("Light"),
-    DARK("Dark"),
-}
-
-enum class RouteLineColor(val label: String, val lineHex: String, val casingHex: String) {
-    BLUE("Nav Blue", "#1EA7FF", "#061E3A"),
-    KAWASAKI_GREEN("Kawasaki Green", "#79F247", "#05170B"),
-}
-
-data class RiderPreferences(
-    val avoidMotorways: Boolean = false,
-    val avoidUnpaved: Boolean = true,
-    val avoidStairs: Boolean = false,
-    val walkPocketHaptics: Boolean = true,
-    val camerasEnabled: Boolean = true,
-    val lessChattyVoice: Boolean = false,
-    val intercomLeadInMs: Long = 300L,
-    val useLiveGnss: Boolean = true,
-    val telemetryEnabled: Boolean = true,
-    val autoRecordRides: Boolean = true,
-    val logTelemetryToFile: Boolean = true,
-    val audioOutputMode: AudioOutputMode = AudioOutputMode.AUTO,
-    val appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    val routeLineColor: RouteLineColor = RouteLineColor.BLUE,
-    val showBusinesses: Boolean = true,
-    val showDeveloperBench: Boolean = false,
-)
 
 /**
  * Single source of truth for real-world ride, guidance, audio, and H2 SX dash state.
@@ -488,7 +456,7 @@ class RideController(
 
     fun parkBikeHere(subtitle: String? = null, speak: Boolean = false): Boolean {
         val loc = gnssLocation.location.value ?: _state.value.nav.currentLocation ?: return false
-        val stamp = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        val stamp = NavFormatters.formatEtaClock(System.currentTimeMillis())
         val label = subtitle?.takeIf { it.isNotBlank() }?.let { "$it · $stamp" } ?: "Parked at $stamp"
         placesStore.setParkedBike(SavedPlace(name = "Parked Bike", subtitle = label, location = loc))
         if (speak) {

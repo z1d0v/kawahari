@@ -1,3 +1,4 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.io.File
 import java.util.Properties
 
@@ -44,8 +45,8 @@ android {
         applicationId = "io.github.z1d0v.kawahari"
         minSdk = 29
         targetSdk = 35
-        versionCode = 907
-        versionName = "0.9.7"
+        versionCode = 908
+        versionName = "0.9.8"
 
         ndk {
             // Android 10+ (minSdk 29) real devices are arm64-v8a; dropping x86/x86_64/32-bit saves ~30 MB
@@ -103,10 +104,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
@@ -148,4 +145,11 @@ dependencies {
     implementation(libs.maplibre.android)
 
     testImplementation(libs.junit)
+    testImplementation(libs.org.json)
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
 }

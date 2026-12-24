@@ -1,17 +1,11 @@
-package io.github.z1d0v.kawahari.ui
+package io.github.z1d0v.kawahari.ui.cockpit
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
+import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -43,7 +36,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
@@ -61,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,26 +61,35 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.z1d0v.kawahari.AppContainer
 import io.github.z1d0v.kawahari.core.model.DashAction
 import io.github.z1d0v.kawahari.core.model.DashThemeMode
 import io.github.z1d0v.kawahari.core.model.LinkStatus
+import io.github.z1d0v.kawahari.dash.link.BikePreflightInspector
+import io.github.z1d0v.kawahari.dash.link.BikePreflightState
 import io.github.z1d0v.kawahari.service.RideForegroundService
+import io.github.z1d0v.kawahari.ui.common.AudioOutputQuickCard
+import io.github.z1d0v.kawahari.ui.common.RideSummaryCard
+import io.github.z1d0v.kawahari.ui.theme.KawahariFonts
+import io.github.z1d0v.kawahari.ui.theme.KawahariLogoMark
+import io.github.z1d0v.kawahari.ui.theme.KawahariPalette
+import io.github.z1d0v.kawahari.ui.theme.MachinedCard
+import io.github.z1d0v.kawahari.ui.theme.SectionLabel
+import io.github.z1d0v.kawahari.ui.theme.SegmentedPillRow
+import io.github.z1d0v.kawahari.ui.theme.StatusPill
 import java.util.Locale
 
 @Composable
@@ -99,6 +101,7 @@ fun CockpitTab(
 ) {
     val controller = container.rideController
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val haptic = LocalHapticFeedback.current
 
     DisposableEffect(controller.framePipeline) {
@@ -106,6 +109,16 @@ fun CockpitTab(
         onDispose {
             controller.framePipeline.setPreviewVisible(false)
         }
+    }
+
+    // Re-read Bluetooth / Wi-Fi / paired H2 SX status immediately when returning from Android Settings
+    var radioRefreshTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) radioRefreshTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val state by controller.state.collectAsState()
@@ -122,7 +135,11 @@ fun CockpitTab(
 
     var fakeDashHost by remember { mutableStateOf("127.0.0.1") }
     var showAudioCard by remember { mutableStateOf(false) }
-    val hotspotOn = remember(state.linkStatus) { controller.dashLink.isHotspotWarningActive() }
+    var showLinkLog by remember { mutableStateOf(false) }
+    val preflight: BikePreflightState = remember(state.linkStatus, radioRefreshTick) {
+        BikePreflightInspector.inspect(context, hotspotOn = controller.dashLink.isHotspotWarningActive())
+    }
+    val hotspotOn = preflight.hotspotOn
 
     val hasLiveBike = state.bike.timestampMs > 0L
     val isSearching = state.linkStatus in setOf(
@@ -432,7 +449,49 @@ fun CockpitTab(
                 }
             }
 
-            // 3. Sculpted H2 SX 864x320 TFT Mirror Bezel
+            val isConnected = state.linkStatus == LinkStatus.CONNECTED
+
+            // 3. When NOT connected yet, put the H2 SX Bike Connection Card RIGHT AT THE TOP (zero scrolling!)
+            if (!isConnected) {
+                BikeLinkControlCard(
+                    linkStatus = state.linkStatus,
+                    linkDetail = linkDetail,
+                    serviceRunning = serviceRunning,
+                    preflight = preflight,
+                    diagLog = diagLog,
+                    showLog = showLinkLog,
+                    onToggleLog = { showLinkLog = !showLinkLog },
+                    onOpenBluetoothSettings = {
+                        runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                    },
+                    onOpenWifiSettings = {
+                        runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+                    },
+                    onConnectOrDisconnect = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        val bikeArmed = state.linkStatus != LinkStatus.DISCONNECTED
+                        if (!bikeArmed) {
+                            if (!preflight.hasBikePermissions) {
+                                onRequestBikePermissions()
+                            } else {
+                                RideForegroundService.start(context, autoConnectBike = true)
+                            }
+                        } else {
+                            controller.disconnectDash()
+                        }
+                    },
+                    onToggleLockRun = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (serviceRunning) {
+                            RideForegroundService.stop(context)
+                        } else {
+                            RideForegroundService.start(context, autoConnectBike = false)
+                        }
+                    },
+                )
+            }
+
+            // 4. Sculpted H2 SX 864x320 TFT Mirror Bezel
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -473,7 +532,7 @@ fun CockpitTab(
                 }
             }
 
-            // 4. Real Bike Telemetry Cluster (honest standby dashes when disconnected; hidden when Telemetry is OFF)
+            // 5. Real Bike Telemetry Cluster (honest standby dashes when disconnected; hidden when Telemetry is OFF)
             AnimatedVisibility(visible = prefs.telemetryEnabled) {
                 MachinedCard {
                     val gpsSpeedKmh = state.nav.currentLocation?.speedMps?.let { (it * 3.6f).toInt() }
@@ -495,81 +554,35 @@ fun CockpitTab(
                 }
             }
 
-            // 5. Primary Action Deck (Connect H2 SX + Lock-Safe Background Run)
-            MachinedCard(highlighted = state.linkStatus != LinkStatus.DISCONNECTED || serviceRunning) {
-                Column {
-                    SectionLabel("Direct Bike Link (Read-Only)")
-                    Text(linkDetail, fontSize = 13.sp, color = KawahariPalette.TextPrimary)
-                }
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val bikeArmed = state.linkStatus != LinkStatus.DISCONNECTED
-                    Button(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            if (!bikeArmed) {
-                                val hasBt = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-                                    ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-                                val hasNearby = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                                    ContextCompat.checkSelfPermission(context, Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
-                                if (!hasBt || !hasNearby) {
-                                    onRequestBikePermissions()
-                                } else {
-                                    RideForegroundService.start(context, autoConnectBike = true)
-                                }
-                            } else {
-                                controller.disconnectDash()
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (bikeArmed) KawahariPalette.AmberAlert else KawahariPalette.KawasakiBright,
-                            contentColor = Color.Black,
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1.4f).height(52.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (bikeArmed) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.BluetoothSearching,
-                            contentDescription = null,
-                            modifier = Modifier.size(19.dp),
-                        )
-                        Spacer(Modifier.width(7.dp))
-                        Text(
-                            text = if (bikeArmed) "DISCONNECT" else "CONNECT H2 SX",
-                            fontFamily = KawahariFonts.Display,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.0.sp,
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            if (serviceRunning) {
-                                RideForegroundService.stop(context)
-                            } else {
-                                RideForegroundService.start(context, autoConnectBike = false)
-                            }
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(0.95f).height(52.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = null,
-                            tint = if (serviceRunning) KawahariPalette.KawasakiBright else KawahariPalette.TextSecondary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = if (serviceRunning) "STOP BG" else "LOCK RUN",
-                            fontFamily = KawahariFonts.Display,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp,
-                            color = if (serviceRunning) KawahariPalette.KawasakiBright else KawahariPalette.TextPrimary,
-                        )
-                    }
-                }
+            // When CONNECTED, keep the live link card right below the mirror + live tachometer
+            if (isConnected) {
+                BikeLinkControlCard(
+                    linkStatus = state.linkStatus,
+                    linkDetail = linkDetail,
+                    serviceRunning = serviceRunning,
+                    preflight = preflight,
+                    diagLog = diagLog,
+                    showLog = showLinkLog,
+                    onToggleLog = { showLinkLog = !showLinkLog },
+                    onOpenBluetoothSettings = {
+                        runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                    },
+                    onOpenWifiSettings = {
+                        runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+                    },
+                    onConnectOrDisconnect = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        controller.disconnectDash()
+                    },
+                    onToggleLockRun = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        if (serviceRunning) {
+                            RideForegroundService.stop(context)
+                        } else {
+                            RideForegroundService.start(context, autoConnectBike = false)
+                        }
+                    },
+                )
             }
 
             // 6. Quick Dash Theme Selector
@@ -739,230 +752,6 @@ fun CockpitTab(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun BloomingShiftLedStrip(rpm: Int) {
-    val thresholds = listOf(8_000, 9_500, 10_500, 11_500, 12_200, 13_000)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        thresholds.forEachIndexed { idx, threshold ->
-            val lit = rpm >= threshold
-            val activeColor = when {
-                idx >= 4 -> KawahariPalette.Redline
-                idx >= 2 -> KawahariPalette.AmberAlert
-                else -> KawahariPalette.KawasakiBright
-            }
-            Box(
-                modifier = Modifier.weight(1f).height(9.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (lit) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(9.dp)
-                            .clip(CircleShape)
-                            .background(activeColor.copy(alpha = 0.35f)),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .clip(CircleShape)
-                        .background(if (lit) activeColor else Color(0xFF1D2730)),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun H2TachometerCluster(
-    hasLiveBike: Boolean,
-    rpm: Int,
-    speedText: String,
-    speedLabel: String,
-    gearLabel: String,
-    isShiftPoint: Boolean,
-    frameMs: Float,
-    jpegKb: Int,
-    fps: Float,
-) {
-    val animRpm by animateFloatAsState(
-        targetValue = rpm.coerceIn(0, 14_000).toFloat(),
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "rpm-arc",
-    )
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Dedicated upper semi-circular RPM arc with ONLY hero SPEED cleanly nested inside its open center (zero overlap!)
-        Box(
-            modifier = Modifier.fillMaxWidth().height(118.dp),
-            contentAlignment = Alignment.BottomCenter,
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokeW = 10.dp.toPx()
-                val diameter = minOf(size.width * 0.72f, (size.height - strokeW) * 1.92f)
-                val arcSize = Size(diameter, diameter)
-                val topLeft = Offset((size.width - diameter) / 2f, strokeW * 0.8f)
-                val startAngle = 195f
-                val totalSweep = 150f
-                val redFraction = 12_000f / 14_000f
-
-                drawArc(
-                    color = if (KawahariPalette.isDark) Color(0xFF1A242E) else Color(0xFFD6E0EA),
-                    startAngle = startAngle,
-                    sweepAngle = totalSweep,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokeW, cap = StrokeCap.Round),
-                )
-                drawArc(
-                    color = KawahariPalette.Redline.copy(alpha = 0.25f),
-                    startAngle = startAngle + totalSweep * redFraction,
-                    sweepAngle = totalSweep * (1f - redFraction),
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokeW, cap = StrokeCap.Round),
-                )
-
-                val frac = (animRpm / 14_000f).coerceIn(0f, 1f)
-                val greenSweep = totalSweep * frac.coerceAtMost(redFraction)
-                if (greenSweep > 0.5f) {
-                    drawArc(
-                        brush = Brush.horizontalGradient(
-                            listOf(KawahariPalette.KawasakiDeep, KawahariPalette.KawasakiGreen, KawahariPalette.KawasakiBright),
-                        ),
-                        startAngle = startAngle,
-                        sweepAngle = greenSweep,
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokeW, cap = StrokeCap.Round),
-                    )
-                }
-                if (frac > redFraction) {
-                    drawArc(
-                        color = KawahariPalette.Redline,
-                        startAngle = startAngle + totalSweep * redFraction,
-                        sweepAngle = totalSweep * (frac - redFraction),
-                        useCenter = false,
-                        topLeft = topLeft,
-                        size = arcSize,
-                        style = Stroke(width = strokeW, cap = StrokeCap.Round),
-                    )
-                }
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(bottom = 2.dp),
-            ) {
-                Text(
-                    text = speedText,
-                    style = TextStyle(
-                        fontFamily = KawahariFonts.Numeric,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 56.sp,
-                        fontFeatureSettings = "tnum",
-                        color = KawahariPalette.TextPrimary,
-                    ),
-                )
-                Text(
-                    text = speedLabel,
-                    fontFamily = KawahariFonts.Display,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.4.sp,
-                    color = KawahariPalette.TextSecondary,
-                )
-            }
-        }
-
-        // Clean separated Gear & RPM telemetry tray below the arc — impossible to overlap on any screen size!
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(KawahariPalette.VoidBlack)
-                .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                Text(
-                    text = gearLabel,
-                    style = TextStyle(
-                        fontFamily = KawahariFonts.Numeric,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 36.sp,
-                        fontFeatureSettings = "tnum",
-                        color = when {
-                            !hasLiveBike -> KawahariPalette.TextMuted
-                            isShiftPoint -> KawahariPalette.AmberAlert
-                            else -> KawahariPalette.KawasakiBright
-                        },
-                    ),
-                )
-                Text("GEAR", fontFamily = KawahariFonts.Display, fontSize = 9.sp, letterSpacing = 1.2.sp, color = KawahariPalette.TextMuted)
-            }
-
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(34.dp)
-                    .background(KawahariPalette.HairlineBorder),
-            )
-
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (hasLiveBike) String.format(Locale.US, "%.1fk", rpm / 1000f) else "—",
-                    style = TextStyle(
-                        fontFamily = KawahariFonts.Numeric,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 34.sp,
-                        fontFeatureSettings = "tnum",
-                        color = when {
-                            !hasLiveBike -> KawahariPalette.TextMuted
-                            rpm >= 12_000 -> KawahariPalette.Redline
-                            else -> KawahariPalette.TextPrimary
-                        },
-                    ),
-                )
-                Text("RPM", fontFamily = KawahariFonts.Display, fontSize = 9.sp, letterSpacing = 1.2.sp, color = KawahariPalette.TextMuted)
-            }
-        }
-
-        if (hasLiveBike) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(KawahariPalette.VoidBlack)
-                    .padding(vertical = 7.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                TelemetryStat(String.format(Locale.US, "%.1f", frameMs), "render+jpg ms", KawahariPalette.RouteCyan)
-                TelemetryStat("${jpegKb} KB", "frame size", KawahariPalette.TextPrimary)
-                TelemetryStat(String.format(Locale.US, "%.0f", fps), "dash fps", KawahariPalette.KawasakiBright)
-            }
-        } else {
-            Text(
-                text = "Live RPM, gear & fuel telemetry activate automatically once linked to the H2 SX.",
-                fontSize = 11.sp,
-                color = KawahariPalette.TextMuted,
-            )
         }
     }
 }

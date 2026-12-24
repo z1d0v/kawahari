@@ -1,0 +1,335 @@
+package io.github.z1d0v.kawahari.ui.cockpit
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.github.z1d0v.kawahari.core.model.LinkStatus
+import io.github.z1d0v.kawahari.dash.link.BikePreflightState
+import io.github.z1d0v.kawahari.ui.theme.KawahariFonts
+import io.github.z1d0v.kawahari.ui.theme.KawahariPalette
+import io.github.z1d0v.kawahari.ui.theme.MachinedCard
+import io.github.z1d0v.kawahari.ui.theme.SectionLabel
+
+@Composable
+internal fun BikeLinkControlCard(
+    linkStatus: LinkStatus,
+    linkDetail: String,
+    serviceRunning: Boolean,
+    preflight: BikePreflightState,
+    diagLog: List<String>,
+    showLog: Boolean,
+    onToggleLog: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit,
+    onOpenWifiSettings: () -> Unit,
+    onConnectOrDisconnect: () -> Unit,
+    onToggleLockRun: () -> Unit,
+) {
+    val bikeArmed = linkStatus != LinkStatus.DISCONNECTED
+    val stepIndex = when (linkStatus) {
+        LinkStatus.DISCONNECTED -> 0
+        LinkStatus.LISTENING_BT -> 1
+        LinkStatus.JOINING_WIFI_DIRECT -> 2
+        LinkStatus.CONNECTING_TCP -> 3
+        LinkStatus.CONNECTED -> 4
+    }
+
+    MachinedCard(highlighted = bikeArmed || serviceRunning) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                SectionLabel("H2 SX Dash Connection (Read-Only)")
+                Text(
+                    text = when {
+                        linkStatus == LinkStatus.CONNECTED -> linkDetail
+                        linkStatus == LinkStatus.LISTENING_BT -> "Listening for H2 SX — turn ignition ON or select SPIN on the TFT"
+                        bikeArmed -> linkDetail
+                        preflight.pairedBikeName != null -> "Paired with ${preflight.pairedBikeName} — tap Connect, then turn ignition ON"
+                        else -> "Pair bike in Android Bluetooth once, close stock SPIN, then tap Connect"
+                    },
+                    fontSize = 12.sp,
+                    color = KawahariPalette.TextPrimary,
+                )
+            }
+        }
+
+        // Live 4-check Pre-Flight Bar (tappable shortcuts to Android Bluetooth / Wi-Fi settings)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PreflightPill(
+                label = if (preflight.bluetoothEnabled) "BT ON" else "BT OFF",
+                ok = preflight.bluetoothEnabled,
+                onClick = if (!preflight.bluetoothEnabled) onOpenBluetoothSettings else null,
+                modifier = Modifier.weight(1f),
+            )
+            PreflightPill(
+                label = when {
+                    !preflight.hasBikePermissions -> "ALLOW BT"
+                    preflight.pairedBikeName != null -> "PAIRED"
+                    else -> "PAIR BIKE"
+                },
+                ok = preflight.pairedBikeName != null,
+                onClick = if (preflight.hasBikePermissions && preflight.pairedBikeName == null) onOpenBluetoothSettings else null,
+                modifier = Modifier.weight(1f),
+            )
+            PreflightPill(
+                label = if (preflight.wifiEnabled) "WI-FI ON" else "WI-FI OFF",
+                ok = preflight.wifiEnabled,
+                onClick = if (!preflight.wifiEnabled) onOpenWifiSettings else null,
+                modifier = Modifier.weight(1f),
+            )
+            PreflightPill(
+                label = if (!preflight.hotspotOn) "AP OFF" else "AP ON!",
+                ok = !preflight.hotspotOn,
+                onClick = null,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        // If BT permission is granted and no Kawasaki/H2 SX Bluetooth device is bonded yet, offer a direct 1-tap pairing button
+        if (preflight.hasBikePermissions && preflight.pairedBikeName == null && !bikeArmed) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(KawahariPalette.VoidBlack.copy(alpha = 0.65f))
+                    .border(1.dp, KawahariPalette.RouteCyan.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                    .clickable(onClick = onOpenBluetoothSettings)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Rounded.Bluetooth, contentDescription = null, tint = KawahariPalette.RouteCyan, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "No paired Kawasaki bike detected — open Bluetooth Settings to pair",
+                        fontSize = 11.sp,
+                        color = KawahariPalette.TextSecondary,
+                    )
+                }
+                Text(
+                    text = "PAIR ›",
+                    fontFamily = KawahariFonts.Display,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    color = KawahariPalette.RouteCyan,
+                )
+            }
+        }
+
+        // Live 3-step Handshake Progress Strip whenever armed or connected
+        if (bikeArmed) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                HandshakeStepPill("1. BT Link", active = stepIndex == 1, done = stepIndex > 1, modifier = Modifier.weight(1f))
+                HandshakeStepPill("2. Wi-Fi P2P", active = stepIndex == 2, done = stepIndex > 2, modifier = Modifier.weight(1f))
+                HandshakeStepPill("3. TFT Live", active = stepIndex == 3, done = stepIndex >= 4, modifier = Modifier.weight(1f))
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = onConnectOrDisconnect,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (bikeArmed) KawahariPalette.AmberAlert else KawahariPalette.KawasakiBright,
+                    contentColor = Color.Black,
+                ),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1.45f).height(52.dp),
+            ) {
+                Icon(
+                    imageVector = if (bikeArmed) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.BluetoothSearching,
+                    contentDescription = null,
+                    modifier = Modifier.size(19.dp),
+                )
+                Spacer(Modifier.width(7.dp))
+                Text(
+                    text = if (bikeArmed) "DISCONNECT" else "CONNECT H2 SX",
+                    fontFamily = KawahariFonts.Display,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.0.sp,
+                )
+            }
+
+            OutlinedButton(
+                onClick = onToggleLockRun,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(0.9f).height(52.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = null,
+                    tint = if (serviceRunning) KawahariPalette.KawasakiBright else KawahariPalette.TextSecondary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = if (serviceRunning) "STOP BG" else "LOCK RUN",
+                    fontFamily = KawahariFonts.Display,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = if (serviceRunning) KawahariPalette.KawasakiBright else KawahariPalette.TextPrimary,
+                )
+            }
+        }
+
+        // Expandable live connection log (always accessible without enabling Developer Bench Lab)
+        if (diagLog.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onToggleLog)
+                    .padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "CONNECTION LOG (${diagLog.size})",
+                    fontFamily = KawahariFonts.Display,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 10.sp,
+                    letterSpacing = 1.0.sp,
+                    color = KawahariPalette.TextSecondary,
+                )
+                Icon(
+                    imageVector = if (showLog) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (showLog) "Hide log" else "Show log",
+                    tint = KawahariPalette.TextMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            AnimatedVisibility(visible = showLog) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(KawahariPalette.VoidBlack)
+                        .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp))
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    diagLog.takeLast(8).forEach { line ->
+                        Text(
+                            text = line,
+                            fontFamily = KawahariFonts.Mono,
+                            fontSize = 10.sp,
+                            color = KawahariPalette.KawasakiBright,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreflightPill(
+    label: String,
+    ok: Boolean,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (ok) KawahariPalette.KawasakiTint else KawahariPalette.VoidBlack)
+            .border(
+                1.dp,
+                if (ok) KawahariPalette.KawasakiGreen else KawahariPalette.AmberAlert.copy(alpha = 0.65f),
+                RoundedCornerShape(8.dp),
+            )
+            .then(clickMod)
+            .padding(vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontFamily = KawahariFonts.Display,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.5.sp,
+            color = if (ok) KawahariPalette.KawasakiBright else KawahariPalette.AmberAlert,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun HandshakeStepPill(
+    label: String,
+    active: Boolean,
+    done: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val borderColor = when {
+        done -> KawahariPalette.KawasakiBright
+        active -> KawahariPalette.AmberAlert
+        else -> KawahariPalette.HairlineBorder
+    }
+    val textColor = when {
+        done -> KawahariPalette.KawasakiBright
+        active -> KawahariPalette.AmberAlert
+        else -> KawahariPalette.TextMuted
+    }
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (done) KawahariPalette.KawasakiTint else KawahariPalette.VoidBlack)
+            .border(1.dp, borderColor, RoundedCornerShape(8.dp))
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (done) {
+            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(12.dp))
+            Spacer(Modifier.width(3.dp))
+        }
+        Text(
+            text = label,
+            fontFamily = KawahariFonts.Display,
+            fontSize = 10.sp,
+            fontWeight = if (active || done) FontWeight.Bold else FontWeight.Medium,
+            color = textColor,
+            maxLines = 1,
+        )
+    }
+}

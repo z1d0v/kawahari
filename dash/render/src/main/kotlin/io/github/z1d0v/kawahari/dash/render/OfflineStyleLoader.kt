@@ -4,7 +4,6 @@ import android.content.Context
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.core.model.ResolvedTheme
 import java.io.File
-import java.util.Locale
 
 /**
  * Loads bundled offline MapLibre style JSONs (Day / Night / Sun) and binds them to a local
@@ -27,11 +26,7 @@ object OfflineStyleLoader {
         var json = template.replace("__PMTILES_PATH__", pmTilesFile.absolutePath)
 
         if (routeGeometry.size >= 2) {
-            val coords = routeGeometry.joinToString(",") { pt ->
-                String.format(Locale.US, "[%.6f,%.6f]", pt.lon, pt.lat)
-            }
-            val geoJson =
-                """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[$coords]}}]}"""
+            val geoJson = MapGeoJson.buildLineFeatureCollection(routeGeometry, maxVertices = 600)
             json = json.replace(
                 """{ "type": "FeatureCollection", "features": [] }""",
                 geoJson,

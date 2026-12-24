@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import io.github.z1d0v.kawahari.dash.link.KawasakiDeviceMatcher
 
 /**
  * Auto-starts RideForegroundService when a bonded Kawasaki / H2 SX Bluetooth dash connects on ignition.
@@ -21,14 +22,8 @@ class BikeConnectionReceiver : BroadcastReceiver() {
             @Suppress("DEPRECATION")
             intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
         }
-        val name = runCatching { device?.name }.getOrNull().orEmpty()
-        if (name.contains("Kawasaki", ignoreCase = true) ||
-            name.contains("Ninja", ignoreCase = true) ||
-            name.contains("ICC", ignoreCase = true) ||
-            name.contains("mySPIN", ignoreCase = true) ||
-            name.contains("SPIN", ignoreCase = true) ||
-            name.contains("H2", ignoreCase = true)
-        ) {
+        val name = runCatching { device?.name }.getOrNull()
+        if (KawasakiDeviceMatcher.isKawasakiDashName(name)) {
             runCatching { RideForegroundService.start(context, autoConnectBike = true) }
         }
     }

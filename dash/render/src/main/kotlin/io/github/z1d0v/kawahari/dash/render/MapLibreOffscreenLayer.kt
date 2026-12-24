@@ -36,7 +36,6 @@ import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.GeoJsonSource
 import java.io.File
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -237,13 +236,11 @@ class MapLibreOffscreenLayer(
             )
         } else null
         val onlineStyleUrl = if (tiles == null) {
-            if (state.resolvedTheme == ResolvedTheme.NIGHT) {
-                "https://tiles.openfreemap.org/styles/dark"
-            } else {
-                "https://tiles.openfreemap.org/styles/liberty"
-            }
+            MapGeoJson.onlineStyleUrl(isDark = state.resolvedTheme == ResolvedTheme.NIGHT)
         } else null
-        val routeGeoJson = if (tiles == null && routeGeom.size >= 2) buildDashRouteGeoJson(routeGeom) else null
+        val routeGeoJson = if (tiles == null && routeGeom.size >= 2) {
+            MapGeoJson.buildLineFeatureCollection(routeGeom, maxVertices = 300)
+        } else null
         val lineHex = routeLineHex
         val casingHex = routeCasingHex
 
@@ -421,27 +418,6 @@ class MapLibreOffscreenLayer(
             .bearing(loc.bearingDeg.toDouble())
             .tilt(35.0)
             .build()
-    }
-
-    private fun buildDashRouteGeoJson(geometry: List<GeoPoint>): String {
-        val step = (geometry.size / 300).coerceAtLeast(1)
-        val coords = buildString {
-            append('[')
-            var first = true
-            var i = 0
-            while (i < geometry.size) {
-                if (!first) append(',')
-                first = false
-                append(String.format(Locale.US, "[%.5f,%.5f]", geometry[i].lon, geometry[i].lat))
-                i += step
-            }
-            if ((geometry.size - 1) % step != 0) {
-                val last = geometry.last()
-                append(String.format(Locale.US, ",[%.5f,%.5f]", last.lon, last.lat))
-            }
-            append(']')
-        }
-        return """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":$coords}}]}"""
     }
 
     private fun recordMapFrame(activeBackend: MapRendererBackend, renderMs: Float, note: String) {

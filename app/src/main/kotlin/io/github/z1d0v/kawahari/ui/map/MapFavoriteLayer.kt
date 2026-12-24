@@ -1,4 +1,4 @@
-package io.github.z1d0v.kawahari.ui
+package io.github.z1d0v.kawahari.ui.map
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -28,7 +28,7 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-internal const val SRC_FAVORITES = "kawahari-favorites"
+const val SRC_FAVORITES = "kawahari-favorites"
 private const val LAYER_FAV_ICONS = "kawahari-fav-badges"
 private const val LAYER_FAV_LABELS_HW = "kawahari-fav-labels-hw"
 private const val LAYER_FAV_LABELS_STARS = "kawahari-fav-labels-stars"
@@ -37,7 +37,7 @@ private const val IMG_FAV_HOME = "kawahari-ic-home"
 private const val IMG_FAV_WORK = "kawahari-ic-work"
 private const val IMG_FAV_PARKED = "kawahari-ic-parked"
 private const val IMG_FAV_STAR = "kawahari-ic-star"
-internal const val IMG_COMPASS_CONE = "kawahari-compass-cone"
+const val IMG_COMPASS_CONE = "kawahari-compass-cone"
 private const val EMPTY_FAV_FC = """{"type":"FeatureCollection","features":[]}"""
 
 enum class MapFavoriteSlot { HOME, WORK, PARKED_BIKE, STAR }
@@ -52,7 +52,7 @@ data class TappedFavorite(
  * [Style] and creates zoom-aware [SymbolLayer]s anchored at the bottom tip so pins rise cleanly
  * above the road and even above the live GPS dot when you are at Home/Work.
  */
-internal fun ensureFavoriteMapLayers(
+fun ensureFavoriteMapLayers(
     style: Style,
     isDarkTheme: Boolean,
     showLabels: Boolean,
@@ -142,12 +142,12 @@ private fun detectStyleFontStack(style: Style): Array<String> {
     return arrayOf("Noto Sans Bold", "Noto Sans Regular")
 }
 
-internal fun updateFavoritesMapSource(style: Style, memory: PlacesMemory) {
+fun updateFavoritesMapSource(style: Style, memory: PlacesMemory) {
     val fc = FeatureCollection.fromJson(buildFavoritesGeoJson(memory))
     style.getSourceAs<GeoJsonSource>(SRC_FAVORITES)?.setGeoJson(fc)
 }
 
-internal fun buildFavoritesGeoJson(memory: PlacesMemory): String {
+fun buildFavoritesGeoJson(memory: PlacesMemory): String {
     val features = mutableListOf<String>()
 
     fun appendPlace(place: SavedPlace, kind: String, icon: String, label: String, priority: Int) {
@@ -181,7 +181,7 @@ internal fun buildFavoritesGeoJson(memory: PlacesMemory): String {
  * Instant 0-ms screen-space hit-test against Home, Work, and Starred Favorites.
  * Accounts for the teardrop pin rising above its anchor coordinate.
  */
-internal fun findTappedFavorite(
+fun findTappedFavorite(
     map: MapLibreMap,
     tapLatLng: LatLng,
     density: Float,
@@ -227,7 +227,7 @@ private var compassConeCache: Pair<Boolean, Bitmap>? = null
  * Generates a crisp 128x128 px (DENSITY_XHIGH) translucent viewing-cone beam pointing North (0 deg),
  * centered at (64, 64) so MapLibre rotates it cleanly around the live GPS dot as you turn on foot.
  */
-internal fun getCachedCompassConeBitmap(isDarkTheme: Boolean): Bitmap {
+fun getCachedCompassConeBitmap(isDarkTheme: Boolean): Bitmap {
     compassConeCache?.takeIf { it.first == isDarkTheme && !it.second.isRecycled }?.let { return it.second }
     val size = 128
     val c = size / 2f

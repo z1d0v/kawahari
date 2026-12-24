@@ -5,6 +5,7 @@ import io.github.z1d0v.kawahari.core.model.BikeProfileInfo
 import io.github.z1d0v.kawahari.core.model.BikeTelemetry
 import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.core.model.RawKeyEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -109,6 +110,8 @@ class DirectBikeLinkClient(
                         delay(500L)
                     }
                     appendDiag("TCP session ended — re-arming BT listener")
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (t: Throwable) {
                     val msg = t.message ?: t.javaClass.simpleName
                     _statusDetail.value = msg

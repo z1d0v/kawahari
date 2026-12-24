@@ -1,4 +1,4 @@
-package io.github.z1d0v.kawahari.ui
+package io.github.z1d0v.kawahari.ui.common
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,6 +23,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.z1d0v.kawahari.service.AudioOutputMode
 import io.github.z1d0v.kawahari.service.AudioRouteStatus
+import io.github.z1d0v.kawahari.ui.theme.KawahariFonts
+import io.github.z1d0v.kawahari.ui.theme.KawahariPalette
+import io.github.z1d0v.kawahari.ui.theme.MachinedCard
+import io.github.z1d0v.kawahari.ui.theme.SectionLabel
+import io.github.z1d0v.kawahari.ui.theme.SegmentedPillRow
+import io.github.z1d0v.kawahari.ui.theme.StatusPill
 
 /**
  * Reusable Audio Output Status & Selector card surfaced both in Settings

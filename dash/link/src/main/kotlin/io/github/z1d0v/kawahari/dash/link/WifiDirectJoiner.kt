@@ -164,12 +164,7 @@ class WifiDirectJoiner(
         handshake.peerName?.let { name ->
             devices.firstOrNull { it.deviceName.contains(name, ignoreCase = true) }?.let { return it }
         }
-        return devices.firstOrNull {
-            it.deviceName.contains("Kawasaki", ignoreCase = true) ||
-                it.deviceName.contains("ICC", ignoreCase = true) ||
-                it.deviceName.contains("mySPIN", ignoreCase = true) ||
-                it.deviceName.contains("H2", ignoreCase = true)
-        }
+        return devices.firstOrNull { KawasakiDeviceMatcher.isKawasakiDashName(it.deviceName) }
     }
 
     private suspend fun listenUdpDiscovery(

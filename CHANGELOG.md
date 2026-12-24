@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.9.8] - 2026-12-24
+
+### Added
+
+- **Top-of-Cockpit H2 SX connection hub & pre-flight checklist:** moved the **H2 SX Dash Connection** card to the top of `Cockpit` whenever disconnected (dropping below the live `864×320` mirror and tachometer once `CONNECTED`), with a live 4-check pre-flight bar (`BT`, `Paired Bike`, `Wi-Fi`, `Hotspot`), a 1-tap Android Bluetooth Settings pairing shortcut when no bonded Kawasaki dash is found, a live 3-step handshake stepper (`1. BT Link` → `2. Wi-Fi P2P` → `3. TFT Live`), and an expandable live **Connection Log**.
+- **Expanded unit test coverage:** added JVM unit test suites for `:app` (`PlacesStore`, `PlanStore`, `SavedRidesStore`, `NavFormatters`), `:dash:link` (`KawasakiDeviceMatcher`), and `:dash:render` (`MapGeoJson`).
+
+### Changed
+
+- **One-tap auto-connect after permission grant:** granting Bluetooth and Nearby Wi-Fi permissions from `CONNECT H2 SX` now immediately starts the bike link without requiring a second tap.
+- **Cleaner planning map:** removed the floating `ONLINE MAP` badge overlay from the interactive map.
+- **Modularized UI & zero-duplication architecture:** reorganized `app/ui` into focused feature packages (`ui/theme`, `ui/common`, `ui/map`, `ui/plan`, `ui/navigation`, `ui/cockpit`, `ui/settings`), replaced global mutable theme state with `CompositionLocal`, centralized `KawasakiDeviceMatcher`, `BikePreflightInspector`, `MapGeoJson`, `NavFormatters`, and `PlannedRouteJsonCodec`, and migrated Gradle scripts to the Kotlin 2.0 `compilerOptions` DSL.
+
+### Fixed
+
+- **Structured coroutine cancellation & SRTM elevation persistence:** rethrew `CancellationException` in `DirectBikeLinkClient` and `DashTcpClient` reconnect/bootstrap coroutines, and preserved SRTM `elevationM` coordinates when persisting active planned routes in `PlanStore`.
+
 ## [0.9.7] - 2026-12-23
 
 ### Added
@@ -111,6 +128,7 @@ Initial public pre-1.0 release of **Kawahari (川針)** — an offline-first And
 - **Read-only bike invariant:** write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
 - **Zero VIN storage:** hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
 
+[0.9.8]: https://github.com/z1d0v/kawahari/compare/v0.9.7...v0.9.8
 [0.9.7]: https://github.com/z1d0v/kawahari/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/z1d0v/kawahari/compare/v0.9.5...v0.9.6
 [0.9.5]: https://github.com/z1d0v/kawahari/compare/v0.9.4...v0.9.5

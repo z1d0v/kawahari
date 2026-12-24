@@ -5,6 +5,7 @@ import io.github.z1d0v.kawahari.core.model.BikeTelemetry
 import io.github.z1d0v.kawahari.core.model.KeyAction
 import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.core.model.RawKeyEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -103,6 +104,8 @@ class DashTcpClient : DashLinkClient {
                     val packet = DashProtocol.readPacket(input)
                     handlePacket(packet, out, enableReadOnlyOem)
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Exception) {
                 // Connection closed or failed; status cleaned up in finally
             } finally {
@@ -200,6 +203,8 @@ class DashTcpClient : DashLinkClient {
                 }
                 delay(150L)
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
         }
     }
@@ -322,6 +327,8 @@ class DashTcpClient : DashLinkClient {
         outputStream = null
         try {
             socket?.close()
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
         }
         socket = null

@@ -1,4 +1,4 @@
-package io.github.z1d0v.kawahari.ui
+package io.github.z1d0v.kawahari.ui.common
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -7,12 +7,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -40,6 +38,8 @@ import androidx.compose.ui.unit.sp
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.nav.engine.CurveAnalyzer
 import io.github.z1d0v.kawahari.service.RecordedRideSummary
+import io.github.z1d0v.kawahari.ui.theme.KawahariFonts
+import io.github.z1d0v.kawahari.ui.theme.KawahariPalette
 import java.util.Locale
 import kotlin.math.abs
 
@@ -103,6 +103,7 @@ fun RouteSparklineStrip(
             }
         }
 
+        val colors = KawahariPalette.current
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -119,8 +120,8 @@ fun RouteSparklineStrip(
                 val barH = (h * 0.85f * twist).coerceAtLeast(3f)
                 val x = i * barSlot + (barSlot - barW) / 2f
                 val color = when {
-                    twist >= 0.70f -> KawahariPalette.KawasakiBright
-                    twist >= 0.42f -> KawahariPalette.KawasakiGreen
+                    twist >= 0.70f -> colors.kawasakiBright
+                    twist >= 0.42f -> colors.kawasakiGreen
                     else -> Color(0xFF203242)
                 }
                 drawRoundRect(
@@ -212,6 +213,7 @@ fun RideSummaryCard(
                     .background(Color(0xFF060A0D))
                     .border(1.dp, Color(0xFF18242F), RoundedCornerShape(10.dp)),
             ) {
+                val colors = KawahariPalette.current
                 Canvas(modifier = Modifier.fillMaxWidth().height(66.dp).padding(10.dp)) {
                     var minLat = Double.POSITIVE_INFINITY
                     var maxLat = Double.NEGATIVE_INFINITY
@@ -239,9 +241,9 @@ fun RideSummaryCard(
                         val b = summary.trace[i]
                         val lean = abs(b.leanDeg)
                         val color = when {
-                            lean >= 32f || b.speedKmh >= 130 -> KawahariPalette.Redline
-                            lean >= 18f || b.speedKmh >= 95 -> KawahariPalette.AmberAlert
-                            else -> KawahariPalette.KawasakiBright
+                            lean >= 32f || b.speedKmh >= 130 -> colors.redline
+                            lean >= 18f || b.speedKmh >= 95 -> colors.amberAlert
+                            else -> colors.kawasakiBright
                         }
                         drawLine(
                             color = color,
@@ -253,17 +255,23 @@ fun RideSummaryCard(
                     }
                 }
             }
-        }
-
-        // Compact 4-stat motorcycle telemetry row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            TelemetryStat("${summary.avgSpeedKmh}", "avg km/h", KawahariPalette.TextPrimary, Modifier.weight(1f))
-            TelemetryStat("${summary.maxSpeedKmh}", "max km/h", KawahariPalette.AmberAlert, Modifier.weight(1f))
-            TelemetryStat("${summary.maxLeanLeftDeg}°", "lean L", KawahariPalette.KawasakiBright, Modifier.weight(1f))
-            TelemetryStat("${summary.maxLeanRightDeg}°", "lean R", KawahariPalette.KawasakiBright, Modifier.weight(1f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = "MAX LEAN  L ${summary.maxLeanLeftDeg}°  •  R ${summary.maxLeanRightDeg}°",
+                    fontFamily = KawahariFonts.Mono,
+                    fontSize = 10.sp,
+                    color = KawahariPalette.KawasakiBright,
+                )
+                Text(
+                    text = "MAX ${summary.maxSpeedKmh} km/h  •  AVG ${summary.avgSpeedKmh} km/h",
+                    fontFamily = KawahariFonts.Mono,
+                    fontSize = 10.sp,
+                    color = KawahariPalette.TextSecondary,
+                )
+            }
         }
     }
 }

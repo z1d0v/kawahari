@@ -2,10 +2,12 @@ package io.github.z1d0v.kawahari.ui
 
 import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -59,8 +61,17 @@ import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.nav.data.GpxCodec
 import io.github.z1d0v.kawahari.nav.data.SharedDestinationParser
 import io.github.z1d0v.kawahari.service.RideForegroundService
+import io.github.z1d0v.kawahari.ui.cockpit.CockpitTab
+import io.github.z1d0v.kawahari.ui.navigation.LiveRideScreen
+import io.github.z1d0v.kawahari.ui.plan.PlanTab
+import io.github.z1d0v.kawahari.ui.settings.SettingsAndMapsScreen
+import io.github.z1d0v.kawahari.ui.theme.KawahariFonts
+import io.github.z1d0v.kawahari.ui.theme.KawahariPalette
+import io.github.z1d0v.kawahari.ui.theme.KawahariTheme
 
 class MainActivity : ComponentActivity() {
+
+    private var pendingAutoConnectBike = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -68,6 +79,16 @@ class MainActivity : ComponentActivity() {
         val container = (application as KawahariApplication).container
         if (container.rideController.prefs.value.useLiveGnss) {
             container.gnssLocation.start()
+        }
+        if (pendingAutoConnectBike) {
+            pendingAutoConnectBike = false
+            val hasBt = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+            val hasNearby = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
+            if (hasBt && hasNearby) {
+                runCatching { RideForegroundService.start(this, autoConnectBike = true) }
+            }
         }
     }
 
@@ -106,7 +127,7 @@ class MainActivity : ComponentActivity() {
                 KawahariRoot(
                     container = container,
                     onRequestPermissions = { requestNavigationPermissions() },
-                    onRequestBikePermissions = { requestBikeLinkPermissions() },
+                    onRequestBikePermissions = { autoConnect -> requestBikeLinkPermissions(autoConnect) },
                 )
             }
         }
@@ -172,7 +193,8 @@ class MainActivity : ComponentActivity() {
         permissionLauncher.launch(perms.toTypedArray())
     }
 
-    private fun requestBikeLinkPermissions() {
+    private fun requestBikeLinkPermissions(autoConnectAfter: Boolean = false) {
+        pendingAutoConnectBike = autoConnectAfter
         val perms = buildList {
             add(Manifest.permission.ACCESS_FINE_LOCATION)
             add(Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -195,7 +217,7 @@ private data class NavTabItem(val label: String, val icon: ImageVector)
 private fun KawahariRoot(
     container: AppContainer,
     onRequestPermissions: () -> Unit,
-    onRequestBikePermissions: () -> Unit,
+    onRequestBikePermissions: (autoConnectAfter: Boolean) -> Unit,
 ) {
     // Map-first workflow (Waze / CoMaps style): 0 = Plan (Map), 1 = Cockpit (Live Bike Dash).
     // Offline Maps & Bike Setup live cleanly inside the Settings modal opened via the top-right gear icon.
@@ -250,7 +272,7 @@ private fun KawahariRoot(
                 initialSelectedRegionId = focusedMapRegionId,
                 onClose = { showSettings = false },
                 onRequestPermissions = onRequestPermissions,
-                onRequestBikePermissions = onRequestBikePermissions,
+                onRequestBikePermissions = { onRequestBikePermissions(false) },
             )
         }
         return
@@ -393,7 +415,7 @@ private fun KawahariRoot(
                         showSettings = true
                     },
                     onOpenPhoneRideView = { showPhoneLiveRide = true },
-                    onRequestBikePermissions = onRequestBikePermissions,
+                    onRequestBikePermissions = { onRequestBikePermissions(true) },
                 )
             }
         }

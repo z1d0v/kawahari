@@ -1,6 +1,5 @@
-package io.github.z1d0v.kawahari.ui
+package io.github.z1d0v.kawahari.ui.map
 
-import android.graphics.RectF
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,7 +21,6 @@ import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -41,20 +39,19 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.core.model.ResolvedTheme
+import io.github.z1d0v.kawahari.dash.render.MapGeoJson
 import io.github.z1d0v.kawahari.dash.render.OfflineStyleLoader
 import io.github.z1d0v.kawahari.nav.data.RouteBenchmark
 import io.github.z1d0v.kawahari.service.PlacesMemory
-import io.github.z1d0v.kawahari.service.SavedPlace
+import io.github.z1d0v.kawahari.ui.theme.KawahariPalette
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -64,50 +61,13 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
-import org.maplibre.android.style.layers.CircleLayer
-import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
-import org.maplibre.geojson.Feature
-import org.maplibre.geojson.MultiPolygon
-import org.maplibre.geojson.Point
-import org.maplibre.geojson.Polygon
 import java.io.File
 import java.util.Locale
-
-private const val ONLINE_DARK_STYLE_URL = "https://tiles.openfreemap.org/styles/dark"
-private const val ONLINE_LIGHT_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
-
-/**
- * Instant 0-ms map hit-test result extracted from the rendered MapLibre vector tiles
- * right under the rider's finger (works 100% offline with PMTiles and online with OpenFreeMap).
- */
-data class MapPickedLocation(
-    val point: GeoPoint,
-    val primaryName: String? = null,
-    val streetName: String? = null,
-    val houseNumber: String? = null,
-    val placeHint: String? = null,
-    val kind: String? = null,
-    val hitBuilding: Boolean = false,
-) {
-    fun immediateTitle(): String? = when {
-        !primaryName.isNullOrBlank() -> primaryName
-        !streetName.isNullOrBlank() && !houseNumber.isNullOrBlank() -> "$streetName $houseNumber"
-        !streetName.isNullOrBlank() -> streetName
-        !placeHint.isNullOrBlank() -> placeHint
-        else -> null
-    }
-
-    fun immediateStreetAddress(): String? = when {
-        !streetName.isNullOrBlank() && !houseNumber.isNullOrBlank() -> "$streetName $houseNumber"
-        !streetName.isNullOrBlank() -> streetName
-        else -> null
-    }
-}
 
 /**
  * Full-bleed interactive MapLibre planning map (CoMaps / Waze ergonomics):
@@ -149,7 +109,6 @@ fun InteractiveRouteMap(
     val latestOnFavoriteLongPress by rememberUpdatedState(onFavoriteLongPress)
     val latestPlacesMemory by rememberUpdatedState(placesMemory)
     val offlineFile = pmTilesFile?.takeIf { it.isFile && it.length() > 0L }
-    val hasOfflineTiles = offlineFile != null
     val initialCenter = userLocation ?: fallbackCenter
 
     remember(context) { MapLibre.getInstance(context) }
@@ -263,7 +222,7 @@ fun InteractiveRouteMap(
             )
             Style.Builder().fromJson(offlineJson)
         } else {
-            Style.Builder().fromUri(if (isDarkTheme) ONLINE_DARK_STYLE_URL else ONLINE_LIGHT_STYLE_URL)
+            Style.Builder().fromUri(MapGeoJson.onlineStyleUrl(isDark = isDarkTheme))
         }
         map.setStyle(builder) { style ->
             enhanceBuildingVisibility(style, isDarkTheme)
@@ -316,7 +275,7 @@ fun InteractiveRouteMap(
         val style = map.style ?: return@LaunchedEffect
         if (!styleReady) return@LaunchedEffect
 
-        style.getSourceAs<GeoJsonSource>(SRC_USER_LOC)?.setGeoJson(buildPointGeoJson(userLocation))
+        style.getSourceAs<GeoJsonSource>(SRC_USER_LOC)?.setGeoJson(MapGeoJson.buildPointFeatureCollection(userLocation))
 
         if (userLocation != null && !hasAutoCenteredOnce && routes.isEmpty()) {
             map.animateCamera(
@@ -338,8 +297,12 @@ fun InteractiveRouteMap(
         val map = mapRef ?: return@LaunchedEffect
         val style = map.style ?: return@LaunchedEffect
         if (!styleReady) return@LaunchedEffect
-        style.getSourceAs<GeoJsonSource>(SRC_DEST_PIN)?.setGeoJson(buildPointGeoJson(destinationPin ?: previewPin))
-        style.getSourceAs<GeoJsonSource>(SRC_VIA_PINS)?.setGeoJson(buildPointsCollection(viaPoints))
+        style.getSourceAs<GeoJsonSource>(SRC_DEST_PIN)?.setGeoJson(
+            MapGeoJson.buildPointFeatureCollection(destinationPin ?: previewPin),
+        )
+        style.getSourceAs<GeoJsonSource>(SRC_VIA_PINS)?.setGeoJson(
+            MapGeoJson.buildPointsFeatureCollection(viaPoints),
+        )
 
         val pinKey = destinationPin?.let { String.format(Locale.US, "%.4f,%.4f", it.lat, it.lon) }
         if (destinationPin != null && pinKey != lastFramedPinKey && routes.isEmpty()) {
@@ -391,9 +354,14 @@ fun InteractiveRouteMap(
         val style = map.style ?: return@LaunchedEffect
         if (!styleReady) return@LaunchedEffect
 
-        val altGeoJson = buildRoutesFeatureCollection(routes.filterIndexed { i, _ -> i != selectedIndex })
+        val altGeoJson = MapGeoJson.buildMultiLineFeatureCollection(
+            geometries = routes.filterIndexed { i, _ -> i != selectedIndex }.map { it.route.geometry },
+            maxVerticesPerLine = 350,
+        )
         val selRoute = routes.getOrNull(selectedIndex)
-        val selGeoJson = buildRoutesFeatureCollection(listOfNotNull(selRoute))
+        val selGeoJson = selRoute?.let {
+            MapGeoJson.buildLineFeatureCollection(it.route.geometry, maxVertices = 350)
+        } ?: MapGeoJson.EMPTY_FEATURE_COLLECTION
         val isWalkRoute = selRoute?.route?.profile?.isWalking == true
 
         style.getSourceAs<GeoJsonSource>(SRC_ALT_ROUTES)?.setGeoJson(altGeoJson)
@@ -555,28 +523,6 @@ fun InteractiveRouteMap(
                 },
             )
         }
-
-        // Subtle offline indicator only when online fallback is active
-        if (!hasOfflineTiles) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 12.dp, bottom = controlsBottomPadding)
-                    .clip(CircleShape)
-                    .background(KawahariPalette.GlassSurface)
-                    .border(1.dp, KawahariPalette.HairlineBorder, CircleShape)
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    "ONLINE MAP",
-                    fontFamily = KawahariFonts.Display,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 9.sp,
-                    letterSpacing = 0.9.sp,
-                    color = KawahariPalette.TextSecondary,
-                )
-            }
-        }
     }
 }
 
@@ -603,450 +549,4 @@ private fun MapFloatingControlButton(
     ) {
         Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(21.dp))
     }
-}
-
-private const val SRC_ALT_ROUTES = "kawahari-alt-routes"
-private const val SRC_SEL_ROUTE = "kawahari-sel-route"
-private const val SRC_USER_LOC = "kawahari-user-loc"
-private const val SRC_DEST_PIN = "kawahari-dest-pin"
-private const val SRC_VIA_PINS = "kawahari-via-pins"
-
-private fun ensureOverlayLayers(
-    style: Style,
-    isDarkTheme: Boolean = true,
-    routeLineHex: String = "#1EA7FF",
-    routeCasingHex: String = "#061E3A",
-) {
-    style.addImage(IMG_COMPASS_CONE, getCachedCompassConeBitmap(isDarkTheme))
-    if (style.getSource(SRC_ALT_ROUTES) == null) {
-        style.addSource(GeoJsonSource(SRC_ALT_ROUTES, EMPTY_FC))
-        style.addLayer(
-            LineLayer("layer-alt-routes", SRC_ALT_ROUTES).withProperties(
-                PropertyFactory.lineColor("#6D8FA8"),
-                PropertyFactory.lineOpacity(0.55f),
-                PropertyFactory.lineWidth(4.5f),
-                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-            ),
-        )
-    }
-    if (style.getSource(SRC_SEL_ROUTE) == null) {
-        style.addSource(GeoJsonSource(SRC_SEL_ROUTE, EMPTY_FC))
-        style.addLayer(
-            LineLayer("layer-sel-route-casing", SRC_SEL_ROUTE).withProperties(
-                PropertyFactory.lineColor(routeCasingHex),
-                PropertyFactory.lineWidth(12f),
-                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-            ),
-        )
-        style.addLayer(
-            LineLayer("layer-sel-route", SRC_SEL_ROUTE).withProperties(
-                PropertyFactory.lineColor(routeLineHex),
-                PropertyFactory.lineWidth(6.8f),
-                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-            ),
-        )
-        // Spaced luminous rounded dots/capsules for pedestrian routes (instant visual distinction from Ride)
-        style.addLayer(
-            LineLayer("layer-sel-route-walk", SRC_SEL_ROUTE).withProperties(
-                PropertyFactory.lineColor(routeLineHex),
-                PropertyFactory.lineWidth(6.2f),
-                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                PropertyFactory.lineDasharray(arrayOf(0.18f, 1.9f)),
-                PropertyFactory.visibility(Property.NONE),
-            ),
-        )
-    }
-    if (style.getSource(SRC_VIA_PINS) == null) {
-        style.addSource(GeoJsonSource(SRC_VIA_PINS, EMPTY_FC))
-        style.addLayer(
-            CircleLayer("layer-via-pins", SRC_VIA_PINS).withProperties(
-                PropertyFactory.circleRadius(7f),
-                PropertyFactory.circleColor("#E4902F"),
-                PropertyFactory.circleStrokeWidth(2.5f),
-                PropertyFactory.circleStrokeColor("#05080B"),
-            ),
-        )
-    }
-    if (style.getSource(SRC_DEST_PIN) == null) {
-        style.addSource(GeoJsonSource(SRC_DEST_PIN, EMPTY_FC))
-        style.addLayer(
-            CircleLayer("layer-dest-pin-glow", SRC_DEST_PIN).withProperties(
-                PropertyFactory.circleRadius(14f),
-                PropertyFactory.circleColor("#79F247"),
-                PropertyFactory.circleOpacity(0.28f),
-            ),
-        )
-        style.addLayer(
-            CircleLayer("layer-dest-pin", SRC_DEST_PIN).withProperties(
-                PropertyFactory.circleRadius(8f),
-                PropertyFactory.circleColor("#79F247"),
-                PropertyFactory.circleStrokeWidth(3f),
-                PropertyFactory.circleStrokeColor("#05080B"),
-            ),
-        )
-    }
-    if (style.getSource(SRC_USER_LOC) == null) {
-        style.addSource(GeoJsonSource(SRC_USER_LOC, EMPTY_FC))
-        style.addLayer(
-            SymbolLayer("layer-user-compass-cone", SRC_USER_LOC).withProperties(
-                PropertyFactory.iconImage(IMG_COMPASS_CONE),
-                PropertyFactory.iconSize(1.05f),
-                PropertyFactory.iconAnchor(Property.ICON_ANCHOR_CENTER),
-                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
-                PropertyFactory.iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP),
-                PropertyFactory.iconAllowOverlap(true),
-                PropertyFactory.iconIgnorePlacement(true),
-                PropertyFactory.visibility(Property.NONE),
-            ),
-        )
-        style.addLayer(
-            CircleLayer("layer-user-halo", SRC_USER_LOC).withProperties(
-                PropertyFactory.circleRadius(20f),
-                PropertyFactory.circleColor("#39C5F4"),
-                PropertyFactory.circleOpacity(0.22f),
-            ),
-        )
-        style.addLayer(
-            CircleLayer("layer-user-ring", SRC_USER_LOC).withProperties(
-                PropertyFactory.circleRadius(9.5f),
-                PropertyFactory.circleColor("#FFFFFF"),
-            ),
-        )
-        style.addLayer(
-            CircleLayer("layer-user-dot", SRC_USER_LOC).withProperties(
-                PropertyFactory.circleRadius(6.5f),
-                PropertyFactory.circleColor("#39C5F4"),
-            ),
-        )
-    }
-}
-
-internal fun enhanceBuildingVisibility(style: Style, isDarkTheme: Boolean) {
-    val fillHex = if (isDarkTheme) "#24303E" else "#D8CFC7"
-    val outlineHex = if (isDarkTheme) "#3A4D63" else "#B4A89D"
-    val existing = style.getLayerAs<FillLayer>("building")
-    if (existing != null) {
-        existing.setMinZoom(13f)
-        existing.setProperties(
-            PropertyFactory.visibility(Property.VISIBLE),
-            PropertyFactory.fillColor(fillHex),
-            PropertyFactory.fillOutlineColor(outlineHex),
-            PropertyFactory.fillOpacity(0.92f),
-            PropertyFactory.fillAntialias(true),
-        )
-        return
-    }
-    // If a custom style lacks a building layer, add one from openmaptiles cleanly below road overlays
-    if (style.getSource("openmaptiles") != null) {
-        val layer = FillLayer("kawahari-buildings", "openmaptiles").apply {
-            sourceLayer = "building"
-            minZoom = 13f
-            setProperties(
-                PropertyFactory.fillColor(fillHex),
-                PropertyFactory.fillOutlineColor(outlineHex),
-                PropertyFactory.fillOpacity(0.92f),
-                PropertyFactory.fillAntialias(true),
-            )
-        }
-        val firstRoadId = style.layers.firstOrNull {
-            val id = it.id.lowercase()
-            id.contains("road") || id.contains("highway") || id.contains("tunnel") || id.contains("bridge")
-        }?.id
-        if (firstRoadId != null) {
-            style.addLayerBelow(layer, firstRoadId)
-        } else {
-            style.addLayer(layer)
-        }
-    }
-}
-
-private fun applyBusinessPoiVisibility(style: Style, showBusinesses: Boolean) {
-    val vis = if (showBusinesses) Property.VISIBLE else Property.NONE
-    for (layer in style.layers) {
-        val id = layer.id.lowercase()
-        if (id.contains("poi") ||
-            id.contains("shop") ||
-            id.contains("amenity") ||
-            id.contains("business") ||
-            id.contains("commercial") ||
-            id.contains("label_other")
-        ) {
-            layer.setProperties(PropertyFactory.visibility(vis))
-        }
-    }
-}
-
-private const val EMPTY_FC = """{"type":"FeatureCollection","features":[]}"""
-
-private fun buildPointGeoJson(pt: GeoPoint?): String {
-    if (pt == null) return EMPTY_FC
-    return String.format(
-        Locale.US,
-        """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[%.6f,%.6f]}}]}""",
-        pt.lon,
-        pt.lat,
-    )
-}
-
-private fun buildPointsCollection(pts: List<GeoPoint>): String {
-    if (pts.isEmpty()) return EMPTY_FC
-    val features = pts.joinToString(",") { pt ->
-        String.format(
-            Locale.US,
-            """{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[%.6f,%.6f]}}""",
-            pt.lon,
-            pt.lat,
-        )
-    }
-    return """{"type":"FeatureCollection","features":[$features]}"""
-}
-
-private fun buildRoutesFeatureCollection(list: List<RouteBenchmark>): String {
-    if (list.isEmpty()) return EMPTY_FC
-    val features = list.mapNotNull { bm ->
-        val geom = bm.route.geometry
-        if (geom.size < 2) return@mapNotNull null
-        val step = (geom.size / 350).coerceAtLeast(1)
-        val coords = buildString {
-            append('[')
-            var first = true
-            var i = 0
-            while (i < geom.size) {
-                if (!first) append(',')
-                first = false
-                append(String.format(Locale.US, "[%.5f,%.5f]", geom[i].lon, geom[i].lat))
-                i += step
-            }
-            if ((geom.size - 1) % step != 0) {
-                val last = geom.last()
-                append(String.format(Locale.US, ",[%.5f,%.5f]", last.lon, last.lat))
-            }
-            append(']')
-        }
-        """{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":$coords}}"""
-    }
-    return """{"type":"FeatureCollection","features":[${features.joinToString(",")}]}"""
-}
-
-private val ROAD_CLASSES = setOf(
-    "motorway", "trunk", "primary", "secondary", "tertiary", "minor",
-    "service", "street", "residential", "pedestrian", "track", "path",
-    "motorway_link", "trunk_link", "primary_link", "secondary_link", "tertiary_link",
-    "bridge", "tunnel", "pier", "raceway",
-)
-
-private val PLACE_CLASSES = setOf(
-    "neighbourhood", "neighborhood", "suburb", "quarter", "hamlet",
-    "village", "town", "city", "island", "park", "state",
-)
-
-private fun Feature.firstNonBlankProp(vararg keys: String): String? {
-    val props = properties() ?: return null
-    for (k in keys) {
-        if (!props.has(k)) continue
-        val el = props.get(k) ?: continue
-        if (!el.isJsonPrimitive) continue
-        val v = runCatching { el.asString }.getOrNull()?.trim()
-        if (!v.isNullOrBlank()) return v
-    }
-    return null
-}
-
-private fun ringCentroid(ring: List<Point>): GeoPoint? {
-    if (ring.isEmpty()) return null
-    val n = if (ring.size > 1 && ring.first() == ring.last()) ring.size - 1 else ring.size
-    if (n <= 0) return null
-    if (n < 3) {
-        val avgLat = ring.take(n).map { it.latitude() }.average()
-        val avgLon = ring.take(n).map { it.longitude() }.average()
-        return GeoPoint(lat = avgLat, lon = avgLon)
-    }
-    var signedArea2 = 0.0
-    var cx = 0.0
-    var cy = 0.0
-    for (i in 0 until n) {
-        val p0 = ring[i]
-        val p1 = ring[(i + 1) % n]
-        val x0 = p0.longitude()
-        val y0 = p0.latitude()
-        val x1 = p1.longitude()
-        val y1 = p1.latitude()
-        val cross = x0 * y1 - x1 * y0
-        signedArea2 += cross
-        cx += (x0 + x1) * cross
-        cy += (y0 + y1) * cross
-    }
-    if (kotlin.math.abs(signedArea2) < 1e-12) {
-        val avgLat = ring.take(n).map { it.latitude() }.average()
-        val avgLon = ring.take(n).map { it.longitude() }.average()
-        return GeoPoint(lat = avgLat, lon = avgLon)
-    }
-    val factor = 1.0 / (3.0 * signedArea2)
-    return GeoPoint(lat = cy * factor, lon = cx * factor)
-}
-
-private fun extractFeatureCenter(feature: Feature, tapPoint: GeoPoint, maxSnapMeters: Double): GeoPoint? {
-    val candidate = when (val geom = feature.geometry()) {
-        is Point -> GeoPoint(lat = geom.latitude(), lon = geom.longitude())
-        is Polygon -> geom.outer()?.coordinates()?.let { ringCentroid(it) }
-        is MultiPolygon -> {
-            geom.polygons()
-                .mapNotNull { poly -> poly.outer()?.coordinates()?.let { ringCentroid(it) } }
-                .minByOrNull { tapPoint.distanceMetersTo(it) }
-        }
-        else -> null
-    } ?: return null
-    return candidate.takeIf { tapPoint.distanceMetersTo(it) <= maxSnapMeters }
-}
-
-private fun inspectRenderedFeatureAt(
-    map: MapLibreMap,
-    latLng: LatLng,
-    density: Float,
-): MapPickedLocation {
-    val tapPoint = GeoPoint(lat = latLng.latitude, lon = latLng.longitude)
-    val screen = runCatching { map.projection.toScreenLocation(latLng) }.getOrNull()
-        ?: return MapPickedLocation(point = tapPoint)
-
-    val d = density.coerceAtLeast(1f)
-    // Pass 1: Razor-tight hit test directly under the finger for the exact building footprint or POI
-    val directR = 6f * d
-    val directBox = RectF(screen.x - directR, screen.y - directR, screen.x + directR, screen.y + directR)
-    val directFeatures = runCatching { map.queryRenderedFeatures(directBox) }.getOrDefault(emptyList())
-
-    val tightR = 22f * d
-    val tightBox = RectF(screen.x - tightR, screen.y - tightR, screen.x + tightR, screen.y + tightR)
-    val tightFeatures = runCatching { map.queryRenderedFeatures(tightBox) }.getOrDefault(emptyList())
-
-    var poiName: String? = null
-    var poiKind: String? = null
-    var poiCenter: GeoPoint? = null
-    var buildingCenter: GeoPoint? = null
-    var houseCenter: GeoPoint? = null
-    var streetName: String? = null
-    var houseNumber: String? = null
-    var placeHint: String? = null
-    var hitBuilding = false
-
-    fun isBuildingFeature(f: Feature, cls: String): Boolean =
-        cls == "building" || f.hasProperty("render_height") || f.hasProperty("render_min_height") || f.hasProperty("building")
-
-    fun scanFeatures(features: List<Feature>, allowPoi: Boolean, allowBuildingSnap: Boolean) {
-        for (f in features) {
-            val props = f.properties() ?: continue
-            if (props.size() == 0) continue
-
-            val cls = f.firstNonBlankProp("class", "type")?.lowercase().orEmpty()
-            val sub = f.firstNonBlankProp("subclass", "amenity", "shop", "tourism", "leisure", "office")?.lowercase().orEmpty()
-            val name = f.firstNonBlankProp("name", "name:en", "name:latin", "name_en")
-            val ref = f.firstNonBlankProp("ref")
-            val house = f.firstNonBlankProp("housenumber", "addr:housenumber", "house_number")
-            val addrStreet = f.firstNonBlankProp("addr:street")
-
-            if (houseNumber == null && !house.isNullOrBlank()) {
-                houseNumber = house
-                if (houseCenter == null) {
-                    houseCenter = extractFeatureCenter(f, tapPoint, maxSnapMeters = 45.0)
-                }
-            }
-            if (streetName == null && !addrStreet.isNullOrBlank()) {
-                streetName = addrStreet
-            }
-            if (isBuildingFeature(f, cls)) {
-                hitBuilding = true
-                if (allowBuildingSnap && buildingCenter == null) {
-                    buildingCenter = extractFeatureCenter(f, tapPoint, maxSnapMeters = 55.0)
-                }
-                if (allowPoi && poiName == null && !name.isNullOrBlank()) {
-                    poiName = name
-                    poiKind = "Building"
-                    poiCenter = buildingCenter ?: extractFeatureCenter(f, tapPoint, maxSnapMeters = 55.0)
-                }
-                continue
-            }
-
-            if (cls in ROAD_CLASSES || f.hasProperty("highway")) {
-                if (streetName == null) {
-                    streetName = name ?: ref
-                }
-                continue
-            }
-
-            if (cls in PLACE_CLASSES) {
-                if (placeHint == null && !name.isNullOrBlank()) {
-                    placeHint = name
-                }
-                continue
-            }
-
-            if (allowPoi && poiName == null && !name.isNullOrBlank() && (sub.isNotBlank() || cls.isNotBlank())) {
-                if (cls !in setOf("ocean", "sea", "water", "country", "continent", "boundary", "landcover", "landuse")) {
-                    poiName = name
-                    val rawKind = sub.ifBlank { cls }
-                    poiKind = rawKind.replace('_', ' ')
-                        .takeIf { it.isNotBlank() && it != "yes" }
-                        ?.replaceFirstChar { it.uppercase() }
-                    poiCenter = extractFeatureCenter(f, tapPoint, maxSnapMeters = 45.0)
-                }
-            }
-        }
-    }
-
-    // Direct tap first so building polygon snapping locks onto the exact building under the finger
-    scanFeatures(directFeatures, allowPoi = true, allowBuildingSnap = true)
-    scanFeatures(tightFeatures, allowPoi = true, allowBuildingSnap = buildingCenter == null)
-
-    // If a building polygon was tapped, also inspect around its geometric center to pick up
-    // the OpenMapTiles housenumber label & POI icon centered on that building!
-    val centerToInspect = buildingCenter ?: poiCenter
-    if (centerToInspect != null && (houseNumber == null || poiName == null)) {
-        val centerPx = runCatching {
-            map.projection.toScreenLocation(LatLng(centerToInspect.lat, centerToInspect.lon))
-        }.getOrNull()
-        if (centerPx != null) {
-            val bR = 26f * d
-            val bBox = RectF(centerPx.x - bR, centerPx.y - bR, centerPx.x + bR, centerPx.y + bR)
-            val centerFeatures = runCatching { map.queryRenderedFeatures(bBox) }.getOrDefault(emptyList())
-            scanFeatures(centerFeatures, allowPoi = poiName == null, allowBuildingSnap = false)
-        }
-    }
-
-    // Widen slightly for adjacent street name / neighborhood if still missing
-    if (streetName == null || placeHint == null) {
-        val wideR = 54f * d
-        val wideBox = RectF(screen.x - wideR, screen.y - wideR, screen.x + wideR, screen.y + wideR)
-        val wideFeatures = runCatching { map.queryRenderedFeatures(wideBox) }.getOrDefault(emptyList())
-        scanFeatures(wideFeatures, allowPoi = false, allowBuildingSnap = false)
-    }
-
-    val snappedPoint = poiCenter ?: buildingCenter ?: houseCenter ?: tapPoint
-
-    val primary = poiName
-        ?: when {
-            streetName != null && houseNumber != null -> "$streetName $houseNumber"
-            streetName != null -> streetName
-            else -> placeHint
-        }
-
-    val kind = poiKind
-        ?: when {
-            hitBuilding -> "Building"
-            streetName != null -> "Street"
-            placeHint != null -> "Area"
-            else -> null
-        }
-
-    return MapPickedLocation(
-        point = snappedPoint,
-        primaryName = primary,
-        streetName = streetName,
-        houseNumber = houseNumber,
-        placeHint = placeHint,
-        kind = kind,
-        hitBuilding = hitBuilding,
-    )
 }

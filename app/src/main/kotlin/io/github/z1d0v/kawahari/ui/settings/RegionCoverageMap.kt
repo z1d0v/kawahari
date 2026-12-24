@@ -1,4 +1,4 @@
-package io.github.z1d0v.kawahari.ui
+package io.github.z1d0v.kawahari.ui.settings
 
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -47,6 +47,8 @@ import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.nav.data.RegionCatalog
 import io.github.z1d0v.kawahari.nav.data.RegionCoverageStatus
 import io.github.z1d0v.kawahari.nav.data.RegionSpec
+import io.github.z1d0v.kawahari.ui.theme.KawahariFonts
+import io.github.z1d0v.kawahari.ui.theme.KawahariPalette
 import kotlin.math.cos
 import kotlin.math.hypot
 
@@ -149,6 +151,7 @@ fun RegionCoverageMap(
                 RoundedCornerShape(20.dp),
             ),
     ) {
+        val colors = KawahariPalette.current
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -216,7 +219,7 @@ fun RegionCoverageMap(
                 }
 
                 val fillColor = when {
-                    isDownloading -> KawahariPalette.KawasakiGreen.copy(alpha = 0.25f + 0.25f * dlPulse)
+                    isDownloading -> colors.kawasakiGreen.copy(alpha = 0.25f + 0.25f * dlPulse)
                     status.isFullOffline -> Color(0xFF1A562C)
                     status.hasRouting -> Color(0xFF133A20)
                     isSelected -> Color(0xFF1A2835)
@@ -224,10 +227,10 @@ fun RegionCoverageMap(
                 }
 
                 val strokeColor = when {
-                    isDownloading -> KawahariPalette.KawasakiBright.copy(alpha = dlPulse)
+                    isDownloading -> colors.kawasakiBright.copy(alpha = dlPulse)
                     isSelected -> Color.White
-                    status.isFullOffline -> KawahariPalette.KawasakiBright
-                    status.hasRouting -> KawahariPalette.KawasakiGreen
+                    status.isFullOffline -> colors.kawasakiBright
+                    status.hasRouting -> colors.kawasakiGreen
                     else -> Color(0xFF293B4D)
                 }
 
@@ -272,13 +275,13 @@ fun RegionCoverageMap(
                 val ringRadius = 6f + gpsPulse * 26f
                 val ringAlpha = (1f - gpsPulse).coerceIn(0f, 1f) * 0.75f
                 drawCircle(
-                    color = KawahariPalette.RouteCyan.copy(alpha = ringAlpha),
+                    color = colors.routeCyan.copy(alpha = ringAlpha),
                     radius = ringRadius,
                     center = gpsPt,
                     style = Stroke(width = 2.5f),
                 )
                 drawCircle(
-                    color = KawahariPalette.RouteCyan.copy(alpha = 0.28f),
+                    color = colors.routeCyan.copy(alpha = 0.28f),
                     radius = 12f,
                     center = gpsPt,
                 )
@@ -288,7 +291,7 @@ fun RegionCoverageMap(
                     center = gpsPt,
                 )
                 drawCircle(
-                    color = KawahariPalette.RouteCyan,
+                    color = colors.routeCyan,
                     radius = 3.8f,
                     center = gpsPt,
                 )

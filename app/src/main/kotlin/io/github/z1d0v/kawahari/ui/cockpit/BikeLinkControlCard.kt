@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -54,6 +55,7 @@ internal fun BikeLinkControlCard(
     onToggleLog: () -> Unit,
     onOpenBluetoothSettings: () -> Unit,
     onOpenWifiSettings: () -> Unit,
+    onOpenSpinAppSettings: () -> Unit,
     onConnectOrDisconnect: () -> Unit,
     onToggleLockRun: () -> Unit,
 ) {
@@ -76,11 +78,9 @@ internal fun BikeLinkControlCard(
                 SectionLabel("H2 SX Dash Connection (Read-Only)")
                 Text(
                     text = when {
-                        linkStatus == LinkStatus.CONNECTED -> linkDetail
-                        linkStatus == LinkStatus.LISTENING_BT -> "Listening for H2 SX — turn ignition ON or select SPIN on the TFT"
                         bikeArmed -> linkDetail
                         preflight.pairedBikeName != null -> "Paired with ${preflight.pairedBikeName} — tap Connect, then turn ignition ON"
-                        else -> "Pair bike in Android Bluetooth once, close stock SPIN, then tap Connect"
+                        else -> "Pair bike in Android Bluetooth once, disable stock SPIN, then tap Connect"
                     },
                     fontSize = 12.sp,
                     color = KawahariPalette.TextPrimary,
@@ -118,6 +118,41 @@ internal fun BikeLinkControlCard(
                 onClick = null,
                 modifier = Modifier.weight(1f),
             )
+        }
+
+        // Warn if official Kawasaki SPIN is installed & enabled (its CompanionService hijacks MySpinBluetooth!)
+        if (preflight.stockSpinEnabled) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(KawahariPalette.AmberAlert.copy(alpha = 0.14f))
+                    .border(1.dp, KawahariPalette.AmberAlert, RoundedCornerShape(10.dp))
+                    .clickable(onClick = onOpenSpinAppSettings)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = KawahariPalette.AmberAlert, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "Stock Kawasaki SPIN is enabled and steals the bike RFCOMM link — disable or uninstall it",
+                        fontSize = 11.sp,
+                        color = KawahariPalette.TextPrimary,
+                    )
+                }
+                Text(
+                    text = "DISABLE ›",
+                    fontFamily = KawahariFonts.Display,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    color = KawahariPalette.AmberAlert,
+                )
+            }
         }
 
         // If BT permission is granted and no Kawasaki/H2 SX Bluetooth device is bonded yet, offer a direct 1-tap pairing button

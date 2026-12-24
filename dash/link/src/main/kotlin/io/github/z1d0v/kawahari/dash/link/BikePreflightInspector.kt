@@ -14,6 +14,7 @@ data class BikePreflightState(
     val wifiEnabled: Boolean,
     val hotspotOn: Boolean,
     val pairedBikeName: String?,
+    val stockSpinEnabled: Boolean = false,
 )
 
 /**
@@ -48,12 +49,19 @@ object BikePreflightInspector {
             null
         }
 
+        val stockSpinEnabled = runCatching {
+            context.packageManager.getApplicationInfo(STOCK_SPIN_PACKAGE, 0).enabled
+        }.getOrDefault(false)
+
         return BikePreflightState(
             hasBikePermissions = hasBt && hasNearby,
             bluetoothEnabled = btOn,
             wifiEnabled = wifiOn,
             hotspotOn = hotspotOn,
             pairedBikeName = pairedBikeName,
+            stockSpinEnabled = stockSpinEnabled,
         )
     }
+
+    const val STOCK_SPIN_PACKAGE = "jp.co.khi.mce.kawasakispin"
 }

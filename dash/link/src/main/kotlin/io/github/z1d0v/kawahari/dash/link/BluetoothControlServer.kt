@@ -6,118 +6,160 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
 import android.content.Context
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.BufferedWriter
+import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.nio.charset.StandardCharsets
 import java.util.UUID
-
-data class WifiDirectHandshake(
-    val peerName: String?,
-    val peerMac: String?,
-    val wpsPin: String?,
-    val dashIpHint: String?,
-)
 
 /**
  * Layer 1 of the Kawasaki H2 SX mySPIN 2.0.9 direct stack:
- * Secure/bonded Bluetooth Classic RFCOMM server ("MySpinBluetooth").
- * The bike dash initiates the connection after ignition on.
+ * Continuous secure/bonded Bluetooth Classic RFCOMM server ("MySpinBluetooth",
+ * UUID 31FD954E-8138-4367-A201-0276B9716FB1).
+ *
+ * Unlike a one-shot handshake, this socket stays open while the phone joins Wi-Fi Direct
+ * so [ControlProtocol] can send `phoneWlanStateNotification("CONNECTED")` and answer any
+ * subsequent `iviWlanStateRequest` queries from the dash.
  */
 class BluetoothControlServer(
-    private val context: Context,
+    context: Context,
+    private val listener: Listener,
 ) {
+    interface Listener {
+        fun onListening()
+        fun onDashConnected(peerName: String?)
+        fun onLine(line: String)
+        fun onDashDisconnected()
+        fun onUnavailable(reason: String)
+    }
+
+    private val appContext = context.applicationContext
+
+    @Volatile
+    private var running = false
+
     @Volatile
     private var serverSocket: BluetoothServerSocket? = null
 
     @Volatile
     private var activeSocket: BluetoothSocket? = null
 
-    @SuppressLint("MissingPermission")
-    suspend fun awaitDashHandshake(
-        onStatus: (String) -> Unit,
-    ): WifiDirectHandshake = withContext(Dispatchers.IO) {
-        val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
-        val adapter: BluetoothAdapter = manager.adapter ?: error("Bluetooth unavailable")
-        check(adapter.isEnabled) { "Bluetooth is disabled" }
+    @Volatile
+    private var writer: BufferedWriter? = null
 
-        close()
-        val srv = adapter.listenUsingRfcommWithServiceRecord(SERVICE_NAME, SERVICE_UUID)
-        serverSocket = srv
-        onStatus("Listening on BT RFCOMM ($SERVICE_NAME)")
+    private var workerThread: Thread? = null
 
-        val sock = srv.accept() // Blocks until H2 SX dash connects
-        activeSocket = sock
-        val peerName = runCatching { sock.remoteDevice?.name }.getOrNull()
-        onStatus("BT connected: ${peerName ?: "H2 SX Dash"}")
-
-        val reader = BufferedReader(InputStreamReader(sock.inputStream, Charsets.UTF_8))
-        val writer = OutputStreamWriter(sock.outputStream, Charsets.UTF_8)
-
-        var wpsPin: String? = null
-        var p2pMac: String? = null
-        var ipHint: String? = null
-
-        while (isActive) {
-            val line = reader.readLine() ?: break
-            if (line.isBlank()) continue
-            val json = runCatching { JSONObject(line) }.getOrNull() ?: continue
-
-            val msgType = json.optString("type", json.optString("command", ""))
-            if (json.has("pin")) wpsPin = json.optString("pin").ifBlank { wpsPin }
-            if (json.has("wpsPin")) wpsPin = json.optString("wpsPin").ifBlank { wpsPin }
-            if (json.has("p2pMac")) p2pMac = json.optString("p2pMac").ifBlank { p2pMac }
-            if (json.has("ip")) ipHint = json.optString("ip").ifBlank { ipHint }
-
-            val reply = when {
-                msgType.contains("iviDetect", ignoreCase = true) || json.has("iviDetect") -> {
-                    JSONObject().apply {
-                        put("type", "phoneInit")
-                        put("version", 3)
-                        put("customer", "Kawasaki")
-                        put("platform", "Android")
-                        put("wifiP2p", true)
-                        put("wpsMethod", "pin")
-                    }
-                }
-                msgType.contains("iviInit", ignoreCase = true) || json.has("iviInitResponse") -> {
-                    JSONObject().apply {
-                        put("type", "iviInitAck")
-                        put("version", 3)
-                        put("customer", "Kawasaki")
-                        put("ready", true)
-                    }
-                }
-                else -> null
-            }
-
-            if (reply != null) {
-                writer.write(reply.toString())
-                writer.write("\n")
-                writer.flush()
-            }
-
-            if (wpsPin != null || p2pMac != null || msgType.contains("wifi", ignoreCase = true)) {
-                break
-            }
+    @Synchronized
+    fun start() {
+        if (running) return
+        running = true
+        workerThread = Thread(::loop, "kawahari-dash-bt").apply {
+            isDaemon = true
+            start()
         }
-
-        WifiDirectHandshake(
-            peerName = peerName,
-            peerMac = p2pMac,
-            wpsPin = wpsPin,
-            dashIpHint = ipHint,
-        )
     }
 
-    fun close() {
-        runCatching { activeSocket?.close() }
-        activeSocket = null
+    @Synchronized
+    fun stop() {
+        running = false
+        closeActiveSocket()
         runCatching { serverSocket?.close() }
         serverSocket = null
+        workerThread?.interrupt()
+        workerThread = null
+    }
+
+    /** Sends one UTF-8 JSON line terminated by '\n' to the dash. Safe from any thread. */
+    fun send(line: String) {
+        val w = writer ?: return
+        synchronized(this) {
+            try {
+                w.write(line)
+                w.write('\n'.code)
+                w.flush()
+            } catch (_: IOException) {
+                closeActiveSocket()
+            }
+        }
+    }
+
+    /** Drops the current RFCOMM client socket; the server loop automatically re-listens. */
+    fun disconnectClient() {
+        closeActiveSocket()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun loop() {
+        val bm = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        val adapter: BluetoothAdapter? = bm?.adapter
+        if (adapter == null) {
+            listener.onUnavailable("No Bluetooth adapter on this phone")
+            return
+        }
+
+        while (running) {
+            if (!adapter.isEnabled) {
+                listener.onUnavailable("Bluetooth is OFF")
+                if (!sleepInterruptibly(3_000L)) return
+                continue
+            }
+
+            var accepted = false
+            try {
+                val srv = adapter.listenUsingRfcommWithServiceRecord(SERVICE_NAME, SERVICE_UUID)
+                serverSocket = srv
+                listener.onListening()
+
+                val sock = srv.accept()
+                runCatching { srv.close() }
+                serverSocket = null
+                activeSocket = sock
+                accepted = true
+
+                val peerName = runCatching { sock.remoteDevice?.name }.getOrNull()
+                writer = BufferedWriter(OutputStreamWriter(sock.outputStream, StandardCharsets.UTF_8))
+                listener.onDashConnected(peerName)
+
+                val reader = BufferedReader(InputStreamReader(sock.inputStream, StandardCharsets.UTF_8))
+                while (running) {
+                    val line = reader.readLine() ?: break
+                    listener.onLine(line)
+                }
+            } catch (e: SecurityException) {
+                if (running) listener.onUnavailable("Missing Bluetooth permission (${e.message ?: "BLUETOOTH_CONNECT"})")
+                if (!sleepInterruptibly(3_000L)) return
+            } catch (e: IOException) {
+                if (running && !accepted) {
+                    listener.onUnavailable("BT RFCOMM listen failed: ${e.message ?: "IO error"}")
+                }
+            } finally {
+                closeActiveSocket()
+                runCatching { serverSocket?.close() }
+                serverSocket = null
+                if (accepted) listener.onDashDisconnected()
+            }
+
+            if (running && !sleepInterruptibly(1_000L)) return
+        }
+    }
+
+    @Synchronized
+    private fun closeActiveSocket() {
+        writer = null
+        val s = activeSocket
+        activeSocket = null
+        runCatching { s?.close() }
+    }
+
+    private fun sleepInterruptibly(ms: Long): Boolean {
+        return try {
+            Thread.sleep(ms)
+            running
+        } catch (_: InterruptedException) {
+            false
+        }
     }
 
     companion object {

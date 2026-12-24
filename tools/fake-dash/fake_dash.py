@@ -36,6 +36,22 @@ MSG_FRAMEBUFFER_UPDATE_REQUEST = 25
 MSG_FRAMEBUFFER_UPDATE = 26
 MSG_CLIENT_CUSTOM_DATA = 67
 MSG_PING = 128
+MSG_PING_ACK = 129
+
+
+def build_client_init(width: int = 864, height: int = 320) -> bytes:
+    name = b"ICC_6_5"
+    buf = bytearray()
+    buf += struct.pack("<BH", 1, len(name)) + name
+    buf += struct.pack("<HHHH", width, height, 142, 52)
+    buf += struct.pack("<I", 0x335)       # capabilities
+    buf += struct.pack("<BBIB", 3, 2, 0, 0)  # ARGB8888, little-endian, no override, extra=0
+    buf += struct.pack("<I", 1)           # JPEG supported
+    buf += struct.pack("<B", 0)           # custom data count
+    keys = bytes([12, 14, 30, 31])
+    buf += struct.pack("<B", len(keys)) + keys
+    buf += struct.pack("<HI", 0, 0)
+    return bytes(buf)
 
 
 def read_exact(sock: socket.socket, n: int) -> bytes:
@@ -76,7 +92,8 @@ def main():
         sock = active_conn["sock"]
         if sock is None:
             return
-        payload = struct.pack("<Bii", 5, key_code, 0)  # kind=5, keyCode, PRESS(0)
+        # mySPIN 2.0.9 ClientCustomData kind=5, action=1 (PRESS), len=1, u8 keyCode
+        payload = struct.pack("<BHHB", 5, 1, 1, key_code)
         active_conn["key_sent_ns"] = time.monotonic_ns()
         try:
             send_packet(sock, active_conn["lock"], MSG_CLIENT_CUSTOM_DATA, payload)
@@ -96,16 +113,18 @@ def main():
             # Wait for initial Ping(128) or start handshake directly
             pkt_type, _ = read_packet(conn)
             print(f"[dash] rx initial type={pkt_type}")
-            send_packet(conn, lock, MSG_CLIENT_PROTOCOL_VERSION, b"\x02\x00\x09")
+            send_packet(conn, lock, MSG_CLIENT_PROTOCOL_VERSION, struct.pack("<HHH", 2, 0, 9))
 
             while True:
                 pkt_type, payload = read_packet(conn)
                 if pkt_type == MSG_SERVER_PROTOCOL_ACK:
-                    send_packet(conn, lock, MSG_CLIENT_INIT, struct.pack("<HH", 864, 320))
+                    send_packet(conn, lock, MSG_CLIENT_INIT, build_client_init(864, 320))
                 elif pkt_type == MSG_SERVER_INIT_DONE:
-                    send_packet(conn, lock, MSG_CLIENT_INIT_DONE)
+                    send_packet(conn, lock, MSG_CLIENT_INIT_DONE, b"\x01")
                     print("[dash] handshake complete — requesting frames")
-                    send_packet(conn, lock, MSG_FRAMEBUFFER_UPDATE_REQUEST)
+                    send_packet(conn, lock, MSG_FRAMEBUFFER_UPDATE_REQUEST, struct.pack("<IHHHHB", 0, 0, 0, 864, 320, 0))
+                elif pkt_type == MSG_PING and len(payload) >= 4:
+                    send_packet(conn, lock, MSG_PING_ACK, payload[:4])
                 elif pkt_type == MSG_FRAMEBUFFER_UPDATE:
                     now_ns = time.monotonic_ns()
                     key_rtt = ""
@@ -114,23 +133,24 @@ def main():
                         key_rtt = f" | key->frame RTT: {rtt_ms:.1f} ms"
                         active_conn["key_sent_ns"] = 0
 
-                    latest_jpeg["data"] = payload
+                    jpeg_data = payload[26:] if len(payload) > 26 and payload[26:28] == b"\xff\xd8" else payload
+                    latest_jpeg["data"] = jpeg_data
                     latest_jpeg["seq"] += 1
                     if args.save_latest:
                         with open(args.save_latest, "wb") as fh:
-                            fh.write(payload)
+                            fh.write(jpeg_data)
 
                     frames += 1
                     elapsed = time.monotonic() - window_start
                     if key_rtt or elapsed >= 1.0:
                         fps = frames / max(elapsed, 1e-3)
-                        print(f"[dash] frame #{latest_jpeg['seq']} | {len(payload)/1024:.1f} KB | {fps:.1f} fps{key_rtt}")
+                        print(f"[dash] frame #{latest_jpeg['seq']} | {len(jpeg_data)/1024:.1f} KB | {fps:.1f} fps{key_rtt}")
                         if elapsed >= 1.0:
                             frames = 0
                             window_start = time.monotonic()
 
                     # Immediately park next FramebufferUpdateRequest (pull protocol)
-                    send_packet(conn, lock, MSG_FRAMEBUFFER_UPDATE_REQUEST)
+                    send_packet(conn, lock, MSG_FRAMEBUFFER_UPDATE_REQUEST, struct.pack("<IHHHHB", 0, 0, 0, 864, 320, 0))
         except (ConnectionError, OSError) as exc:
             print(f"[dash] disconnected: {exc}")
         finally:

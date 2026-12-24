@@ -1,6 +1,7 @@
 package io.github.z1d0v.kawahari.ui.cockpit
 
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -135,7 +136,7 @@ fun CockpitTab(
 
     var fakeDashHost by remember { mutableStateOf("127.0.0.1") }
     var showAudioCard by remember { mutableStateOf(false) }
-    var showLinkLog by remember { mutableStateOf(false) }
+    var showLinkLog by remember { mutableStateOf(true) }
     val preflight: BikePreflightState = remember(state.linkStatus, radioRefreshTick) {
         BikePreflightInspector.inspect(context, hotspotOn = controller.dashLink.isHotspotWarningActive())
     }
@@ -467,10 +468,20 @@ fun CockpitTab(
                     onOpenWifiSettings = {
                         runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
                     },
+                    onOpenSpinAppSettings = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.fromParts("package", BikePreflightInspector.STOCK_SPIN_PACKAGE, null)
+                                },
+                            )
+                        }
+                    },
                     onConnectOrDisconnect = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         val bikeArmed = state.linkStatus != LinkStatus.DISCONNECTED
                         if (!bikeArmed) {
+                            showLinkLog = true
                             if (!preflight.hasBikePermissions) {
                                 onRequestBikePermissions()
                             } else {
@@ -569,6 +580,15 @@ fun CockpitTab(
                     },
                     onOpenWifiSettings = {
                         runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+                    },
+                    onOpenSpinAppSettings = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.fromParts("package", BikePreflightInspector.STOCK_SPIN_PACKAGE, null)
+                                },
+                            )
+                        }
                     },
                     onConnectOrDisconnect = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)

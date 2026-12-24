@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.9] - 2026-12-24
+
+### Fixed
+
+- **Real H2 SX mySPIN v3 Bluetooth RFCOMM control handshake (`ControlProtocol`, `BluetoothControlServer`):** implemented the verified phone-speaks-first mySPIN v3 JSON control state machine (`phoneDetectRequest` → `phoneInitRequest` → `phoneWlanStateNotification("READY")` / `phoneWlanStateRequest` → `phoneWlanP2P{Pbc|Pin}ConnectionRequest` → persistent RFCOMM channel sending `phoneWlanStateNotification("CONNECTED")` after Wi-Fi Direct joins) so the bike TFT recognizes Kawahari and unlocks the **SPIN** menu.
+- **Wi-Fi Direct group join & UDP `8158` multicast discovery (`WifiDirectJoiner`, `DashUdpFinder`):** added `CHANGE_WIFI_MULTICAST_STATE` + `WifiManager.MulticastLock` so Android doesn't drop dash UDP broadcasts, parsed nested `identification.manufacturer` announcements, queried this phone's own P2P `deviceName` for PBC joins, cleared stale P2P groups, and bound the outgoing TCP socket directly to the Wi-Fi Direct network interface.
+- **Binary mySPIN 2.0.9 screen & OEM framing (`DashProtocol`, `DashTcpClient`):** fixed all binary handshake payloads (`Ping(u32)`, `PingAck(129)`, `ServerProtocolAck(1)`, `ServerInitAck(1)`, `ServerInit`, `ServerInitDone(1)`, UTC/local clock `ServerCustomData(68)`, `ServerState(36)`), added the required 26-byte `FramebufferUpdate(26)` header before JPEG frames, fixed 9-byte `Request(162)` + `(u32 key, u16 len)` `OEMData(161)` wrapping, fixed `ClientCustomData(67)` handlebar key decoding, and supported Kawasaki reversed-hex `IDENTITY` part numbers (strictly zero-VIN, zero write opcodes).
+
+### Added
+
+- **Stock Kawasaki SPIN conflict detector & auto-expanded live connection log:** detects when `jp.co.khi.mce.kawasakispin` is installed and enabled (which steals `MySpinBluetooth` RFCOMM connections via `CompanionService`) with a 1-tap **DISABLE ›** shortcut to Android App Info, and keeps the timestamped step-by-step **Connection Log** visible while linking.
+- **End-to-end wire protocol test suite (`MySpinWireProtocolTest`):** verifies the full RFCOMM v3 state machine, UDP `8158` sender validation, binary reversed-hex part numbers, and a live loopback TCP 2.0.9 session with JPEG headers, handlebar keys, and read-only OEM queries.
+
 ## [0.9.8] - 2026-12-24
 
 ### Added
@@ -128,6 +141,7 @@ Initial public pre-1.0 release of **Kawahari (川針)** — an offline-first And
 - **Read-only bike invariant:** write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
 - **Zero VIN storage:** hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
 
+[0.9.9]: https://github.com/z1d0v/kawahari/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/z1d0v/kawahari/compare/v0.9.7...v0.9.8
 [0.9.7]: https://github.com/z1d0v/kawahari/compare/v0.9.6...v0.9.7
 [0.9.6]: https://github.com/z1d0v/kawahari/compare/v0.9.5...v0.9.6

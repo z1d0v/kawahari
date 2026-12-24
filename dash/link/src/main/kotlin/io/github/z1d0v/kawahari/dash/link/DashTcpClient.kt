@@ -25,13 +25,17 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Direct TCP session client for mySPIN screen protocol 2.0.9.
- * Works immediately with tools/fake-dash/fake_dash.py over Wi-Fi/adb, and sits directly
- * behind the Bluetooth RFCOMM + Wi-Fi Direct joiner in Phase 4.
+ * Direct TCP session client for Bosch mySPIN screen protocol 2.0.9.
+ * Works both with a physical Kawasaki H2 SX SE dash (via pre-bound P2P Socket from [DashUdpFinder])
+ * and with `tools/fake-dash/fake_dash.py` over USB/Wi-Fi.
  *
- * Enforces TCP_NODELAY to avoid Nagle/delayed-ACK stalls on pull-based frames and handlebar keys.
+ * Enforces TCP_NODELAY, 500 ms Ping keepalives, PingAck replies, 25-byte FramebufferUpdate
+ * headers, and strictly read-only OEM telemetry queries.
  */
 class DashTcpClient : DashLinkClient {
 
@@ -62,133 +66,309 @@ class DashTcpClient : DashLinkClient {
     @Volatile
     private var outputStream: OutputStream? = null
 
+    @Volatile
+    private var dashInit: DashProtocol.DashClientInit? = null
+
+    @Volatile
+    private var compression: Int = DashProtocol.COMPRESSION_JPEG
+
+    @Volatile
+    private var lastScreenId: Int = 0
+
     private var sessionJob: Job? = null
     private var pingJob: Job? = null
-    private var oemSequence: Int = 1
+    private var oemBootstrapJob: Job? = null
+    private val oemStarted = AtomicBoolean(false)
+    private val pingCounter = AtomicLong(1L)
     private var lastTelemetry = BikeTelemetry()
 
     override fun connectTcp(host: String, port: Int) = connectTcp(host, port, enableReadOnlyOem = false)
 
-    fun connectTcp(host: String, port: Int, enableReadOnlyOem: Boolean) {
+    fun connectTcp(
+        host: String,
+        port: Int,
+        enableReadOnlyOem: Boolean,
+        onLog: (String) -> Unit = {},
+        onDisconnected: (String) -> Unit = {},
+    ) {
         disconnect()
         _linkStatus.value = LinkStatus.CONNECTING_TCP
         _peerLabel.value = "$host:$port"
 
         sessionJob = scope.launch {
+            var disconnectReason = "Disconnected"
             try {
                 val sock = Socket().apply {
                     tcpNoDelay = true
-                    soTimeout = 15_000
+                    soTimeout = READ_TIMEOUT_MS
                     connect(InetSocketAddress(host, port), 5_000)
                 }
-                socket = sock
-                val out = sock.getOutputStream()
-                outputStream = out
-                val input = DataInputStream(BufferedInputStream(sock.getInputStream()))
-
-                // Kick off handshake with Ping(128)
-                synchronized(writeLock) {
-                    DashProtocol.writePacket(out, DashProtocol.MSG_PING, ByteArray(0))
-                }
-
-                pingJob = launch {
-                    while (isActive) {
-                        delay(500L)
-                        synchronized(writeLock) {
-                            outputStream?.let { DashProtocol.writePacket(it, DashProtocol.MSG_PING, ByteArray(0)) }
-                        }
-                    }
-                }
-
-                while (isActive) {
-                    val packet = DashProtocol.readPacket(input)
-                    handlePacket(packet, out, enableReadOnlyOem)
-                }
+                runSessionLoop(sock, enableReadOnlyOem, onLog)
+                disconnectReason = "TCP session closed"
             } catch (ce: CancellationException) {
                 throw ce
-            } catch (_: Exception) {
-                // Connection closed or failed; status cleaned up in finally
+            } catch (e: Exception) {
+                disconnectReason = e.message ?: e.javaClass.simpleName
+                onLog("TCP error: $disconnectReason")
             } finally {
-                closeSocket()
-                _linkStatus.value = LinkStatus.DISCONNECTED
+                cleanupSession()
+                onDisconnected(disconnectReason)
             }
         }
     }
 
+    /**
+     * Attaches an already-connected Socket (e.g., bound to the Wi-Fi Direct interface by [DashUdpFinder]).
+     */
+    fun attachSocket(
+        connectedSocket: Socket,
+        peerLabel: String,
+        enableReadOnlyOem: Boolean = true,
+        onLog: (String) -> Unit = {},
+        onDisconnected: (String) -> Unit = {},
+    ) {
+        disconnect()
+        _linkStatus.value = LinkStatus.CONNECTING_TCP
+        _peerLabel.value = peerLabel
+
+        sessionJob = scope.launch {
+            var disconnectReason = "Disconnected"
+            try {
+                connectedSocket.tcpNoDelay = true
+                connectedSocket.soTimeout = READ_TIMEOUT_MS
+                runSessionLoop(connectedSocket, enableReadOnlyOem, onLog)
+                disconnectReason = "Dash closed TCP session"
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                disconnectReason = e.message ?: e.javaClass.simpleName
+                onLog("TCP ended: $disconnectReason")
+            } finally {
+                cleanupSession()
+                onDisconnected(disconnectReason)
+            }
+        }
+    }
+
+    private suspend fun runSessionLoop(
+        sock: Socket,
+        enableReadOnlyOem: Boolean,
+        onLog: (String) -> Unit,
+    ) {
+        socket = sock
+        dashInit = null
+        compression = DashProtocol.COMPRESSION_JPEG
+        lastScreenId = 0
+        oemStarted.set(false)
+        pingCounter.set(1L)
+
+        val out = sock.getOutputStream()
+        outputStream = out
+        val input = DataInputStream(BufferedInputStream(sock.getInputStream()))
+
+        // Kick off mySPIN 2.0.9 handshake with Ping(0)
+        sendPacketLocked(out, DashProtocol.MSG_PING, DashProtocol.encodePing(0L))
+        onLog("TCP -> Ping(0)")
+
+        while (scope.isActive) {
+            val packet = DashProtocol.readPacket(input)
+            handlePacket(packet, out, enableReadOnlyOem, onLog)
+        }
+    }
+
     override fun disconnect() {
+        oemBootstrapJob?.cancel()
+        oemBootstrapJob = null
         pingJob?.cancel()
         pingJob = null
         sessionJob?.cancel()
         sessionJob = null
-        closeSocket()
+        cleanupSession()
+    }
+
+    private fun cleanupSession() {
+        oemBootstrapJob?.cancel()
+        oemBootstrapJob = null
+        pingJob?.cancel()
+        pingJob = null
+        outputStream = null
+        runCatching { socket?.close() }
+        socket = null
         _linkStatus.value = LinkStatus.DISCONNECTED
     }
 
     override fun sendFrame(jpegBytes: ByteArray, length: Int): Long {
         val out = outputStream ?: return 0L
         return try {
-            synchronized(writeLock) {
-                DashProtocol.writePacket(out, DashProtocol.MSG_FRAMEBUFFER_UPDATE, jpegBytes, 0, length)
-            }
+            val payload = DashProtocol.encodeFramebufferUpdate(
+                screenId = lastScreenId,
+                width = 864,
+                height = 320,
+                dashInit = dashInit,
+                compression = compression,
+                jpegBytes = jpegBytes,
+                length = length,
+            )
+            sendPacketLocked(out, DashProtocol.MSG_FRAMEBUFFER_UPDATE, payload)
             System.nanoTime()
         } catch (_: Exception) {
             0L
         }
     }
 
-    private fun handlePacket(packet: DashProtocol.Packet, out: OutputStream, enableReadOnlyOem: Boolean) {
+    private fun sendPacketLocked(out: OutputStream, type: Int, payload: ByteArray) {
+        synchronized(writeLock) {
+            DashProtocol.writePacket(out, type, payload)
+        }
+    }
+
+    private fun handlePacket(
+        packet: DashProtocol.Packet,
+        out: OutputStream,
+        enableReadOnlyOem: Boolean,
+        onLog: (String) -> Unit,
+    ) {
         when (packet.type) {
             DashProtocol.MSG_CLIENT_PROTOCOL_VERSION -> {
                 val ver = parseProtocolVersionString(packet.payload) ?: "2.0.9"
+                onLog("TCP <- ClientProtocolVersion $ver")
                 _bikeInfo.value = _bikeInfo.value.copy(
                     mySpinProtocolVersion = ver,
                     lastSyncedAtMs = System.currentTimeMillis(),
                 )
-                synchronized(writeLock) {
-                    DashProtocol.writePacket(out, DashProtocol.MSG_SERVER_PROTOCOL_ACK, ByteArray(0))
-                }
+                sendPacketLocked(out, DashProtocol.MSG_SERVER_PROTOCOL_ACK, DashProtocol.encodeServerProtocolAck())
+                startPingLoop()
             }
+
             DashProtocol.MSG_CLIENT_INIT -> {
-                parseDashModelSafe(packet.payload)?.let { model ->
-                    _bikeInfo.value = _bikeInfo.value.copy(
-                        dashModel = model,
-                        lastSyncedAtMs = System.currentTimeMillis(),
-                    )
+                val parsed = DashProtocol.parseClientInit(packet.payload)
+                dashInit = parsed
+                if (parsed != null) {
+                    compression = when {
+                        parsed.compressionOverride != 0L -> parsed.compressionOverride.toInt()
+                        (parsed.compressionSupported and DashProtocol.COMPRESSION_JPEG.toLong()) != 0L ->
+                            DashProtocol.COMPRESSION_JPEG
+                        else -> DashProtocol.COMPRESSION_JPEG
+                    }
+                    onLog("TCP <- ClientInit ${parsed.name} ${parsed.width}x${parsed.height} keys=${parsed.keyCodes.contentToString()}")
+                    if (parsed.name.isNotBlank()) {
+                        _bikeInfo.value = _bikeInfo.value.copy(
+                            dashModel = parsed.name,
+                            lastSyncedAtMs = System.currentTimeMillis(),
+                        )
+                    }
+                } else {
+                    onLog("TCP <- ClientInit (${packet.payload.size} B)")
                 }
-                synchronized(writeLock) {
-                    DashProtocol.writePacket(out, DashProtocol.MSG_SERVER_INIT_ACK, ByteArray(0))
-                    DashProtocol.writePacket(out, DashProtocol.MSG_SERVER_INIT, ByteArray(0))
-                    DashProtocol.writePacket(out, DashProtocol.MSG_SERVER_INIT_DONE, ByteArray(0))
-                }
+                sendPacketLocked(out, DashProtocol.MSG_SERVER_INIT_ACK, DashProtocol.encodeServerInitAck())
+                sendPacketLocked(out, DashProtocol.MSG_SERVER_INIT, DashProtocol.encodeServerInit())
+                sendPacketLocked(out, DashProtocol.MSG_SERVER_INIT_DONE, DashProtocol.encodeServerInitDone())
             }
+
             DashProtocol.MSG_CLIENT_INIT_DONE -> {
+                onLog("TCP <- ClientInitDone (TFT LIVE!)")
                 _linkStatus.value = LinkStatus.CONNECTED
+                sendClockAndLauncherState(out)
                 if (enableReadOnlyOem) {
-                    // Paced >= 100 ms apart per mySPIN protocol rules; STRICTLY READ-ONLY opcodes!
-                    scope.launch {
-                        sendReadOnlyOemBootstrap(out)
+                    // Request(162, type 6) opens OEM data sub-channel; dash replies with Request(162, type 6)
+                    sendPacketLocked(out, DashProtocol.MSG_REQUEST, DashProtocol.encodeRequest(DashProtocol.REQUEST_START_OEM_DATA))
+                    // Fallback: if dash streams without echoing Request(6), start read-only bootstrap after 1.5 s
+                    oemBootstrapJob?.cancel()
+                    oemBootstrapJob = scope.launch {
+                        delay(1_500L)
+                        triggerReadOnlyOemBootstrapOnce(out, onLog)
                     }
                 }
             }
+
+            DashProtocol.MSG_PING -> {
+                if (packet.payload.size >= 4) {
+                    val v = ByteBuffer.wrap(packet.payload).order(ByteOrder.LITTLE_ENDIAN).int.toLong() and 0xFFFFFFFFL
+                    sendPacketLocked(out, DashProtocol.MSG_PING_ACK, DashProtocol.encodePing(v))
+                }
+            }
+
+            DashProtocol.MSG_PING_ACK -> Unit
+
+            DashProtocol.MSG_OVERRIDE_COMPRESSION -> {
+                if (packet.payload.size >= 4) {
+                    val c = ByteBuffer.wrap(packet.payload).order(ByteOrder.LITTLE_ENDIAN).int
+                    if (c != 0) compression = c
+                    onLog("TCP <- OverrideCompression($c)")
+                }
+                sendPacketLocked(out, DashProtocol.MSG_OVERRIDE_COMPRESSION_ACK, DashProtocol.encodeOverrideCompressionAck())
+            }
+
             DashProtocol.MSG_FRAMEBUFFER_UPDATE_REQUEST -> {
+                if (packet.payload.size >= 4) {
+                    lastScreenId = ByteBuffer.wrap(packet.payload).order(ByteOrder.LITTLE_ENDIAN).int
+                }
                 _frameRequests.tryEmit(System.nanoTime())
             }
-            DashProtocol.MSG_CLIENT_CUSTOM_DATA -> {
-                parseKeyEvent(packet.payload)?.let { _keyEvents.tryEmit(it) }
+
+            DashProtocol.MSG_REQUEST -> {
+                if (packet.payload.isNotEmpty() && (packet.payload[0].toInt() and 0xFF) == DashProtocol.REQUEST_START_OEM_DATA) {
+                    onLog("TCP <- OEM data channel ready")
+                    if (enableReadOnlyOem) {
+                        scope.launch { triggerReadOnlyOemBootstrapOnce(out, onLog) }
+                    }
+                }
             }
+
+            DashProtocol.MSG_CLIENT_CUSTOM_DATA -> {
+                parseKeyEvent(packet.payload, onLog)?.let { _keyEvents.tryEmit(it) }
+            }
+
+            DashProtocol.MSG_CLIENT_STATE -> {
+                if (packet.payload.size >= 2) {
+                    val stateType = packet.payload[0].toInt() and 0xFF
+                    val stateVal = packet.payload[1].toInt() and 0xFF
+                    if (stateType == 4) {
+                        onLog("TFT screen visible=${stateVal > 0}")
+                    }
+                }
+            }
+
             DashProtocol.MSG_OEM_DATA -> {
-                parseOemData(packet.payload)
+                parseOemDataEnvelope(packet.payload)
             }
         }
     }
 
-    private suspend fun sendReadOnlyOemBootstrap(out: OutputStream) {
-        try {
-            // Request(162, type 6) opens OEM data sub-channel
-            synchronized(writeLock) {
-                DashProtocol.writePacket(out, DashProtocol.MSG_REQUEST, byteArrayOf(6))
+    private fun startPingLoop() {
+        pingJob?.cancel()
+        pingJob = scope.launch {
+            while (isActive) {
+                delay(500L)
+                val out = outputStream ?: break
+                try {
+                    sendPacketLocked(out, DashProtocol.MSG_PING, DashProtocol.encodePing(pingCounter.getAndIncrement()))
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
+                    break
+                }
             }
-            delay(150L)
+        }
+    }
+
+    private fun sendClockAndLauncherState(out: OutputStream) {
+        val nowMs = System.currentTimeMillis()
+        val utcSec = nowMs / 1000L
+        val localSec = (nowMs + TimeZone.getDefault().getOffset(nowMs)) / 1000L
+        sendPacketLocked(out, DashProtocol.MSG_SERVER_CUSTOM_DATA, DashProtocol.encodeTimeCustomData(DashProtocol.TIME_UTC, utcSec))
+        sendPacketLocked(out, DashProtocol.MSG_SERVER_CUSTOM_DATA, DashProtocol.encodeTimeCustomData(DashProtocol.TIME_LOCAL, localSec))
+        sendPacketLocked(
+            out,
+            DashProtocol.MSG_SERVER_STATE,
+            DashProtocol.encodeServerState(DashProtocol.SERVER_STATE_LAUNCHER_APP, DashProtocol.LAUNCHER_VISIBLE_FIRST, 0),
+        )
+    }
+
+    private suspend fun triggerReadOnlyOemBootstrapOnce(out: OutputStream, onLog: (String) -> Unit) {
+        if (!oemStarted.compareAndSet(false, true)) return
+        try {
+            // Paced >= 150 ms apart per mySPIN protocol rules; STRICTLY READ-ONLY opcodes!
             for (cmd in listOf(
                 ReadOnlyOemCommand.START_LIVE_DATA,
                 ReadOnlyOemCommand.READ_INFO,
@@ -197,42 +377,82 @@ class DashTcpClient : DashLinkClient {
                 ReadOnlyOemCommand.READ_GENERAL_SETTINGS,
                 ReadOnlyOemCommand.READ_IDENTITY,
             )) {
-                val payload = DashProtocol.encodeReadOnlyOemCommand(cmd, oemSequence++)
-                synchronized(writeLock) {
-                    DashProtocol.writePacket(out, DashProtocol.MSG_OEM_DATA, payload)
-                }
+                val payload = DashProtocol.encodeOemDataEnvelope(cmd, sequence = 0)
+                sendPacketLocked(out, DashProtocol.MSG_OEM_DATA, payload)
                 delay(150L)
             }
+            onLog("Read-only OEM telemetry requests sent")
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Exception) {
         }
     }
 
-    private fun parseKeyEvent(payload: ByteArray): RawKeyEvent? {
-        if (payload.size < 9) return null
+    /**
+     * Parses mySPIN 2.0.9 ClientCustomData (67):
+     *   u8 kind, u16 action, u16 len, data[len]
+     *   kind == 5 -> data[0] = u8 keyCode (12=OK, 14=Back, 30=Up, 31=Down),
+     *                action: 1=PRESS, 2=RELEASE, 3=LONG_PRESS, 4=CLICK.
+     */
+    private fun parseKeyEvent(payload: ByteArray, onLog: (String) -> Unit): RawKeyEvent? {
+        if (payload.size < 6) return null
         val buf = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN)
         val kind = buf.get().toInt() and 0xFF
-        if (kind != 5) return null
-        val keyCode = buf.int
-        val actionRaw = buf.int
+        val actionRaw = buf.short.toInt() and 0xFFFF
+        val len = buf.short.toInt() and 0xFFFF
+        val avail = buf.remaining().coerceAtMost(len)
+        if (avail <= 0) return null
+
+        if (kind == DashProtocol.CUSTOM_STRING) {
+            val bytes = ByteArray(avail)
+            buf.get(bytes)
+            val info = String(bytes, Charsets.UTF_8).trim()
+            if (info.isNotBlank()) onLog("Dash info[$actionRaw]: $info")
+            return null
+        }
+        if (kind != DashProtocol.CUSTOM_KEY) return null
+
+        val keyCode = buf.get().toInt() and 0xFF
         val action = when (actionRaw) {
-            0 -> KeyAction.PRESS
-            1 -> KeyAction.RELEASE
-            2 -> KeyAction.CLICK
-            else -> KeyAction.LONG_PRESS
+            1 -> KeyAction.PRESS
+            2 -> KeyAction.RELEASE
+            3 -> KeyAction.LONG_PRESS
+            4 -> KeyAction.CLICK
+            else -> return null
         }
         return RawKeyEvent(keyCode = keyCode, action = action, receivedAtNs = System.nanoTime())
     }
 
-    private fun parseOemData(payload: ByteArray) {
+    /**
+     * Unwraps mySPIN OEMData (161) envelope [u32 key][u16 len][inner OEM message],
+     * falling back gracefully to raw inner OEM bytes if unwrapped.
+     */
+    private fun parseOemDataEnvelope(payload: ByteArray) {
         if (payload.size < 12) return
-        val buf = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN)
+        val inner = if (payload.size >= 18) {
+            val env = ByteBuffer.wrap(payload, 0, 6).order(ByteOrder.LITTLE_ENDIAN)
+            env.int // key
+            val envLen = env.short.toInt() and 0xFFFF
+            if (envLen in 12..(payload.size - 6)) {
+                payload.copyOfRange(6, 6 + envLen)
+            } else {
+                payload
+            }
+        } else {
+            payload
+        }
+        parseInnerOemMessage(inner)
+    }
+
+    private fun parseInnerOemMessage(data: ByteArray) {
+        if (data.size < 12) return
+        val buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
         val cmd = buf.int
         buf.int // sequence
-        val len = buf.int
-        if (len < 0 || payload.size < 12 + len) return
-        val slice = payload.copyOfRange(12, 12 + len)
+        val declared = buf.int
+        val avail = data.size - 12
+        val len = if (declared in 0..avail) declared else avail
+        val slice = data.copyOfRange(12, 12 + len)
         val now = System.currentTimeMillis()
 
         when (cmd) {
@@ -251,23 +471,47 @@ class DashTcpClient : DashLinkClient {
                     }
                 }
             }
+
             IncomingOemReply.INFO -> {
-                if (len >= 8) {
+                // 12 x int32: i0=odometer, i7=range (1023 = unknown), i9=fuelBars (0..6)
+                if (len >= 40) {
                     val ib = ByteBuffer.wrap(slice).order(ByteOrder.LITTLE_ENDIAN)
-                    val odo = ib.int.takeIf { it in 1..999_999 }
+                    val ints = IntArray(len / 4) { ib.int }
+                    val odo = ints[0].takeIf { it in 1..999_999 }
+                    val avgCons = ints[3].takeIf { it in 1..400 }?.let { it * 0.1f }
+                    val range = ints[7].takeIf { it in 1..999 } // 1023 = unknown right after ignition
+                    val bars = ints[9].takeIf { it in 0..8 }
+                    if (bars != null || avgCons != null || odo != null) {
+                        lastTelemetry = lastTelemetry.copy(
+                            odometerKm = odo ?: lastTelemetry.odometerKm,
+                            fuelBars = bars ?: lastTelemetry.fuelBars,
+                            avgConsumptionLPer100Km = avgCons ?: lastTelemetry.avgConsumptionLPer100Km,
+                            timestampMs = now,
+                        )
+                        _telemetry.tryEmit(lastTelemetry)
+                    }
                     _bikeInfo.value = _bikeInfo.value.copy(
                         odometerKm = odo ?: _bikeInfo.value.odometerKm,
+                        fuelBars = bars ?: _bikeInfo.value.fuelBars,
+                        estimatedRangeKm = range ?: _bikeInfo.value.estimatedRangeKm,
                         lastSyncedAtMs = now,
                     )
                 }
             }
+
             IncomingOemReply.SERVICE -> {
                 val statusText = if (slice.all { it == 0.toByte() }) {
                     "No maintenance due"
-                } else if (len >= 4) {
+                } else if (len >= 20) {
                     val sb = ByteBuffer.wrap(slice).order(ByteOrder.LITTLE_ENDIAN)
-                    val kmVal = sb.int
-                    if (kmVal in 1..100_000) "Service interval: $kmVal km" else "Maintenance data synced"
+                    val ints = IntArray(len / 4) { sb.int }
+                    val svcDist = ints[4].takeIf { it in 1..100_000 }
+                    val oilDist = if (ints.size >= 10) ints[9].takeIf { it in 1..100_000 } else null
+                    when {
+                        svcDist != null -> "Service due in $svcDist km"
+                        oilDist != null -> "Oil change in $oilDist km"
+                        else -> "Maintenance data synced"
+                    }
                 } else {
                     "Maintenance data synced"
                 }
@@ -276,25 +520,27 @@ class DashTcpClient : DashLinkClient {
                     lastSyncedAtMs = now,
                 )
             }
+
             IncomingOemReply.STATUS -> {
-                // Status includes battery voltage in tenths of a volt in Kawasaki OEM frames
+                // 4 x int32: i0=wheelSpeed, i1=gear, i2=throttle, i3=battery * 0.1 V
                 if (len >= 16) {
                     val sb = ByteBuffer.wrap(slice).order(ByteOrder.LITTLE_ENDIAN)
-                    val vals = IntArray(len / 4) { sb.int }
-                    val battRaw = vals.firstOrNull { it in 90..165 }
-                    val battV = battRaw?.let { it / 10f }
+                    val ints = IntArray(4) { sb.int }
+                    val battV = ints[3].takeIf { it in 80..170 }?.let { it / 10f }
                     if (battV != null) {
                         lastTelemetry = lastTelemetry.copy(batteryVoltage = battV)
                         _bikeInfo.value = _bikeInfo.value.copy(batteryVoltage = battV, lastSyncedAtMs = now)
                     }
                 }
             }
+
             IncomingOemReply.IDENTITY -> {
                 val partNo = DashProtocol.extractPartNumberSafe(slice)
                 if (partNo != null) {
                     _bikeInfo.value = _bikeInfo.value.copy(partNumber = partNo, lastSyncedAtMs = now)
                 }
             }
+
             IncomingOemReply.FAULT_CODE -> {
                 if (len >= 2) {
                     val code = ByteBuffer.wrap(slice).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF
@@ -308,29 +554,21 @@ class DashTcpClient : DashLinkClient {
     }
 
     private fun parseProtocolVersionString(payload: ByteArray): String? {
-        if (payload.size < 4) return null
+        if (payload.size < 6) {
+            if (payload.size < 4) return null
+            val buf = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN)
+            val major = buf.short.toInt() and 0xFFFF
+            val minor = buf.short.toInt() and 0xFFFF
+            return if (major in 1..9) "$major.$minor" else null
+        }
         val buf = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN)
         val major = buf.short.toInt() and 0xFFFF
         val minor = buf.short.toInt() and 0xFFFF
-        return if (major in 1..9) "$major.$minor" else null
+        val rev = buf.short.toInt() and 0xFFFF
+        return if (major in 1..9) "$major.$minor.$rev" else null
     }
 
-    private fun parseDashModelSafe(payload: ByteArray): String? {
-        val ascii = payload.map { b ->
-            val c = b.toInt() and 0xFF
-            if (c in 32..126) c.toChar() else ' '
-        }.joinToString("")
-        return Regex("""ICC_[A-Za-z0-9_]+|KAWASAKI[A-Za-z0-9_\- ]*""").find(ascii)?.value?.trim()
-    }
-
-    private fun closeSocket() {
-        outputStream = null
-        try {
-            socket?.close()
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (_: Exception) {
-        }
-        socket = null
+    companion object {
+        private const val READ_TIMEOUT_MS = 15_000
     }
 }

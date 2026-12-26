@@ -397,12 +397,12 @@ fun SettingsAndMapsScreen(
             HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
             SectionLabel("864×320 Dash Layout Mode")
             SegmentedPillRow(
-                items = DashChromeMode.entries,
+                items = listOf(DashChromeMode.VIEWPORT_NO_CHROME, DashChromeMode.FULL_864x320),
                 selected = rideState.chromeMode,
                 labelOf = {
                     when (it) {
+                        DashChromeMode.VIEWPORT_NO_CHROME -> "Clean Viewport"
                         DashChromeMode.FULL_864x320 -> "Full Cluster"
-                        DashChromeMode.VIEWPORT_NO_CHROME -> "Map Viewport Only"
                     }
                 },
                 onSelect = { controller.setChromeMode(it) },
@@ -410,15 +410,15 @@ fun SettingsAndMapsScreen(
 
             if (prefs.showDeveloperBench) {
                 SectionLabel("Dash Map Engine (${mapStats.statusNote})")
-                val realBackends = listOf(MapRendererBackend.MAPLIBRE_SNAPSHOTTER, MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY)
+                val realBackends = listOf(MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY, MapRendererBackend.MAPLIBRE_SNAPSHOTTER)
                 SegmentedPillRow(
                     items = realBackends,
-                    selected = mapStats.backend.takeIf { it in realBackends } ?: MapRendererBackend.MAPLIBRE_SNAPSHOTTER,
+                    selected = mapStats.backend.takeIf { it in realBackends } ?: MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY,
                     labelOf = {
                         when (it) {
-                            MapRendererBackend.MAPLIBRE_SNAPSHOTTER -> "Snapshotter"
                             MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY -> "VirtualDisplay"
-                            MapRendererBackend.MOCK_GRID -> "Snapshotter"
+                            MapRendererBackend.MAPLIBRE_SNAPSHOTTER -> "Snapshotter"
+                            MapRendererBackend.MOCK_GRID -> "VirtualDisplay"
                         }
                     },
                     onSelect = { controller.setMapBackend(it) },

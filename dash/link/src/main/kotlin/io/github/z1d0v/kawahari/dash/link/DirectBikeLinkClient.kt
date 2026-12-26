@@ -303,6 +303,8 @@ class DirectBikeLinkClient(
 
     override fun sendFrame(jpegBytes: ByteArray, length: Int): Long = tcpClient.sendFrame(jpegBytes, length)
 
+    fun logDiagnostic(line: String) = appendDiag(line)
+
     private fun stopAllLocked() {
         directStarted = false
         mainHandler.removeCallbacks(initTimeoutRunnable)

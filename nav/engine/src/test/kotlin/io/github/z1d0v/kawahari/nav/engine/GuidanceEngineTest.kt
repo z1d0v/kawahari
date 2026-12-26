@@ -56,18 +56,26 @@ class GuidanceEngineTest {
     }
 
     @Test
-    fun `emits reroute after three consecutive off-route fixes keeping waypoints`() {
-        val engine = GuidanceEngine(offRouteFixesToReroute = 3)
+    fun `emits reroute after three consecutive off-route fixes and retries after cooldown if still off route`() {
+        val engine = GuidanceEngine(offRouteFixesToReroute = 3, rerouteRetryIntervalMs = 10_000L)
         val nav = NavState(activeRoute = sampleRoute())
 
         // ~100 m East of route
-        val off = GeoPoint(lat = 47.3030, lon = 8.5414, speedMps = 15f, timestampMs = 1000L)
-        val u1 = engine.onLocationUpdate(off, nav)
+        val off = GeoPoint(lat = 47.3030, lon = 8.5414, speedMps = 15f, timestampMs = 1_000L)
+        val u1 = engine.onLocationUpdate(off, nav, nowMs = 1_000L)
         assertTrue(u1.events.none { it is GuidanceEvent.RerouteNeeded })
-        val u2 = engine.onLocationUpdate(off.copy(timestampMs = 2000L), u1.navState)
+        val u2 = engine.onLocationUpdate(off.copy(timestampMs = 2_000L), u1.navState, nowMs = 2_000L)
         assertTrue(u2.events.none { it is GuidanceEvent.RerouteNeeded })
-        val u3 = engine.onLocationUpdate(off.copy(timestampMs = 3000L), u2.navState)
+        val u3 = engine.onLocationUpdate(off.copy(timestampMs = 3_000L), u2.navState, nowMs = 3_000L)
         assertTrue(u3.events.any { it is GuidanceEvent.RerouteNeeded })
+
+        // Within cooldown (5 s later): no duplicate reroute
+        val u4 = engine.onLocationUpdate(off.copy(timestampMs = 8_000L), u3.navState.copy(isRerouting = false), nowMs = 8_000L)
+        assertTrue(u4.events.none { it is GuidanceEvent.RerouteNeeded })
+
+        // Past 10 s retry interval while still off-route: automatically retries reroute!
+        val u5 = engine.onLocationUpdate(off.copy(timestampMs = 14_000L), u4.navState, nowMs = 14_000L)
+        assertTrue(u5.events.any { it is GuidanceEvent.RerouteNeeded })
     }
 
     @Test

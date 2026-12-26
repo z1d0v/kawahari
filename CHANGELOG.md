@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.10.0] - 2026-12-26
+
+### Added
+
+- **Uncapped 60 FPS pipelined TFT renderer (`MapLibreOffscreenLayer`, `DashFramePipeline`):** switched the default `864×320` dash map engine from per-frame `MapSnapshotter` reloads to a persistent GPU `VirtualDisplay` + `ImageReader` (supporting both offline `.pmtiles` and online OpenFreeMap styles with zero logo/attribution watermarks), added framerate-independent 60 Hz camera gliding fused with 10 Hz bike ECU wheel speed, split Canvas compositing and JPEG encoding/TCP writes across a double-buffered 2-stage pipeline, added motion-adaptive JPEG quality (`62` while moving for minimal bike-side decode latency, `80` when stopped), and added a locked-screen snapshot watchdog plus low-latency Wi-Fi locking in `RideForegroundService`.
+- **Top-down mini Kawasaki Ninja H2 SX SE cursor (`MiniH2SxIcon`):** replaced the generic blue navigation triangle on the TFT with a zero-allocation top-down vector Ninja H2 SX SE silhouette (ram-air nose, swept mirrors, Kawasaki Lime fairing blades, twin LED headlights + subtle beam glow, red LED taillight, rider helmet, high-contrast rim).
+- **Live rerouting indicator & dash stream telemetry:** added an amber `RECALCULATING…` badge on both the TFT dash and Phone Live Ride View while recalculating off-route, and logged the bike's `ClientInit` capabilities (`JPEG` / `ZLIB` / `RAW` / `H264`, partial-frame support) plus 5-second sustained TFT `FPS`, average JPEG KB, and encode time in Cockpit's **Connection Log**.
+
+### Changed
+
+- **Clean `864×320` TFT viewport by default (`VIEWPORT_NO_CHROME`):** defaulted and persisted **Settings → 864×320 Dash Layout Mode** to **Clean Viewport** so Kawahari uses the full center mySPIN window without duplicating gear, speed, fuel bars, or clock already rendered by Kawasaki's permanent hardware top and bottom instrument strips (retaining the maneuver card, alerts/rerouting badge, curve pace-notes, speed limit + ETA, optional slim 6 px RPM strip, and confirmed low-fuel warning).
+
+### Fixed
+
+- **Exact route-to-bike alignment on departure:** applied MapLibre camera top padding (`0.52 × H`, locking the focal point at `y = 0.76 × H`), projected the eased rider coordinate directly to screen pixels via `toScreenLocation` / `pixelForLatLng`, and prepended a start connector when departing within `4–150 m` of the nearest routable node so the route line always starts cleanly underneath the mini H2 SX icon.
+- **Reliable automatic off-route rerouting:** tightened `RouteSnapper` hysteresis (`22 m` snap / `35 m` off-route), replaced the permanent one-shot reroute lockout in `GuidanceEngine` with automatic 10-second retries while off-route, lowered controller reroute cooldown to 8 s, and added an automatic fallback to `Fastest` (`avoidMotorways = false`) if a curvy profile fails off-route.
+- **Accurate ECU fuel level reading:** replaced the blind OEM command burst in `DashTcpClient` with a strict 1-in-flight sequential request-reply scheduler and 30-second periodic `INFO`/`STATUS` polling, added `BikeTelemetry.hasFuelReading` and `dashRangeKm`, and prevented fake 6/6 full-tank bars or range alerts from showing before real ECU `INFO` arrives.
+
 ## [0.9.9] - 2026-12-24
 
 ### Fixed
@@ -141,6 +159,7 @@ Initial public pre-1.0 release of **Kawahari (川針)** — an offline-first And
 - **Read-only bike invariant:** write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
 - **Zero VIN storage:** hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
 
+[0.10.0]: https://github.com/z1d0v/kawahari/compare/v0.9.9...v0.10.0
 [0.9.9]: https://github.com/z1d0v/kawahari/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/z1d0v/kawahari/compare/v0.9.7...v0.9.8
 [0.9.7]: https://github.com/z1d0v/kawahari/compare/v0.9.6...v0.9.7

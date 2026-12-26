@@ -262,4 +262,99 @@ class MySpinWireProtocolTest {
             dashThread.join(2_000L)
         }
     }
+
+    @Test
+    fun sequentialOemInfoReplyPopulatesRealFuelBarsAndRange() = runBlocking {
+        val server = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+        val dashThread = thread(isDaemon = true) {
+            server.use { srv ->
+                srv.accept().use { conn ->
+                    val input = DataInputStream(BufferedInputStream(conn.getInputStream()))
+                    val out = conn.getOutputStream()
+
+                    // Handshake
+                    DashProtocol.readPacket(input) // Ping(0)
+                    val verPayload = ByteBuffer.allocate(6).order(ByteOrder.LITTLE_ENDIAN)
+                        .putShort(2).putShort(0).putShort(9).array()
+                    DashProtocol.writePacket(out, DashProtocol.MSG_CLIENT_PROTOCOL_VERSION, verPayload)
+                    DashProtocol.readPacket(input) // ServerProtocolAck
+
+                    val nameBytes = "ICC_6_5".toByteArray()
+                    val initBuf = ByteBuffer.allocate(64).order(ByteOrder.LITTLE_ENDIAN).apply {
+                        put(1); putShort(nameBytes.size.toShort()); put(nameBytes)
+                        putShort(864); putShort(320); putShort(142); putShort(52)
+                        putInt(0x335); put(3); put(2); putInt(0); put(0); putInt(1); put(0)
+                        put(4); put(12); put(14); put(30); put(31); putShort(0); putInt(0)
+                    }
+                    DashProtocol.writePacket(out, DashProtocol.MSG_CLIENT_INIT, initBuf.array().copyOf(initBuf.position()))
+                    while (DashProtocol.readPacket(input).type != DashProtocol.MSG_SERVER_INIT_DONE) {}
+                    DashProtocol.writePacket(out, DashProtocol.MSG_CLIENT_INIT_DONE, byteArrayOf(1))
+                    DashProtocol.writePacket(out, DashProtocol.MSG_REQUEST, DashProtocol.encodeRequest(DashProtocol.REQUEST_START_OEM_DATA))
+
+                    // Respond to sequential OEM commands: echo START_LIVE_DATA, then return real INFO (5/6 bars, 210 km)
+                    val deadline = System.currentTimeMillis() + 5_000L
+                    var infoSent = false
+                    while (System.currentTimeMillis() < deadline && !infoSent) {
+                        val pkt = DashProtocol.readPacket(input)
+                        if (pkt.type == DashProtocol.MSG_OEM_DATA && pkt.payload.size >= 18) {
+                            val cmd = ByteBuffer.wrap(pkt.payload, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int
+                            when (cmd) {
+                                ReadOnlyOemCommand.START_LIVE_DATA.code -> {
+                                    // Echo START_LIVE_DATA so scheduler advances immediately to READ_INFO
+                                    val inner = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
+                                        .putInt(cmd).putInt(0).putInt(0).array()
+                                    val env = ByteBuffer.allocate(6 + inner.size).order(ByteOrder.LITTLE_ENDIAN)
+                                        .putInt(cmd).putShort(inner.size.toShort()).put(inner).array()
+                                    DashProtocol.writePacket(out, DashProtocol.MSG_OEM_DATA, env)
+                                }
+                                ReadOnlyOemCommand.READ_INFO.code -> {
+                                    val infoFields = IntArray(12).apply {
+                                        this[0] = 18_420 // odometer km
+                                        this[3] = 63     // 6.3 L/100 km avg
+                                        this[7] = 210    // dash range 210 km
+                                        this[9] = 5      // 5 of 6 fuel bars!
+                                    }
+                                    val inner = ByteBuffer.allocate(12 + 48).order(ByteOrder.LITTLE_ENDIAN).apply {
+                                        putInt(IncomingOemReply.INFO)
+                                        putInt(0)
+                                        putInt(48)
+                                        infoFields.forEach { putInt(it) }
+                                    }.array()
+                                    val env = ByteBuffer.allocate(6 + inner.size).order(ByteOrder.LITTLE_ENDIAN)
+                                        .putInt(IncomingOemReply.INFO).putShort(inner.size.toShort()).put(inner).array()
+                                    DashProtocol.writePacket(out, DashProtocol.MSG_OEM_DATA, env)
+                                    infoSent = true
+                                }
+                            }
+                        }
+                    }
+                    Thread.sleep(200)
+                }
+            }
+        }
+
+        val client = DashTcpClient()
+        try {
+            val fuelTelemetryDeferred = async {
+                withTimeout(4_000L) { client.telemetry.first { it.hasFuelReading } }
+            }
+            val sock = Socket(InetAddress.getLoopbackAddress(), server.localPort)
+            client.attachSocket(sock, peerLabel = "Test H2 SX", enableReadOnlyOem = true)
+
+            val telem = fuelTelemetryDeferred.await()
+            assertTrue(telem.hasFuelReading)
+            assertEquals(5, telem.fuelBars)
+            assertEquals(210, telem.dashRangeKm)
+            assertEquals(210, telem.estimatedRangeKm)
+            assertEquals(18_420, telem.odometerKm)
+            assertEquals(6.3f, telem.avgConsumptionLPer100Km!!, 0.01f)
+            assertFalse(telem.isLowFuel)
+
+            assertEquals(5, client.bikeInfo.value.fuelBars)
+            assertEquals(210, client.bikeInfo.value.estimatedRangeKm)
+        } finally {
+            client.disconnect()
+            dashThread.join(2_000L)
+        }
+    }
 }

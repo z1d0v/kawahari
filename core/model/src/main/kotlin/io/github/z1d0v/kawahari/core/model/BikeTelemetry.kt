@@ -21,6 +21,8 @@ data class BikeTelemetry(
     val coolantTempC: Int? = null,
     val fuelBars: Int = 6,
     val fuelMaxBars: Int = 6,
+    val hasFuelReading: Boolean = false,
+    val dashRangeKm: Int? = null,
     val avgConsumptionLPer100Km: Float? = null,
     val instantConsumptionLPer100Km: Float? = null,
     val leanAngleDeg: Float = 0f,
@@ -35,13 +37,15 @@ data class BikeTelemetry(
         get() = if (gear <= 0) "N" else gear.toString()
 
     val isLowFuel: Boolean
-        get() = fuelBars <= 1
+        get() = hasFuelReading && fuelBars <= 1
 
     /**
-     * Conservative range estimate based on the Ninja H2 SX SE 19.0 L fuel tank and live average consumption.
+     * Prefers the ECU's own dash range when reported; otherwise conservative estimate based
+     * on the Ninja H2 SX SE 19.0 L fuel tank and live average consumption.
      */
     val estimatedRangeKm: Int
         get() {
+            dashRangeKm?.takeIf { it > 0 }?.let { return it }
             val fraction = fuelBars.coerceIn(0, fuelMaxBars).toFloat() / fuelMaxBars.coerceAtLeast(1).toFloat()
             val remainingLiters = TANK_LITERS * fraction
             val lPer100 = (avgConsumptionLPer100Km ?: DEFAULT_CONSUMPTION_L_PER_100KM).coerceIn(4.0f, 15.0f)

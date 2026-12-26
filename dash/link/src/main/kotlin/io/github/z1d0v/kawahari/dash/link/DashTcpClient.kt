@@ -6,6 +6,7 @@ import io.github.z1d0v.kawahari.core.model.KeyAction
 import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.core.model.RawKeyEvent
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.OutputStream
@@ -79,6 +81,9 @@ class DashTcpClient : DashLinkClient {
     private var pingJob: Job? = null
     private var oemBootstrapJob: Job? = null
     private val oemStarted = AtomicBoolean(false)
+    private val oemReplyLock = Any()
+    private var oemExpectedReplies: IntArray = IntArray(0)
+    private var oemPendingReply: CompletableDeferred<Int>? = null
     private val pingCounter = AtomicLong(1L)
     private var lastTelemetry = BikeTelemetry()
 
@@ -189,6 +194,11 @@ class DashTcpClient : DashLinkClient {
     private fun cleanupSession() {
         oemBootstrapJob?.cancel()
         oemBootstrapJob = null
+        synchronized(oemReplyLock) {
+            oemPendingReply?.cancel()
+            oemPendingReply = null
+            oemExpectedReplies = IntArray(0)
+        }
         pingJob?.cancel()
         pingJob = null
         outputStream = null
@@ -250,7 +260,18 @@ class DashTcpClient : DashLinkClient {
                             DashProtocol.COMPRESSION_JPEG
                         else -> DashProtocol.COMPRESSION_JPEG
                     }
-                    onLog("TCP <- ClientInit ${parsed.name} ${parsed.width}x${parsed.height} keys=${parsed.keyCodes.contentToString()}")
+                    val compLabels = buildList {
+                        if ((parsed.compressionSupported and 1L) != 0L) add("JPEG")
+                        if ((parsed.compressionSupported and 2L) != 0L) add("ZLIB")
+                        if ((parsed.compressionSupported and 4L) != 0L) add("RAW")
+                        if ((parsed.compressionSupported and 8L) != 0L) add("H264")
+                    }.ifEmpty { listOf("0x${parsed.compressionSupported.toString(16)}") }
+                    val partialSupport = (parsed.capabilities and 64L) != 0L
+                    onLog(
+                        "TCP <- ClientInit ${parsed.name} ${parsed.width}x${parsed.height} " +
+                            "comp=$compLabels partial=$partialSupport caps=0x${parsed.capabilities.toString(16)} " +
+                            "keys=${parsed.keyCodes.contentToString()}",
+                    )
                     if (parsed.name.isNotBlank()) {
                         _bikeInfo.value = _bikeInfo.value.copy(
                             dashModel = parsed.name,
@@ -330,7 +351,7 @@ class DashTcpClient : DashLinkClient {
             }
 
             DashProtocol.MSG_OEM_DATA -> {
-                parseOemDataEnvelope(packet.payload)
+                parseOemDataEnvelope(packet.payload, onLog)
             }
         }
     }
@@ -365,27 +386,72 @@ class DashTcpClient : DashLinkClient {
         )
     }
 
+    /**
+     * Strict 1-in-flight read-only OEM request-reply scheduler matching Bosch mySPIN timing:
+     * waits for each command's reply (or 2.5 s timeout) before sending the next command,
+     * then periodically polls INFO (fuel bars, range, avg fuel, odometer) and STATUS every 30 s.
+     */
     private suspend fun triggerReadOnlyOemBootstrapOnce(out: OutputStream, onLog: (String) -> Unit) {
         if (!oemStarted.compareAndSet(false, true)) return
         try {
-            // Paced >= 150 ms apart per mySPIN protocol rules; STRICTLY READ-ONLY opcodes!
-            for (cmd in listOf(
+            val initialSequence = listOf(
                 ReadOnlyOemCommand.START_LIVE_DATA,
                 ReadOnlyOemCommand.READ_INFO,
-                ReadOnlyOemCommand.READ_SERVICE,
                 ReadOnlyOemCommand.READ_STATUS,
-                ReadOnlyOemCommand.READ_GENERAL_SETTINGS,
                 ReadOnlyOemCommand.READ_IDENTITY,
-            )) {
-                val payload = DashProtocol.encodeOemDataEnvelope(cmd, sequence = 0)
-                sendPacketLocked(out, DashProtocol.MSG_OEM_DATA, payload)
+                ReadOnlyOemCommand.READ_SERVICE,
+                ReadOnlyOemCommand.READ_GENERAL_SETTINGS,
+            )
+            for (cmd in initialSequence) {
+                sendOemAndAwaitReply(out, cmd)
                 delay(150L)
             }
-            onLog("Read-only OEM telemetry requests sent")
+            onLog("Read-only OEM bootstrap complete")
+
+            // Keep fuel bars, range & battery voltage fresh every 30 s while riding
+            while (scope.isActive && outputStream === out) {
+                delay(INFO_POLL_INTERVAL_MS)
+                if (outputStream !== out) break
+                sendOemAndAwaitReply(out, ReadOnlyOemCommand.READ_INFO)
+                delay(150L)
+                if (outputStream !== out) break
+                sendOemAndAwaitReply(out, ReadOnlyOemCommand.READ_STATUS)
+            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Exception) {
         }
+    }
+
+    private suspend fun sendOemAndAwaitReply(out: OutputStream, cmd: ReadOnlyOemCommand): Boolean {
+        val deferred = CompletableDeferred<Int>()
+        val expected = expectedRepliesFor(cmd)
+        synchronized(oemReplyLock) {
+            oemExpectedReplies = expected
+            oemPendingReply = deferred
+        }
+        val payload = DashProtocol.encodeOemDataEnvelope(cmd, sequence = 0)
+        sendPacketLocked(out, DashProtocol.MSG_OEM_DATA, payload)
+        val replyCmd = withTimeoutOrNull(OEM_REPLY_TIMEOUT_MS) { deferred.await() }
+        synchronized(oemReplyLock) {
+            if (oemPendingReply === deferred) {
+                oemPendingReply = null
+                oemExpectedReplies = IntArray(0)
+            }
+        }
+        return replyCmd != null
+    }
+
+    private fun expectedRepliesFor(cmd: ReadOnlyOemCommand): IntArray = when (cmd) {
+        ReadOnlyOemCommand.START_LIVE_DATA -> intArrayOf(cmd.code, IncomingOemReply.LIVE_DATA)
+        ReadOnlyOemCommand.STOP_LIVE_DATA -> intArrayOf(cmd.code)
+        ReadOnlyOemCommand.START_FAULT_CODES, ReadOnlyOemCommand.STOP_FAULT_CODES -> intArrayOf(cmd.code)
+        ReadOnlyOemCommand.READ_INFO -> intArrayOf(IncomingOemReply.INFO)
+        ReadOnlyOemCommand.READ_SERVICE -> intArrayOf(IncomingOemReply.SERVICE)
+        ReadOnlyOemCommand.READ_STATUS -> intArrayOf(IncomingOemReply.STATUS)
+        ReadOnlyOemCommand.READ_GENERAL_SETTINGS -> intArrayOf(IncomingOemReply.GENERAL_SETTINGS, 0x000F0000)
+        ReadOnlyOemCommand.READ_RIDING_SETTINGS -> intArrayOf(IncomingOemReply.RIDING_SETTINGS, 0x00090000)
+        ReadOnlyOemCommand.READ_IDENTITY -> intArrayOf(IncomingOemReply.IDENTITY)
     }
 
     /**
@@ -427,7 +493,7 @@ class DashTcpClient : DashLinkClient {
      * Unwraps mySPIN OEMData (161) envelope [u32 key][u16 len][inner OEM message],
      * falling back gracefully to raw inner OEM bytes if unwrapped.
      */
-    private fun parseOemDataEnvelope(payload: ByteArray) {
+    private fun parseOemDataEnvelope(payload: ByteArray, onLog: (String) -> Unit) {
         if (payload.size < 12) return
         val inner = if (payload.size >= 18) {
             val env = ByteBuffer.wrap(payload, 0, 6).order(ByteOrder.LITTLE_ENDIAN)
@@ -441,10 +507,10 @@ class DashTcpClient : DashLinkClient {
         } else {
             payload
         }
-        parseInnerOemMessage(inner)
+        parseInnerOemMessage(inner, onLog)
     }
 
-    private fun parseInnerOemMessage(data: ByteArray) {
+    private fun parseInnerOemMessage(data: ByteArray, onLog: (String) -> Unit) {
         if (data.size < 12) return
         val buf = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
         val cmd = buf.int
@@ -455,6 +521,13 @@ class DashTcpClient : DashLinkClient {
         val slice = data.copyOfRange(12, 12 + len)
         val now = System.currentTimeMillis()
 
+        // Complete any pending sequential OEM request awaiting this command
+        synchronized(oemReplyLock) {
+            if (oemPendingReply != null && cmd in oemExpectedReplies) {
+                oemPendingReply?.complete(cmd)
+            }
+        }
+
         when (cmd) {
             IncomingOemReply.LIVE_DATA -> {
                 if (len >= 33 * 4) {
@@ -464,8 +537,8 @@ class DashTcpClient : DashLinkClient {
                         _bikeInfo.value = _bikeInfo.value.copy(
                             odometerKm = live.odometerKm ?: _bikeInfo.value.odometerKm,
                             coolantTempC = live.coolantTempC ?: _bikeInfo.value.coolantTempC,
-                            fuelBars = live.fuelBars,
-                            estimatedRangeKm = live.estimatedRangeKm,
+                            fuelBars = if (live.hasFuelReading) live.fuelBars else _bikeInfo.value.fuelBars,
+                            estimatedRangeKm = if (live.hasFuelReading) live.estimatedRangeKm else _bikeInfo.value.estimatedRangeKm,
                             lastSyncedAtMs = now,
                         )
                     }
@@ -473,29 +546,32 @@ class DashTcpClient : DashLinkClient {
             }
 
             IncomingOemReply.INFO -> {
-                // 12 x int32: i0=odometer, i7=range (1023 = unknown), i9=fuelBars (0..6)
+                // 12 x int32: i0=odometer, i3=avgMileage*0.1, i7=range (1023 = unknown), i9=fuelBars (0..6)
                 if (len >= 40) {
                     val ib = ByteBuffer.wrap(slice).order(ByteOrder.LITTLE_ENDIAN)
                     val ints = IntArray(len / 4) { ib.int }
                     val odo = ints[0].takeIf { it in 1..999_999 }
                     val avgCons = ints[3].takeIf { it in 1..400 }?.let { it * 0.1f }
                     val range = ints[7].takeIf { it in 1..999 } // 1023 = unknown right after ignition
-                    val bars = ints[9].takeIf { it in 0..8 }
-                    if (bars != null || avgCons != null || odo != null) {
-                        lastTelemetry = lastTelemetry.copy(
-                            odometerKm = odo ?: lastTelemetry.odometerKm,
-                            fuelBars = bars ?: lastTelemetry.fuelBars,
-                            avgConsumptionLPer100Km = avgCons ?: lastTelemetry.avgConsumptionLPer100Km,
-                            timestampMs = now,
-                        )
-                        _telemetry.tryEmit(lastTelemetry)
-                    }
+                    val bars = ints[9].takeIf { it in 0..6 }
+                    onLog("OEM INFO: fuel=${bars ?: "?"}/6, range=${range ?: "?"}km, odo=${odo ?: "?"}km")
                     _bikeInfo.value = _bikeInfo.value.copy(
                         odometerKm = odo ?: _bikeInfo.value.odometerKm,
                         fuelBars = bars ?: _bikeInfo.value.fuelBars,
                         estimatedRangeKm = range ?: _bikeInfo.value.estimatedRangeKm,
                         lastSyncedAtMs = now,
                     )
+                    if (bars != null || avgCons != null || odo != null || range != null) {
+                        lastTelemetry = lastTelemetry.copy(
+                            odometerKm = odo ?: lastTelemetry.odometerKm,
+                            fuelBars = bars ?: lastTelemetry.fuelBars,
+                            hasFuelReading = bars != null || lastTelemetry.hasFuelReading,
+                            dashRangeKm = range ?: lastTelemetry.dashRangeKm,
+                            avgConsumptionLPer100Km = avgCons ?: lastTelemetry.avgConsumptionLPer100Km,
+                            timestampMs = now,
+                        )
+                        _telemetry.tryEmit(lastTelemetry)
+                    }
                 }
             }
 
@@ -570,5 +646,7 @@ class DashTcpClient : DashLinkClient {
 
     companion object {
         private const val READ_TIMEOUT_MS = 15_000
+        private const val OEM_REPLY_TIMEOUT_MS = 2_500L
+        private const val INFO_POLL_INTERVAL_MS = 30_000L
     }
 }

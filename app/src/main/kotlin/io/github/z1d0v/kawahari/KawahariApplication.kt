@@ -98,7 +98,7 @@ class AppContainer(app: Application) {
 
     val mapLibreLayer = MapLibreOffscreenLayer(
         appContext = app,
-        targetMapFps = 5,
+        targetMapFps = 60,
         onMapFrameReady = {
             if (::framePipeline.isInitialized) {
                 framePipeline.notifyMapFrameReady()
@@ -111,6 +111,8 @@ class AppContainer(app: Application) {
         framePipeline = DashFramePipeline(
             renderer = DashCanvasRenderer(mapLayer = mapLibreLayer, context = app),
             onEncodedFrame = { jpeg, length -> dashLink.sendFrame(jpeg, length) },
+            onActiveChanged = { active -> mapLibreLayer.setStreamingActive(active) },
+            onStreamTelemetry = { msg -> dashLink.logDiagnostic(msg) },
         )
         // Fresh-install zero-tap experience: as soon as the first GPS fix identifies the rider's
         // region and no offline routing pack is installed yet, automatically start downloading it.

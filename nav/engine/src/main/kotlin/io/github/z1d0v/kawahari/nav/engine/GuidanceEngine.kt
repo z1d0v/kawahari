@@ -39,11 +39,13 @@ data class GuidanceUpdate(
 class GuidanceEngine(
     private val snapper: RouteSnapper = RouteSnapper(),
     private val offRouteFixesToReroute: Int = 3,
+    private val rerouteRetryIntervalMs: Long = 10_000L,
     private val arrivalRadiusMeters: Double = 35.0,
 ) {
     private var activeRouteId: String? = null
     private var consecutiveOffRoute: Int = 0
-    private var rerouteRequestedForExcursion: Boolean = false
+    private var lastRerouteEmitMs: Long = Long.MIN_VALUE
+    private var spokeOffRouteForExcursion: Boolean = false
     private var arrivedEmitted: Boolean = false
 
     private val spokenEarlySteps = mutableSetOf<Int>()
@@ -55,7 +57,8 @@ class GuidanceEngine(
         activeRouteId = routeId
         snapper.reset()
         consecutiveOffRoute = 0
-        rerouteRequestedForExcursion = false
+        lastRerouteEmitMs = Long.MIN_VALUE
+        spokeOffRouteForExcursion = false
         arrivedEmitted = false
         spokenEarlySteps.clear()
         spokenConfirmSteps.clear()
@@ -112,22 +115,32 @@ class GuidanceEngine(
         val alongM = snap.distanceAlongRouteMeters.roundToInt().coerceIn(0, totalM)
         val remainingM = (totalM - alongM).coerceAtLeast(0)
 
-        // Off-route tracking with reroute hysteresis & smart forward-only waypoint filtering
+        // Off-route tracking with reroute hysteresis, automatic retry on failure, & smart forward-only waypoints
+        val rerouteRequestedThisTick: Boolean
         if (snap.isOffRoute) {
             consecutiveOffRoute++
-            if (consecutiveOffRoute >= offRouteFixesToReroute && !rerouteRequestedForExcursion) {
-                rerouteRequestedForExcursion = true
+            val retryElapsed = lastRerouteEmitMs == Long.MIN_VALUE || (nowMs - lastRerouteEmitMs) >= rerouteRetryIntervalMs
+            if (consecutiveOffRoute >= offRouteFixesToReroute && retryElapsed) {
+                lastRerouteEmitMs = nowMs
+                rerouteRequestedThisTick = true
                 val remainingWaypoints = resolveForwardRemainingWaypoints(
                     fix = fix,
                     route = route,
                     alongRouteMeters = alongM,
                 )
                 events.add(GuidanceEvent.RerouteNeeded(fix, remainingWaypoints))
-                events.add(GuidanceEvent.Speak("Off route, recalculating"))
+                if (!spokeOffRouteForExcursion) {
+                    spokeOffRouteForExcursion = true
+                    events.add(GuidanceEvent.Speak("Off route, recalculating"))
+                }
+            } else {
+                rerouteRequestedThisTick = false
             }
         } else {
             consecutiveOffRoute = 0
-            rerouteRequestedForExcursion = false
+            lastRerouteEmitMs = Long.MIN_VALUE
+            spokeOffRouteForExcursion = false
+            rerouteRequestedThisTick = false
         }
 
         // Arrival check (tighter radius on foot so you reach the exact door/corner)
@@ -206,7 +219,7 @@ class GuidanceEngine(
                 remainingDistanceMeters = remainingM,
                 etaEpochMs = nowMs + etaSec * 1000L,
                 isOffRoute = snap.isOffRoute,
-                isRerouting = rerouteRequestedForExcursion,
+                isRerouting = currentNav.isRerouting || rerouteRequestedThisTick,
             ),
             events = events,
         )

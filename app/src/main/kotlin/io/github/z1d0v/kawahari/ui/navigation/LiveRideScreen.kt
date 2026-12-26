@@ -268,7 +268,12 @@ fun LiveRideScreen(
         val style = map.style ?: return@LaunchedEffect
         if (!styleReady) return@LaunchedEffect
 
-        val activeGeom = state.nav.activeRoute?.geometry.orEmpty()
+        val rawGeom = state.nav.activeRoute?.geometry.orEmpty()
+        val activeGeom = if (rawGeom.size >= 2 && !state.nav.isOffRoute && riderLoc.distanceMetersTo(rawGeom.first()) in 4.0..150.0) {
+            listOf(riderLoc) + rawGeom
+        } else {
+            rawGeom
+        }
         style.getSourceAs<GeoJsonSource>("live-rider")?.setGeoJson(MapGeoJson.buildPointFeatureCollection(riderLoc))
         style.getSourceAs<GeoJsonSource>("live-route")?.setGeoJson(MapGeoJson.buildLineFeatureCollection(activeGeom, maxVertices = 400))
         style.getLayerAs<LineLayer>("live-route-line")?.setProperties(
@@ -348,6 +353,32 @@ fun LiveRideScreen(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            if (state.nav.isRerouting) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(KawahariPalette.GlassSurface)
+                        .border(1.5.dp, KawahariPalette.AmberAlert, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(KawahariPalette.AmberAlert),
+                    )
+                    Text(
+                        text = "RECALCULATING ROUTE…",
+                        fontFamily = KawahariFonts.Display,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        letterSpacing = 0.8.sp,
+                        color = KawahariPalette.AmberAlert,
+                    )
+                }
+            }
             if (maneuver != null) {
                 val imminent = if (isWalking) maneuver.distanceMeters <= 18 else maneuver.isImminent
                 val bannerTextColor = if (imminent) Color.White else KawahariPalette.TextPrimary

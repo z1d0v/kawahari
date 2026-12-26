@@ -5,6 +5,7 @@ import io.github.z1d0v.kawahari.AppThemeMode
 import io.github.z1d0v.kawahari.RiderPreferences
 import io.github.z1d0v.kawahari.RouteLineColor
 import io.github.z1d0v.kawahari.core.model.BikeProfileInfo
+import io.github.z1d0v.kawahari.core.model.DashChromeMode
 
 /**
  * Persists rider preferences and last-synced read-only H2 SX bike summary
@@ -34,6 +35,9 @@ class PreferencesStore(context: Context) {
         routeLineColor = runCatching {
             RouteLineColor.valueOf(sp.getString("routeLineColor", RouteLineColor.BLUE.name)!!)
         }.getOrDefault(RouteLineColor.BLUE),
+        dashChromeMode = runCatching {
+            DashChromeMode.valueOf(sp.getString("dashChromeMode", DashChromeMode.VIEWPORT_NO_CHROME.name)!!)
+        }.getOrDefault(DashChromeMode.VIEWPORT_NO_CHROME),
         showBusinesses = sp.getBoolean("showBusinesses", true),
         showDeveloperBench = sp.getBoolean("showDeveloperBench", false),
     )
@@ -54,6 +58,7 @@ class PreferencesStore(context: Context) {
             .putString("audioOutputMode", p.audioOutputMode.name)
             .putString("appThemeMode", p.appThemeMode.name)
             .putString("routeLineColor", p.routeLineColor.name)
+            .putString("dashChromeMode", p.dashChromeMode.name)
             .putBoolean("showBusinesses", p.showBusinesses)
             .putBoolean("showDeveloperBench", p.showDeveloperBench)
             .apply()

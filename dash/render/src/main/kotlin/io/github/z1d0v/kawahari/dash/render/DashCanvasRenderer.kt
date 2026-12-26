@@ -74,9 +74,12 @@ class DashCanvasRenderer(
             drawManeuverCard(canvas, maneuver, palette)
         }
 
-        // 2. Active alert chip (top-center, never overlaps maneuver card)
-        state.nav.activeAlert?.takeIf { !it.dismissed }?.let { alert ->
-            drawAlertChip(canvas, alert.type, alert.distanceMeters, alert.enforcedLimitKmh)
+        // 2. Active alert chip or live Rerouting chip (top-center, never overlaps maneuver card)
+        val activeAlert = state.nav.activeAlert?.takeIf { !it.dismissed }
+        if (activeAlert != null) {
+            drawAlertChip(canvas, activeAlert.type, activeAlert.distanceMeters, activeAlert.enforcedLimitKmh)
+        } else if (state.nav.isRerouting) {
+            drawReroutingChip(canvas)
         }
 
         // 2b. Rally pace-note curve warning (top-right, dedicated clear zone)
@@ -99,14 +102,23 @@ class DashCanvasRenderer(
             )
         }
 
-        // 4. Bottom-left black gauge cluster (only when telemetry is ON) & 40 px status bar
+        // 4. Bottom-left chrome:
+        //    - FULL_864x320: full standalone gauge cluster + 40 px bottom status bar
+        //    - VIEWPORT_NO_CHROME (default for H2 SX TFT, which already draws hardware gear/speed/fuel/clock
+        //      outside our 864x320 window): zero duplicated numbers — only a slim 6 px rev bar while engine
+        //      is running plus a compact low-fuel pill if reserve is confirmed from ECU INFO.
         if (showChrome) {
             if (state.showTelemetry) {
                 drawGaugeCluster(canvas, state, bottomAnchorY)
             }
             drawStatusBar(canvas, state)
-        } else if (state.showTelemetry && state.bike.timestampMs > 0L) {
-            drawRevBar(canvas, x = 16f, y = DashSpec.HEIGHT - 12f, width = 264f, height = 6f, rpm = state.bike.rpm)
+        } else {
+            if (state.showTelemetry && state.bike.hasFuelReading && (state.bike.isLowFuel || state.nav.lowFuelAlertKm != null)) {
+                drawLowFuelViewportPill(canvas, state.nav.lowFuelAlertKm, bottomY = DashSpec.HEIGHT - 22f)
+            }
+            if (state.showTelemetry && state.bike.timestampMs > 0L && state.bike.rpm > 0) {
+                drawRevBar(canvas, x = 16f, y = DashSpec.HEIGHT - 12f, width = 264f, height = 6f, rpm = state.bike.rpm)
+            }
         }
     }
 
@@ -253,6 +265,36 @@ class DashCanvasRenderer(
         }
     }
 
+    private fun drawReroutingChip(canvas: Canvas) {
+        rect.set(322f, 12f, 586f, 66f)
+        fillPaint.color = 0xEE0B1015.toInt()
+        canvas.drawRoundRect(rect, 14f, 14f, fillPaint)
+        strokePaint.color = DashSpec.COLOR_AMBER
+        strokePaint.strokeWidth = 3f
+        canvas.drawRoundRect(rect, 14f, 14f, strokePaint)
+
+        textPaint.color = DashSpec.COLOR_AMBER
+        textPaint.textAlign = Paint.Align.CENTER
+        textPaint.textSize = 28f
+        canvas.drawText("RECALCULATING…", rect.centerX(), rect.centerY() + 10f, textPaint)
+    }
+
+    private fun drawLowFuelViewportPill(canvas: Canvas, rangeKm: Int?, bottomY: Float) {
+        rect.set(14f, bottomY - 36f, 206f, bottomY)
+        fillPaint.color = 0xEE0B1015.toInt()
+        canvas.drawRoundRect(rect, 10f, 10f, fillPaint)
+        strokePaint.color = DashSpec.COLOR_AMBER
+        strokePaint.strokeWidth = 2.5f
+        canvas.drawRoundRect(rect, 10f, 10f, strokePaint)
+
+        drawFuelPumpIcon(canvas, x = 24f, y = bottomY - 28f, color = DashSpec.COLOR_AMBER)
+        textPaint.color = DashSpec.COLOR_AMBER
+        textPaint.textAlign = Paint.Align.LEFT
+        textPaint.textSize = 22f
+        val label = rangeKm?.let { "LOW FUEL ~${it} km" } ?: "LOW FUEL"
+        canvas.drawText(label, 48f, bottomY - 10f, textPaint)
+    }
+
     private fun drawCameraIcon(canvas: Canvas, x: Float, y: Float, type: HazardType) {
         fillPaint.color = DashSpec.COLOR_AMBER
         if (type == HazardType.LEVEL_CROSSING) {
@@ -389,15 +431,25 @@ class DashCanvasRenderer(
 
         val hasBike = state.showTelemetry && state.bike.timestampMs > 0L
         if (hasBike) {
-            // Crisp fuel pump vector icon
+            // Crisp fuel pump vector icon (only illuminates bars once real ECU INFO has been received)
+            val hasFuel = state.bike.hasFuelReading
             val lowFuel = state.bike.isLowFuel
-            drawFuelPumpIcon(canvas, x = 14f, y = barTop + 11f, color = if (lowFuel) DashSpec.COLOR_AMBER else DashSpec.COLOR_WHITE)
+            drawFuelPumpIcon(
+                canvas,
+                x = 14f,
+                y = barTop + 11f,
+                color = when {
+                    lowFuel -> DashSpec.COLOR_AMBER
+                    hasFuel -> DashSpec.COLOR_WHITE
+                    else -> 0xFF566370.toInt()
+                },
+            )
 
             // 6-segment hardware-accurate E-F wedge
             val bars = state.bike.fuelMaxBars.coerceIn(1, 8)
-            val filled = state.bike.fuelBars.coerceIn(0, bars)
+            val filled = if (hasFuel) state.bike.fuelBars.coerceIn(0, bars) else 0
 
-            textPaint.color = DashSpec.COLOR_WHITE
+            textPaint.color = if (hasFuel) DashSpec.COLOR_WHITE else 0xFF566370.toInt()
             textPaint.textAlign = Paint.Align.LEFT
             textPaint.textSize = 20f
             canvas.drawText("E", 38f, barTop + 29f, textPaint)
@@ -406,8 +458,8 @@ class DashCanvasRenderer(
             for (i in 0 until bars) {
                 val h = 7f + i * 2.4f
                 fillPaint.color = when {
-                    i < filled && lowFuel -> DashSpec.COLOR_AMBER
-                    i < filled -> DashSpec.COLOR_WHITE
+                    hasFuel && i < filled && lowFuel -> DashSpec.COLOR_AMBER
+                    hasFuel && i < filled -> DashSpec.COLOR_WHITE
                     else -> 0xFF28323B.toInt()
                 }
                 rect.set(bx, barTop + 29f - h, bx + 11f, barTop + 29f)
@@ -415,7 +467,7 @@ class DashCanvasRenderer(
                 bx += 14f
             }
             canvas.drawText("F", bx + 4f, barTop + 29f, textPaint)
-            if (lowFuel || state.nav.lowFuelAlertKm != null) {
+            if (hasFuel && (lowFuel || state.nav.lowFuelAlertKm != null)) {
                 textPaint.color = DashSpec.COLOR_AMBER
                 val rangeLabel = state.nav.lowFuelAlertKm?.let { "LOW ~${it}km" } ?: "LOW"
                 canvas.drawText(rangeLabel, bx + 24f, barTop + 29f, textPaint)

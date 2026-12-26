@@ -18,8 +18,8 @@ data class SnapResult(
  * so the rider arrow stays glued smoothly to the road without jittering across intersections.
  */
 class RouteSnapper(
-    private val snapEnterMeters: Double = 28.0,
-    private val offRouteExitMeters: Double = 45.0,
+    private val snapEnterMeters: Double = 22.0,
+    private val offRouteExitMeters: Double = 35.0,
 ) {
     private var lastSegmentIndex: Int = 0
     private var wasOffRoute: Boolean = false

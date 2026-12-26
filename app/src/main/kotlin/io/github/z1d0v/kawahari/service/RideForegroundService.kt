@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -25,6 +26,7 @@ import io.github.z1d0v.kawahari.ui.MainActivity
 class RideForegroundService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
+    private var wifiLock: WifiManager.WifiLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -84,11 +86,21 @@ class RideForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun acquireWakeLock() {
-        if (wakeLock?.isHeld == true) return
-        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kawahari:ride-link").apply {
-            setReferenceCounted(false)
-            acquire(6 * 60 * 60 * 1000L) // 6 h safety cap
+        if (wakeLock?.isHeld != true) {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kawahari:ride-link").apply {
+                setReferenceCounted(false)
+                acquire(6 * 60 * 60 * 1000L) // 6 h safety cap
+            }
+        }
+        if (wifiLock?.isHeld != true) {
+            runCatching {
+                val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+                wifiLock = wm?.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "kawahari:dash-p2p")?.apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }
         }
     }
 
@@ -98,6 +110,11 @@ class RideForegroundService : Service() {
         } catch (_: Exception) {
         }
         wakeLock = null
+        try {
+            wifiLock?.takeIf { it.isHeld }?.release()
+        } catch (_: Exception) {
+        }
+        wifiLock = null
     }
 
     private fun ensureChannel() {

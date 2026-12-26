@@ -103,8 +103,8 @@ class RideController(
         rideRecorder.setLogToFileEnabled(loaded.logTelemetryToFile)
         mapLibreLayer.setRouteLineColor(loaded.routeLineColor.lineHex, loaded.routeLineColor.casingHex)
 
-        // Always use real MapLibre offscreen renderer (offline PMTiles first, online OSM fallback) — zero mock grid
-        mapLibreLayer.configure(MapRendererBackend.MAPLIBRE_SNAPSHOTTER, mapPackManager.firstAvailablePmTiles())
+        // Always use high-FPS persistent GPU VirtualDisplay MapLibre renderer (offline PMTiles + online OSM)
+        mapLibreLayer.configure(MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY, mapPackManager.firstAvailablePmTiles())
         framePipeline.submitState(_state.value, DirtyFlags.ALL)
 
         // Link status observer (auto-saves Parked Bike on H2 SX disconnect, clears when re-linked)
@@ -117,6 +117,7 @@ class RideController(
                     placesStore.clearParkedBike()
                 }
                 prevStatus = status
+                framePipeline.setDashConnected(status == LinkStatus.CONNECTED)
                 updateState(DirtyFlags.HUD) { it.copy(linkStatus = status, dashPeerLabel = dashLink.peerLabel.value) }
             }
         }
@@ -165,7 +166,8 @@ class RideController(
                         live.rpmBucket() != prev.rpmBucket() ||
                             live.wheelSpeedKmh != prev.wheelSpeedKmh ||
                             live.gear != prev.gear ||
-                            live.fuelBars != prev.fuelBars
+                            live.fuelBars != prev.fuelBars ||
+                            live.hasFuelReading != prev.hasFuelReading
                         )
                 ) DirtyFlags.HUD else DirtyFlags.NONE
                 updateState(dirty) { it.copy(bike = live) }
@@ -403,6 +405,7 @@ class RideController(
     }
 
     fun setChromeMode(mode: DashChromeMode) {
+        updatePreferences { it.copy(dashChromeMode = mode) }
         updateState(DirtyFlags.ALL) { it.copy(chromeMode = mode) }
     }
 
@@ -540,8 +543,8 @@ class RideController(
             rideRecorder.onTelemetrySample(fix, liveBike)
         }
 
-        // Fuel Range Guardian only fires on real bike telemetry
-        val lowFuelRange = if (prefsNow.telemetryEnabled && hasRealBikeTelemetry) {
+        // Fuel Range Guardian only fires once real ECU INFO fuel level has been read
+        val lowFuelRange = if (prefsNow.telemetryEnabled && hasRealBikeTelemetry && liveBike.hasFuelReading) {
             val estRangeKm = liveBike.estimatedRangeKm
             val remKm = update.navState.remainingDistanceMeters / 1000
             if (liveBike.isLowFuel || (remKm > 10 && estRangeKm < remKm + 15)) estRangeKm else null
@@ -569,23 +572,22 @@ class RideController(
     private fun triggerAutoReroute(from: GeoPoint, remainingWaypoints: List<GeoPoint>) {
         val now = System.currentTimeMillis()
         if (rerouteJob?.isActive == true || remainingWaypoints.isEmpty()) return
-        if (now - lastRerouteAtMs < 12_000L) return
+        if (now - lastRerouteAtMs < 8_000L) return
         lastRerouteAtMs = now
 
         val activeRoute = _state.value.nav.activeRoute
-        val activeProfile = activeRoute?.profile ?: RouteProfile.CURVY
+        val activeProfile = activeRoute?.profile ?: RouteProfile.FASTEST
         val activeTitle = activeRoute?.title
         val prefsNow = _prefs.value
 
         updateState(DirtyFlags.HUD) { cur ->
             cur.copy(nav = cur.nav.copy(isRerouting = true))
         }
-        voiceGuidance.speak("Recalculating")
 
         rerouteJob = scope.launch {
-            val result = runCatching {
-                val dest = remainingWaypoints.last()
-                val vias = remainingWaypoints.dropLast(1)
+            val dest = remainingWaypoints.last()
+            val vias = remainingWaypoints.dropLast(1)
+            val primaryAttempt = runCatching {
                 offlineRouter.computeRoute(
                     origin = from,
                     destination = dest,
@@ -598,7 +600,26 @@ class RideController(
                     ),
                 )
             }
-            result.onSuccess { bm ->
+            // If preferred profile (e.g. Curvy or avoidMotorways) fails off-route, fall back to Fastest
+            val finalResult = if (primaryAttempt.isSuccess) {
+                primaryAttempt
+            } else {
+                val fallbackProfile = if (activeProfile.isWalking) RouteProfile.WALK_DIRECT else RouteProfile.FASTEST
+                runCatching {
+                    offlineRouter.computeRoute(
+                        origin = from,
+                        destination = dest,
+                        viaPoints = vias,
+                        options = RouteOptions(
+                            profile = fallbackProfile,
+                            avoidMotorways = false,
+                            avoidUnpaved = prefsNow.avoidUnpaved,
+                            avoidStairs = prefsNow.avoidStairs,
+                        ),
+                    )
+                }
+            }
+            finalResult.onSuccess { bm ->
                 val renamed = if (!activeTitle.isNullOrBlank()) bm.route.copy(title = activeTitle) else bm.route
                 applyPlannedRoute(renamed, persist = true)
                 voiceGuidance.speak("Route recalculated")
@@ -667,7 +688,7 @@ class RideController(
             menu = MenuState(screen = DashScreen.GUIDANCE, focusedIndex = 0),
             themeMode = DashThemeMode.AUTO_SOLAR,
             resolvedTheme = SolarThemeResolver.resolve(DashThemeMode.AUTO_SOLAR, liveLoc?.lat, liveLoc?.lon, now),
-            chromeMode = DashChromeMode.FULL_864x320,
+            chromeMode = prefs.dashChromeMode,
             showTelemetry = prefs.telemetryEnabled,
             voiceMuted = prefs.audioOutputMode == AudioOutputMode.MUTED,
             clockEpochMs = now,

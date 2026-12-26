@@ -18,8 +18,10 @@ object DashSpec {
     const val COLOR_ROUTE_CYAN = 0xFF39C5F4.toInt()
     const val COLOR_ROUTE_CASING = 0xFF092A38.toInt()
 
-    const val JPEG_QUALITY_MAP = 80
-    const val JPEG_QUALITY_MENU = 70
+    const val JPEG_QUALITY_MAP = 74
+    const val JPEG_QUALITY_MAP_MOTION = 62
+    const val JPEG_QUALITY_MAP_STATIC = 80
+    const val JPEG_QUALITY_MENU = 68
 }
 
 data class DashPalette(

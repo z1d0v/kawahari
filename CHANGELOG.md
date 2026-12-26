@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.10.1] - 2026-12-26
+
+### Fixed
+
+- **Zero map copyright watermark on the `864×320` TFT (`MapLibreOffscreenLayer`):** added `CleanMapSnapshotter` overriding MapLibre's `addOverlay()` so locked-screen snapshot fallbacks never stamp `© OpenFreeMap © OpenMapTiles © OpenStreetMap` onto the bike dashboard.
+
+### Added
+
+- **In-app OpenStreetMap attribution ledger row (`Settings → About`):** added a clickable **`© OpenStreetMap contributors`** link in the About studio ledger so map attribution lives cleanly inside the phone app while keeping the TFT uncluttered.
+
 ## [0.10.0] - 2026-12-26
 
 ### Added
@@ -159,6 +169,7 @@ Initial public pre-1.0 release of **Kawahari (川針)** — an offline-first And
 - **Read-only bike invariant:** write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
 - **Zero VIN storage:** hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
 
+[0.10.1]: https://github.com/z1d0v/kawahari/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/z1d0v/kawahari/compare/v0.9.9...v0.10.0
 [0.9.9]: https://github.com/z1d0v/kawahari/compare/v0.9.8...v0.9.9
 [0.9.8]: https://github.com/z1d0v/kawahari/compare/v0.9.7...v0.9.8

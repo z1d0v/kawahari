@@ -30,6 +30,7 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.snapshotter.MapSnapshot
 import org.maplibre.android.snapshotter.MapSnapshotter
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
@@ -659,7 +660,7 @@ class MapLibreOffscreenLayer(
                     .withCameraPosition(cam)
                     .withLogo(false)
 
-                val snap = MapSnapshotter(appContext, options)
+                val snap = CleanMapSnapshotter(appContext, options)
                 snapshotter = snap
                 snap.start(
                     { result ->
@@ -812,6 +813,14 @@ class MapLibreOffscreenLayer(
         } catch (_: Exception) {
         }
         imageReader = null
+    }
+
+    private class CleanMapSnapshotter(
+        context: Context,
+        options: Options,
+    ) : MapSnapshotter(context, options) {
+        // OSM / OpenFreeMap copyright is credited in Settings -> About; keep the 864x320 TFT clutter-free.
+        override fun addOverlay(mapSnapshot: MapSnapshot) = Unit
     }
 
     private class OffscreenMapPresentation(

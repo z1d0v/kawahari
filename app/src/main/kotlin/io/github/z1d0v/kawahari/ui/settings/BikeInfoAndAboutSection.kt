@@ -243,6 +243,16 @@ internal fun AboutStudioSection(appVersion: String) {
             HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
             AboutMetaRow(label = "Map & routing", value = "MapLibre · OpenFreeMap · BRouter")
             HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            AboutMetaRow(
+                label = "Map data",
+                value = "© OpenStreetMap contributors",
+                accentValue = true,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    runCatching { uriHandler.openUri("https://www.openstreetmap.org/copyright") }
+                },
+            )
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
             AboutMetaRow(label = "License", value = "MIT")
         }
     }

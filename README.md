@@ -156,7 +156,7 @@ kawahari/
 
 ## Status & Roadmap
 
-Kawahari is currently at **`v0.10.0` (pre-1.0)** — an R8-optimized `16 MB` `arm64-v8a` Android build verified live on the 2024 Ninja H2 SX SE `864×320` TFT dash, ready for everyday walking & riding phone navigation and locked-pocket motorcycle mirroring.
+Kawahari is currently at **`v0.10.1` (pre-1.0)** — an R8-optimized `16 MB` `arm64-v8a` Android build verified live on the 2024 Ninja H2 SX SE `864×320` TFT dash, ready for everyday walking & riding phone navigation and locked-pocket motorcycle mirroring.
 
 **Works today**
 - Full map-first planning, live multilingual OSM + offline FTS5 search, Favorites/Home/Work, GPX import/export, Share-to-Kawahari, Saved Rides, and `+ Via` shaping

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -215,7 +216,8 @@ internal fun PlanSearchOverlay(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .statusBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         // Search Input Row + Settings Gear
@@ -233,7 +235,7 @@ internal fun PlanSearchOverlay(
                             pickingFavoriteSlot == "HOME" -> "Search or tap map for Home…"
                             pickingFavoriteSlot == "WORK" -> "Search or tap map for Work…"
                             selectedDestName.isNotBlank() -> selectedDestName
-                            else -> "Search towns, streets & places…"
+                            else -> "Search places & streets…"
                         },
                         fontFamily = KawahariFonts.Display,
                         color = when {
@@ -284,10 +286,10 @@ internal fun PlanSearchOverlay(
                     onOpenSettings()
                 },
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(15.dp))
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(16.dp))
                     .background(KawahariPalette.GlassSurface)
-                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(15.dp)),
+                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(16.dp)),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Settings,
@@ -298,40 +300,10 @@ internal fun PlanSearchOverlay(
             }
         }
 
-        // Active Search Dropdown
-        AnimatedVisibility(visible = searchOpen || pickingFavoriteSlot != null) {
-            PlanSearchDropdownCard(
-                searchQuery = searchQuery,
-                searchBusy = searchBusy,
-                searchResults = searchResults,
-                activeCategory = activeCategory,
-                pickingFavoriteSlot = pickingFavoriteSlot,
-                editingFavorites = editingFavorites,
-                origin = origin,
-                liveGps = liveGps,
-                placesMem = placesMem,
-                isFavoriteLocation = isFavoriteLocation,
-                onCancelFavoriteSlot = onCancelFavoriteSlot,
-                onSelectCategory = onSelectCategory,
-                onSelectPlace = onSelectPlace,
-                onToggleFavorite = onToggleFavorite,
-                onToggleEditFavorites = onToggleEditFavorites,
-                onPickFavoriteSlot = onPickFavoriteSlot,
-                onRouteToSavedPlace = onRouteToSavedPlace,
-                onWalkToParkedBike = onWalkToParkedBike,
-                onClearParkedBike = onClearParkedBike,
-                onLongPressFavorite = onLongPressFavorite,
-                onRemoveFavoriteId = onRemoveFavoriteId,
-                onSetHomeHere = onSetHomeHere,
-                onSetWorkHere = onSetWorkHere,
-                onClearHome = onClearHome,
-                onClearWork = onClearWork,
-                onClearRecents = onClearRecents,
-            )
-        }
-
-        // Utility Chips Row (when search is closed)
-        if (!searchOpen) {
+        // Utility Chips Row — shown only while Search is active (keeps idle homepage clean & unobstructed)
+        AnimatedVisibility(
+            visible = searchOpen && pickingFavoriteSlot == null && searchQuery.isEmpty() && activeCategory == null,
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -339,55 +311,52 @@ internal fun PlanSearchOverlay(
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(KawahariPalette.GlassSurface)
-                        .border(1.dp, if (audioStatus.isMuted) KawahariPalette.AmberAlert else KawahariPalette.HairlineBorder, CircleShape)
-                        .clickable {
+                        .background(if (showLoopPicker) KawahariPalette.KawasakiTint else KawahariPalette.GlassSurface)
+                        .border(1.dp, if (showLoopPicker) KawahariPalette.KawasakiBright else KawahariPalette.KawasakiGreen, CircleShape)
+                        .clickable(enabled = !routingBusy) {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleAudioPicker()
+                            onToggleLoopPicker()
                         }
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = when {
-                            audioStatus.isMuted -> Icons.AutoMirrored.Rounded.VolumeOff
-                            audioStatus.isBluetoothActive -> Icons.Rounded.BluetoothAudio
-                            else -> Icons.AutoMirrored.Rounded.VolumeUp
-                        },
-                        contentDescription = "Audio output",
-                        tint = if (audioStatus.isMuted) KawahariPalette.AmberAlert else KawahariPalette.KawasakiBright,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(audioStatus.activeLabel, fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
+                    Icon(Icons.Rounded.Loop, contentDescription = null, tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Loop", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.KawasakiBright)
                 }
 
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(if (showBusinesses) KawahariPalette.KawasakiTint else KawahariPalette.GlassSurface)
-                        .border(1.dp, if (showBusinesses) KawahariPalette.KawasakiGreen else KawahariPalette.HairlineBorder, CircleShape)
+                        .background(if (showSavedDrawer) KawahariPalette.KawasakiTint else KawahariPalette.GlassSurface)
+                        .border(1.dp, if (showSavedDrawer) KawahariPalette.KawasakiBright else KawahariPalette.HairlineBorder, CircleShape)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleBusinesses()
+                            onToggleSavedDrawer()
                         }
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        Icons.Rounded.Storefront,
-                        contentDescription = "Toggle businesses",
-                        tint = if (showBusinesses) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
-                        modifier = Modifier.size(14.dp),
-                    )
+                    Icon(Icons.Rounded.Bookmarks, contentDescription = null, tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = if (showBusinesses) "POIs ON" else "POIs OFF",
-                        fontFamily = KawahariFonts.Display,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (showBusinesses) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
-                    )
+                    Text("Saved (${savedRides.size})", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
+                }
+
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(KawahariPalette.GlassSurface)
+                        .border(1.dp, KawahariPalette.HairlineBorder, CircleShape)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onImportGpx()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = KawahariPalette.TextSecondary, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("GPX", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
                 }
 
                 // Park Bike / Walk Back to Parked Bike quick pill (1-tap Park & Walk bridge)
@@ -435,52 +404,55 @@ internal fun PlanSearchOverlay(
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(if (showSavedDrawer) KawahariPalette.KawasakiTint else KawahariPalette.GlassSurface)
-                        .border(1.dp, if (showSavedDrawer) KawahariPalette.KawasakiBright else KawahariPalette.HairlineBorder, CircleShape)
+                        .background(if (showBusinesses) KawahariPalette.KawasakiTint else KawahariPalette.GlassSurface)
+                        .border(1.dp, if (showBusinesses) KawahariPalette.KawasakiGreen else KawahariPalette.HairlineBorder, CircleShape)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleSavedDrawer()
+                            onToggleBusinesses()
                         }
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Rounded.Bookmarks, contentDescription = null, tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(14.dp))
+                    Icon(
+                        Icons.Rounded.Storefront,
+                        contentDescription = "Toggle businesses",
+                        tint = if (showBusinesses) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
+                        modifier = Modifier.size(14.dp),
+                    )
                     Spacer(Modifier.width(4.dp))
-                    Text("Saved (${savedRides.size})", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
-                }
-
-                Row(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(if (showLoopPicker) KawahariPalette.KawasakiTint else KawahariPalette.GlassSurface)
-                        .border(1.dp, if (showLoopPicker) KawahariPalette.KawasakiBright else KawahariPalette.KawasakiGreen, CircleShape)
-                        .clickable(enabled = !routingBusy) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleLoopPicker()
-                        }
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.Loop, contentDescription = null, tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Loop", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.KawasakiBright)
+                    Text(
+                        text = if (showBusinesses) "POIs ON" else "POIs OFF",
+                        fontFamily = KawahariFonts.Display,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (showBusinesses) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
+                    )
                 }
 
                 Row(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(KawahariPalette.GlassSurface)
-                        .border(1.dp, KawahariPalette.HairlineBorder, CircleShape)
+                        .border(1.dp, if (audioStatus.isMuted) KawahariPalette.AmberAlert else KawahariPalette.HairlineBorder, CircleShape)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onImportGpx()
+                            onToggleAudioPicker()
                         }
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = KawahariPalette.TextSecondary, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("GPX", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
+                    Icon(
+                        imageVector = when {
+                            audioStatus.isMuted -> Icons.AutoMirrored.Rounded.VolumeOff
+                            audioStatus.isBluetoothActive -> Icons.Rounded.BluetoothAudio
+                            else -> Icons.AutoMirrored.Rounded.VolumeUp
+                        },
+                        contentDescription = "Audio output",
+                        tint = if (audioStatus.isMuted) KawahariPalette.AmberAlert else KawahariPalette.KawasakiBright,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(audioStatus.activeLabel, fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
                 }
 
                 if (selectedDestPoint != null) {
@@ -513,6 +485,63 @@ internal fun PlanSearchOverlay(
                     }
                 }
             }
+        }
+
+        // Single exit chip only while actively dropping via points on the map
+        AnimatedVisibility(visible = !searchOpen && addViaMode && selectedDestPoint != null) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(KawahariPalette.KawasakiBright)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleAddVia()
+                    }
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.AddLocationAlt, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = if (viaCount == 0) "TAP MAP TO ADD VIA  •  DONE" else "VIA POINTS ($viaCount)  •  DONE",
+                    fontFamily = KawahariFonts.Display,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.Black,
+                )
+            }
+        }
+
+        // Active Search Dropdown
+        AnimatedVisibility(visible = searchOpen || pickingFavoriteSlot != null) {
+            PlanSearchDropdownCard(
+                searchQuery = searchQuery,
+                searchBusy = searchBusy,
+                searchResults = searchResults,
+                activeCategory = activeCategory,
+                pickingFavoriteSlot = pickingFavoriteSlot,
+                editingFavorites = editingFavorites,
+                origin = origin,
+                liveGps = liveGps,
+                placesMem = placesMem,
+                isFavoriteLocation = isFavoriteLocation,
+                onCancelFavoriteSlot = onCancelFavoriteSlot,
+                onSelectCategory = onSelectCategory,
+                onSelectPlace = onSelectPlace,
+                onToggleFavorite = onToggleFavorite,
+                onToggleEditFavorites = onToggleEditFavorites,
+                onPickFavoriteSlot = onPickFavoriteSlot,
+                onRouteToSavedPlace = onRouteToSavedPlace,
+                onWalkToParkedBike = onWalkToParkedBike,
+                onClearParkedBike = onClearParkedBike,
+                onLongPressFavorite = onLongPressFavorite,
+                onRemoveFavoriteId = onRemoveFavoriteId,
+                onSetHomeHere = onSetHomeHere,
+                onSetWorkHere = onSetWorkHere,
+                onClearHome = onClearHome,
+                onClearWork = onClearWork,
+                onClearRecents = onClearRecents,
+            )
         }
 
         // Automatic Border-Arrival Offline Pack Nudge (with live progress bar!)

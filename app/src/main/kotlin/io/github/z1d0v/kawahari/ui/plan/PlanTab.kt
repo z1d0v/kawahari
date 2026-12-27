@@ -1,5 +1,6 @@
 package io.github.z1d0v.kawahari.ui.plan
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -246,7 +247,7 @@ fun PlanTab(
 
     val mapControlsBottomPad by animateDpAsState(
         targetValue = when {
-            !hasActiveSheet -> 72.dp
+            !hasActiveSheet -> 16.dp
             previewPlace != null -> 182.dp
             !hasPlanningSheet && activeRideRoute != null -> 208.dp
             sheetCollapsed -> 96.dp
@@ -254,6 +255,31 @@ fun PlanTab(
         },
         label = "controls-pad",
     )
+
+    BackHandler(
+        enabled = searchOpen ||
+            pickingFavoriteSlot != null ||
+            showSavedDrawer ||
+            showAudioPicker ||
+            showLoopPicker ||
+            previewPlace != null ||
+            addViaMode,
+    ) {
+        when {
+            searchOpen || pickingFavoriteSlot != null -> {
+                editingFavorites = false
+                pickingFavoriteSlot = null
+                closeSearch(clearText = true)
+            }
+            showSavedDrawer || showAudioPicker || showLoopPicker -> {
+                showSavedDrawer = false
+                showAudioPicker = false
+                showLoopPicker = false
+            }
+            addViaMode -> addViaMode = false
+            previewPlace != null -> clearPreviewState()
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         // 1. Interactive full-bleed MapLibre map (shows planned OR active route line + 60 FPS compass cone!)
@@ -279,8 +305,11 @@ fun PlanTab(
                     savePickedFavoriteSlot(slot, picked)
                     return@InteractiveRouteMap
                 }
-                if (searchOpen) {
+                if (searchOpen || showSavedDrawer || showAudioPicker || showLoopPicker) {
                     closeSearch(clearText = false)
+                    showSavedDrawer = false
+                    showAudioPicker = false
+                    showLoopPicker = false
                     return@InteractiveRouteMap
                 }
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -301,12 +330,16 @@ fun PlanTab(
                 closeSearch(clearText = false)
                 showSavedDrawer = false
                 showAudioPicker = false
+                showLoopPicker = false
                 beginPinPreview(picked)
             },
             onFavoriteTap = { tappedFav ->
                 val fav = tappedFav.place
-                if (searchOpen) {
+                if (searchOpen || showSavedDrawer || showAudioPicker || showLoopPicker) {
                     closeSearch(clearText = false)
+                    showSavedDrawer = false
+                    showAudioPicker = false
+                    showLoopPicker = false
                     return@InteractiveRouteMap
                 }
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -363,9 +396,15 @@ fun PlanTab(
                 searchQuery = q
                 searchOpen = true
                 showSavedDrawer = false
+                showAudioPicker = false
                 showLoopPicker = false
             },
-            onOpenSearch = { searchOpen = true },
+            onOpenSearch = {
+                searchOpen = true
+                showSavedDrawer = false
+                showAudioPicker = false
+                showLoopPicker = false
+            },
             onCloseSearch = {
                 editingFavorites = false
                 pickingFavoriteSlot = null
@@ -386,7 +425,10 @@ fun PlanTab(
             onPickFavoriteSlot = { slot -> pickingFavoriteSlot = slot },
             onRouteToSavedPlace = { saved -> startRouteTo(saved.name, saved.location, saved.subtitle) },
             onWalkToParkedBike = { parked -> startRouteTo("Parked Bike", parked.location, parked.subtitle, travelMode = TravelMode.WALK) },
-            onParkBikeHere = { controller.parkBikeHere(speak = true) },
+            onParkBikeHere = {
+                controller.parkBikeHere(speak = true)
+                closeSearch(clearText = false)
+            },
             onClearParkedBike = { controller.clearParkedBike() },
             onLongPressFavorite = { tappedFav -> managingFavorite = tappedFav },
             onRemoveFavoriteId = { id -> container.placesStore.removeFavorite(id) },
@@ -406,7 +448,9 @@ fun PlanTab(
             onClearWork = { container.placesStore.clearWork() },
             onClearRecents = { container.placesStore.clearRecents() },
             onToggleAudioPicker = {
-                showAudioPicker = !showAudioPicker
+                val next = !showAudioPicker
+                closeSearch(clearText = false)
+                showAudioPicker = next
                 showSavedDrawer = false
                 showLoopPicker = false
             },
@@ -417,12 +461,16 @@ fun PlanTab(
             onTestVoice = { controller.voiceGuidance.speak("In 300 meters, turn right.") },
             onToggleBusinesses = { controller.updatePreferences { it.copy(showBusinesses = !it.showBusinesses) } },
             onToggleSavedDrawer = {
-                showSavedDrawer = !showSavedDrawer
+                val next = !showSavedDrawer
+                closeSearch(clearText = false)
+                showSavedDrawer = next
                 showAudioPicker = false
                 showLoopPicker = false
             },
             onToggleLoopPicker = {
-                showLoopPicker = !showLoopPicker
+                val next = !showLoopPicker
+                closeSearch(clearText = false)
+                showLoopPicker = next
                 showSavedDrawer = false
                 showAudioPicker = false
             },
@@ -431,8 +479,15 @@ fun PlanTab(
                 sheetCollapsed = false
                 planner.computeQuickLoop(origin = origin, targetDistanceKm = distKm, headingDegrees = headingDeg, directionLabel = dirLabel)
             },
-            onImportGpx = { gpxPicker.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "*/*")) },
-            onToggleAddVia = { addViaMode = !addViaMode },
+            onImportGpx = {
+                closeSearch(clearText = false)
+                gpxPicker.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "*/*"))
+            },
+            onToggleAddVia = {
+                val next = !addViaMode
+                if (next) closeSearch(clearText = false)
+                addViaMode = next
+            },
             onDownloadBorderRegion = { reg -> scope.launch { container.mapPackDownloader.downloadRegion(reg) } },
             onCancelDownload = { container.mapPackDownloader.cancelActiveDownload() },
             onDismissBorderRegion = { id -> dismissedBorderRegionId = id },
@@ -450,11 +505,9 @@ fun PlanTab(
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
-        // 3. Bottom Area: Idle Pill, Map-Tap/Long-Press Place Preview Card, Active Ride HUD, or Route Command Sheet
+        // 3. Bottom Area: Map-Tap/Long-Press Place Preview Card, Active Ride HUD, or Route Command Sheet
         val activePreview = previewPlace
-        if (!hasActiveSheet) {
-            PlanIdleHintPill(modifier = Modifier.align(Alignment.BottomCenter))
-        } else if (activePreview != null) {
+        if (activePreview != null) {
             PlanPlacePreviewModal(
                 container = container,
                 place = activePreview,
@@ -493,7 +546,7 @@ fun PlanTab(
                 },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
-        } else {
+        } else if (hasPlanningSheet) {
             RouteCommandBottomSheet(
                 routingState = routingState,
                 origin = origin,

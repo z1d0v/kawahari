@@ -16,8 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Loop
@@ -315,30 +315,14 @@ internal fun PlanTopReadabilityVignette(modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(132.dp)
-            .background(Brush.verticalGradient(listOf(KawahariPalette.VoidBlack.copy(alpha = 0.88f), Color.Transparent))),
+            .background(
+                Brush.verticalGradient(
+                    listOf(KawahariPalette.VoidBlack.copy(alpha = 0.72f), Color.Transparent),
+                ),
+            )
+            .statusBarsPadding()
+            .height(74.dp),
     )
-}
-
-@Composable
-internal fun PlanIdleHintPill(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .padding(bottom = 14.dp)
-            .clip(CircleShape)
-            .background(KawahariPalette.GlassSurface)
-            .border(1.dp, KawahariPalette.HairlineBorder, CircleShape)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    ) {
-        Text(
-            text = "LONG-PRESS MAP TO PIN  •  PINCH TO ZOOM",
-            fontFamily = KawahariFonts.Display,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 1.1.sp,
-            color = KawahariPalette.TextSecondary,
-        )
-    }
 }
 
 @Composable

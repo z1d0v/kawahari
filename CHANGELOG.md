@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.10.4] - 2026-12-27
+
+### Improved
+
+- **Cleaner, edge-to-edge homepage (`MainActivity`, `PlanTab`, `PlanSearchOverlay`, `PlanDialogs`):**
+  - Removed the double status-bar top inset (`Scaffold` default `WindowInsets.systemBars` stacked with `.statusBarsPadding()`) and enabled true edge-to-edge rendering so the map extends smoothly behind the translucent status bar with the search bar sitting tightly below it.
+  - Removed the bottom `"LONG-PRESS MAP TO PIN • PINCH TO ZOOM"` hint pill and lowered the right-edge zoom/GPS buttons to sit comfortably in the corner.
+  - Moved the utility pills row (`Loop`, `Saved`, `GPX`, `Park Bike`, `POIs`, `Audio`, `+ Via`) so it only appears when Search is active (and collapses automatically as you type), leaving the idle homepage completely uncluttered.
+  - Added system Back handling to dismiss active search, drawers, or place previews cleanly back to the map.
+
 ## [0.10.3] - 2026-12-27
 
 ### Added

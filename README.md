@@ -27,7 +27,7 @@ Kawahari is built around three goals:
 | **Share Pins from Google Maps / Waze** | ✅ | ❌ | ✅ |
 | **Zero Ads, Zero Tracking, Open Source** | ✅ | ❌ | ❌ |
 
-> **Unofficial & Read-Only Safe:** Kawahari is an independent open-source project, not affiliated with or endorsed by Kawasaki or Bosch. By construction, **no bike write opcodes exist anywhere in the codebase** (enforced by unit tests), and your bike's VIN is never stored, logged, or transmitted.
+> **Unofficial & ECU Read-Only Safe:** Kawahari is an independent open-source project, not affiliated with or endorsed by Kawasaki or Bosch. Powertrain, riding-mode, and KECS suspension write opcodes (`0x00060000`) **do not exist anywhere in the codebase** (enforced by CI unit tests), optional clock/date sync (`0x000D0000`) is off by default and strictly stationary + field-validated, and your bike's VIN is never stored, logged, or transmitted.
 
 ---
 
@@ -56,7 +56,7 @@ Kawahari is built around three goals:
 - **Rally Pace-Notes, Speed Cameras & Fuel Guardian:** Real-time hairpin & sharp-bend curve warnings on the TFT dash, directional OSM speed-camera alerts, H2 SX 19 L tank range monitoring, and 1-click handlebar pit-stop routing.
 - **Glove-Friendly Handlebar Controls & Helmet Intercom:** Left-bar quick actions (`Detour +2 km`, `Fuel along route`, `Skip waypoint`, `Voice mute`, `Dash theme`), live Bluetooth intercom audio output selector (`Auto` / `Helmet BT` / `Speaker` / `Muted`), and a 300 ms silent lead-in so Cardo/Sena never clips the first word.
 - **Standalone Phone Live Ride View & High-Precision Ride Recorder:** Full-screen 3D heading-up phone navigation mode, plus optional auto-recording (`> 10 km/h`) with lean-angle/speed mini-map summaries, optional uncompressed CSV/GPX telemetry logs, and automatic 500 m home privacy trim on GPX export.
-- **Read-Only Bike Info:** Displays odometer, maintenance reminders, battery voltage, coolant temperature, ECU fault codes, dash model, hardware part number, and mySPIN version gathered directly from the bike (never VIN).
+- **Persisted Mode, Powertrain, KECS & Bike Info (Zero VIN):** Displays and retains the last synced Riding Mode (`Sport`/`Road`/`Rain`/`Rider`), Power, KTRC, KQS, KEBC, KECS electronic suspension/preload/damping, odometer, dash clock, shift lamp, TPMS tyre pressures, service reminders, battery voltage, coolant/boost temp, and ECU fault codes even when the bike is off — plus an optional stationary-only **Auto-Sync Bike Clock & Date** toggle.
 
 ---
 
@@ -172,8 +172,8 @@ Kawahari is currently at **`v0.10.3` (pre-1.0)** — an R8-optimized `16 MB` `ar
 
 ## FAQ, Privacy & Safety
 
-**Can Kawahari accidentally change my bike's ECU or dash settings?**  
-**No.** Write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) do not exist in `:dash:link`, and `ReadOnlySafetyTest` fails CI if any write command is ever introduced.
+**Can Kawahari accidentally change my bike's ECU, riding mode, or KECS settings?**  
+**No.** Riding-mode, powertrain, and KECS suspension write opcodes (`0x00060000`) and mail-icon writes (`0x01000000`) do not exist in `:dash:link`, enforced by `ReadOnlySafetyTest` in CI. Optional clock/date sync (`0x000D0000`) is **off by default**, runs only when stationary (`0 km/h`) after validating a fresh dash read, and preserves all units, formats, and shift-lamp settings byte-for-byte.
 
 **What leaves my phone?**  
 When offline packs are installed, **nothing** is required for routing, maps, search, or speed cameras. When online and local packs aren't installed yet, map tiles stream from OpenFreeMap and live search queries OpenStreetMap Nominatim / Open-Meteo. Ride logs, favorites, and bike info stay strictly local on your device (and VIN is never stored).

@@ -105,8 +105,47 @@ data class ArrivalFuelEstimate(
 )
 
 /**
- * Read-only bike summary gathered from Kawasaki mySPIN 2.0.9 handshake & OEM replies
- * (INFO, SERVICE, STATUS, IDENTITY, LIVE_DATA).
+ * Persisted read-only snapshot of Ninja H2 SX / SE Riding Mode, Powertrain & KECS suspension
+ * setup decoded from mySPIN OEM RIDING_SETTINGS (0x00070000).
+ */
+data class BikeRidingSetup(
+    val ridingMode: String? = null,
+    val powerMode: String? = null,
+    val ktrcLevel: String? = null,
+    val kqsEnabled: String? = null,
+    val kebcMode: String? = null,
+    val kecsMode: String? = null,
+    val kecsPreload: String? = null,
+    val kecsLoadAdjust: String? = null,
+    val frontCompression: String? = null,
+    val frontRebound: String? = null,
+    val rearCompression: String? = null,
+    val rearRebound: String? = null,
+    val riderLoadMode: String? = null,
+) {
+    val hasAnyData: Boolean
+        get() = ridingMode != null ||
+            powerMode != null ||
+            ktrcLevel != null ||
+            kqsEnabled != null ||
+            kebcMode != null ||
+            kecsMode != null ||
+            kecsPreload != null
+
+    val hasKecsData: Boolean
+        get() = kecsMode != null ||
+            kecsPreload != null ||
+            kecsLoadAdjust != null ||
+            frontCompression != null ||
+            frontRebound != null ||
+            rearCompression != null ||
+            rearRebound != null ||
+            riderLoadMode != null
+}
+
+/**
+ * Bike summary gathered from Kawasaki mySPIN 2.0.9 handshake & OEM replies
+ * (INFO, SERVICE, STATUS, IDENTITY, LIVE_DATA, RIDING_SETTINGS, GENERAL_SETTINGS).
  * Privacy invariant: VIN is NEVER stored, cached, or displayed.
  */
 data class BikeProfileInfo(
@@ -116,12 +155,27 @@ data class BikeProfileInfo(
     val odometerKm: Int? = null,
     val batteryVoltage: Float? = null,
     val coolantTempC: Int? = null,
+    val boostTempC: Int? = null,
+    val tyreFrontRaw: Int? = null,
+    val tyreRearRaw: Int? = null,
+    val tyreUnitCode: Int? = null,
+    val maxLeanLeftDeg: Int? = null,
+    val maxLeanRightDeg: Int? = null,
     val fuelBars: Int? = null,
     val estimatedRangeKm: Int? = null,
     val serviceReminderText: String? = null,
+    val dashClockText: String? = null,
+    val clockSyncStatus: String? = null,
+    val shiftLampRpmText: String? = null,
+    val ridingSetup: BikeRidingSetup = BikeRidingSetup(),
     val faultCodes: List<Int> = emptyList(),
     val lastSyncedAtMs: Long = 0L,
 ) {
     val hasAnyData: Boolean
-        get() = lastSyncedAtMs > 0L || odometerKm != null || dashModel != null || partNumber != null
+        get() = lastSyncedAtMs > 0L ||
+            odometerKm != null ||
+            dashModel != null ||
+            partNumber != null ||
+            ridingSetup.hasAnyData ||
+            dashClockText != null
 }

@@ -315,6 +315,10 @@ class DirectBikeLinkClient(
 
     override fun sendFrame(jpegBytes: ByteArray, length: Int): Long = tcpClient.sendFrame(jpegBytes, length)
 
+    fun setAutoSyncBikeClock(enabled: Boolean) {
+        tcpClient.autoSyncBikeClock = enabled
+    }
+
     fun logDiagnostic(line: String) = appendDiag(line)
 
     private fun stopAllLocked() {

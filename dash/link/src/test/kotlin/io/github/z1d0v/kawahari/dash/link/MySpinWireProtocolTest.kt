@@ -357,4 +357,48 @@ class MySpinWireProtocolTest {
             dashThread.join(2_000L)
         }
     }
+
+    @Test
+    fun parseRidingSetupDecodesH2SxSeModePowertrainAndKecsSuspension() {
+        val fields = IntArray(16).apply {
+            this[0] = 3  // KTRC = 2
+            this[1] = 1  // Power = Full
+            this[2] = 2  // KQS = On
+            this[3] = 3  // KEBC = Light
+            this[4] = 8  // Load adjust = +2 (8 - 6)
+            this[5] = 2  // Rear preload = Rider + Luggage
+            this[6] = 4  // Riding mode = Rider
+            this[7] = 1  // KECS = Hard
+            this[8] = 7  // Front comp = +1
+            this[9] = 6  // Front reb = 0
+            this[10] = 5 // Rear comp = -1
+            this[11] = 6 // Rear reb = 0
+            this[12] = 1 // Solo
+        }
+        val payload = ByteBuffer.allocate(64).order(ByteOrder.LITTLE_ENDIAN).apply {
+            fields.forEach { putInt(it) }
+        }.array()
+
+        val setup = DashProtocol.parseRidingSetup(payload)
+        assertNotNull(setup)
+        assertEquals("Rider", setup!!.ridingMode)
+        assertEquals("Full", setup.powerMode)
+        assertEquals("2", setup.ktrcLevel)
+        assertEquals("On", setup.kqsEnabled)
+        assertEquals("Light", setup.kebcMode)
+        assertEquals("Hard", setup.kecsMode)
+        assertEquals("Rider + Luggage", setup.kecsPreload)
+        assertEquals("+2", setup.kecsLoadAdjust)
+        assertEquals("+1", setup.frontCompression)
+        assertEquals("0", setup.frontRebound)
+        assertEquals("-1", setup.rearCompression)
+        assertEquals("0", setup.rearRebound)
+        assertEquals("Solo", setup.riderLoadMode)
+        assertTrue(setup.hasKecsData)
+
+        assertEquals("8,000 rpm", DashProtocol.formatShiftLampRpm(21))
+        assertEquals("Off", DashProtocol.formatShiftLampRpm(0))
+        val gs = intArrayOf(1, 2, 27, 12, 2026, 14, 26, 0, 1, 0, 0, 21)
+        assertEquals("2026-12-27 14:26", DashProtocol.formatDashClock(gs))
+    }
 }

@@ -31,5 +31,6 @@ data class RiderPreferences(
     val routeLineColor: RouteLineColor = RouteLineColor.BLUE,
     val dashChromeMode: DashChromeMode = DashChromeMode.VIEWPORT_NO_CHROME,
     val showBusinesses: Boolean = true,
+    val autoSyncBikeClock: Boolean = false,
     val showDeveloperBench: Boolean = false,
 )

@@ -95,6 +95,7 @@ import io.github.z1d0v.kawahari.service.BikeCompanionHelper
 import io.github.z1d0v.kawahari.service.RideForegroundService
 import io.github.z1d0v.kawahari.ui.common.AudioOutputQuickCard
 import io.github.z1d0v.kawahari.ui.common.RideSummaryCard
+import io.github.z1d0v.kawahari.ui.settings.BikeSetupCard
 import io.github.z1d0v.kawahari.ui.theme.KawahariFonts
 import io.github.z1d0v.kawahari.ui.theme.KawahariLogoMark
 import io.github.z1d0v.kawahari.ui.theme.KawahariPalette
@@ -162,6 +163,7 @@ fun CockpitTab(
 
     val state by controller.state.collectAsState()
     val prefs by controller.prefs.collectAsState()
+    val bikeInfo by controller.bikeInfo.collectAsState()
     val preview by controller.framePipeline.previewBitmap.collectAsState()
     val metrics by controller.framePipeline.metrics.collectAsState()
     val spikeSample by controller.spikeLogger.sample.collectAsState()
@@ -606,15 +608,16 @@ fun CockpitTab(
             }
 
             // 4. Sculpted H2 SX 864x320 TFT Mirror Bezel
+            val activeColors = KawahariPalette.current
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Brush.verticalGradient(listOf(Color(0xFF1A242D), Color(0xFF070A0D))))
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Brush.verticalGradient(listOf(activeColors.cardTop, Color(0xFF070A0D))))
                     .border(
-                        1.5.dp,
-                        Brush.verticalGradient(listOf(KawahariPalette.KawasakiBright.copy(alpha = 0.75f), Color(0xFF1A2820))),
-                        RoundedCornerShape(20.dp),
+                        1.dp,
+                        Brush.verticalGradient(listOf(activeColors.cardBorderTop, KawahariPalette.HairlineBorder)),
+                        RoundedCornerShape(12.dp),
                     )
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp),
@@ -716,7 +719,13 @@ fun CockpitTab(
                 )
             }
 
-            // 6. Quick Dash Theme Selector
+            // 6. Last-Synced Mode, Powertrain & KECS Electronic Suspension Status (persisted when bike is off)
+            BikeSetupCard(
+                bikeInfo = bikeInfo,
+                isLive = isConnected,
+            )
+
+            // 7. Quick Dash Theme Selector
             MachinedCard {
                 SectionLabel("Dash Theme (Pocket-Safe Auto Solar)")
                 SegmentedPillRow(

@@ -27,6 +27,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Calendar
 import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -77,10 +78,20 @@ class DashTcpClient : DashLinkClient {
     @Volatile
     private var lastScreenId: Int = 0
 
+    @Volatile
+    var autoSyncBikeClock: Boolean = false
+
+    @Volatile
+    private var lastGeneralSettingsFields: IntArray? = null
+
+    @Volatile
+    private var lastGeneralSettingsResult: Int? = null
+
     private var sessionJob: Job? = null
     private var pingJob: Job? = null
     private var oemBootstrapJob: Job? = null
     private val oemStarted = AtomicBoolean(false)
+    private val clockSyncAttemptedThisSession = AtomicBoolean(false)
     private val oemReplyLock = Any()
     private var oemExpectedReplies: IntArray = IntArray(0)
     private var oemPendingReply: CompletableDeferred<Int>? = null
@@ -165,6 +176,9 @@ class DashTcpClient : DashLinkClient {
         compression = DashProtocol.COMPRESSION_JPEG
         lastScreenId = 0
         oemStarted.set(false)
+        clockSyncAttemptedThisSession.set(false)
+        lastGeneralSettingsFields = null
+        lastGeneralSettingsResult = null
         pingCounter.set(1L)
 
         val out = sock.getOutputStream()
@@ -387,9 +401,10 @@ class DashTcpClient : DashLinkClient {
     }
 
     /**
-     * Strict 1-in-flight read-only OEM request-reply scheduler matching Bosch mySPIN timing:
+     * Strict 1-in-flight OEM request-reply scheduler matching Bosch mySPIN timing:
      * waits for each command's reply (or 2.5 s timeout) before sending the next command,
-     * then periodically polls INFO (fuel bars, range, avg fuel, odometer) and STATUS every 30 s.
+     * reads riding mode/powertrain/KECS & general settings, optionally performs guarded
+     * clock-only sync when stationary, and periodically refreshes INFO, STATUS & RIDING_SETTINGS.
      */
     private suspend fun triggerReadOnlyOemBootstrapOnce(out: OutputStream, onLog: (String) -> Unit) {
         if (!oemStarted.compareAndSet(false, true)) return
@@ -400,15 +415,17 @@ class DashTcpClient : DashLinkClient {
                 ReadOnlyOemCommand.READ_STATUS,
                 ReadOnlyOemCommand.READ_IDENTITY,
                 ReadOnlyOemCommand.READ_SERVICE,
+                ReadOnlyOemCommand.READ_RIDING_SETTINGS,
                 ReadOnlyOemCommand.READ_GENERAL_SETTINGS,
             )
             for (cmd in initialSequence) {
                 sendOemAndAwaitReply(out, cmd)
                 delay(150L)
             }
-            onLog("Read-only OEM bootstrap complete")
+            maybeSyncBikeClock(out, onLog)
+            onLog("OEM bootstrap complete")
 
-            // Keep fuel bars, range & battery voltage fresh every 30 s while riding
+            // Keep fuel bars, range, battery voltage & riding/KECS setup fresh every 30 s
             while (scope.isActive && outputStream === out) {
                 delay(INFO_POLL_INTERVAL_MS)
                 if (outputStream !== out) break
@@ -416,10 +433,93 @@ class DashTcpClient : DashLinkClient {
                 delay(150L)
                 if (outputStream !== out) break
                 sendOemAndAwaitReply(out, ReadOnlyOemCommand.READ_STATUS)
+                delay(150L)
+                if (outputStream !== out) break
+                sendOemAndAwaitReply(out, ReadOnlyOemCommand.READ_RIDING_SETTINGS)
+                if (autoSyncBikeClock && !clockSyncAttemptedThisSession.get() && lastTelemetry.wheelSpeedKmh < 3) {
+                    delay(150L)
+                    if (outputStream !== out) break
+                    sendOemAndAwaitReply(out, ReadOnlyOemCommand.READ_GENERAL_SETTINGS)
+                    maybeSyncBikeClock(out, onLog)
+                }
             }
         } catch (ce: CancellationException) {
             throw ce
         } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Opt-in, stationary-only, clock-only sync via SET_GENERAL_SETTINGS (0x000D0000).
+     * Never modifies riding settings, units, formats, or shift-lamp RPM.
+     */
+    private suspend fun maybeSyncBikeClock(out: OutputStream, onLog: (String) -> Unit) {
+        val fields = lastGeneralSettingsFields ?: return
+        val now = Calendar.getInstance()
+        if (!DashProtocol.isValidGeneralSettings(fields)) {
+            onLog("Clock sync skipped: GENERAL_SETTINGS fields outside expected bounds ${fields.contentToString()}")
+            _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Skipped (unexpected format)")
+            return
+        }
+        val differs = DashProtocol.clockDiffersFromPhone(fields, now)
+        if (!differs) {
+            _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "In sync")
+            return
+        }
+        if (!autoSyncBikeClock) {
+            _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Differs from phone (auto-sync off)")
+            return
+        }
+        if (lastTelemetry.wheelSpeedKmh >= 3) {
+            onLog("Clock sync deferred: bike moving (${lastTelemetry.wheelSpeedKmh} km/h)")
+            _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Waiting for 0 km/h")
+            return
+        }
+        if (!clockSyncAttemptedThisSession.compareAndSet(false, true)) return
+
+        val writeEnvelope = DashProtocol.encodeClockOnlyGeneralSettings(fields, now) ?: return
+        lastGeneralSettingsResult = null
+        val deferred = CompletableDeferred<Int>()
+        synchronized(oemReplyLock) {
+            oemExpectedReplies = intArrayOf(IncomingOemReply.GENERAL_SETTINGS_RESULT)
+            oemPendingReply = deferred
+        }
+        onLog("Clock sync -> updating H2 SX clock & date to phone time")
+        sendPacketLocked(out, DashProtocol.MSG_OEM_DATA, writeEnvelope)
+        val ackCmd = withTimeoutOrNull(OEM_REPLY_TIMEOUT_MS) { deferred.await() }
+        synchronized(oemReplyLock) {
+            if (oemPendingReply === deferred) {
+                oemPendingReply = null
+                oemExpectedReplies = IntArray(0)
+            }
+        }
+
+        val resultCode = lastGeneralSettingsResult
+        when {
+            ackCmd == null -> {
+                onLog("Clock sync: dash did not reply")
+                _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "No reply from dash")
+            }
+            resultCode == 0 -> {
+                delay(300L)
+                sendOemAndAwaitReply(out, ReadOnlyOemCommand.READ_GENERAL_SETTINGS)
+                val verified = lastGeneralSettingsFields?.let { !DashProtocol.clockDiffersFromPhone(it, Calendar.getInstance()) } == true
+                val label = if (verified) "Synced to phone" else "Applied (check TFT)"
+                onLog("Clock sync OK: $label")
+                _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = label, lastSyncedAtMs = System.currentTimeMillis())
+            }
+            resultCode == 1 -> {
+                onLog("Clock sync declined: dash reported wrong state (code 1)")
+                _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Declined (wrong state)")
+            }
+            resultCode == 2 -> {
+                onLog("Clock sync rejected: dash reported bad data (code 2)")
+                _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Rejected (bad data)")
+            }
+            else -> {
+                onLog("Clock sync finished (code=${resultCode ?: "?"})")
+                _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Result code ${resultCode ?: "?"}")
+            }
         }
     }
 
@@ -449,8 +549,8 @@ class DashTcpClient : DashLinkClient {
         ReadOnlyOemCommand.READ_INFO -> intArrayOf(IncomingOemReply.INFO)
         ReadOnlyOemCommand.READ_SERVICE -> intArrayOf(IncomingOemReply.SERVICE)
         ReadOnlyOemCommand.READ_STATUS -> intArrayOf(IncomingOemReply.STATUS)
-        ReadOnlyOemCommand.READ_GENERAL_SETTINGS -> intArrayOf(IncomingOemReply.GENERAL_SETTINGS, 0x000F0000)
-        ReadOnlyOemCommand.READ_RIDING_SETTINGS -> intArrayOf(IncomingOemReply.RIDING_SETTINGS, 0x00090000)
+        ReadOnlyOemCommand.READ_GENERAL_SETTINGS -> intArrayOf(IncomingOemReply.GENERAL_SETTINGS, IncomingOemReply.GENERAL_SETTINGS_RESULT)
+        ReadOnlyOemCommand.READ_RIDING_SETTINGS -> intArrayOf(IncomingOemReply.RIDING_SETTINGS, IncomingOemReply.RIDING_SETTINGS_ERROR)
         ReadOnlyOemCommand.READ_IDENTITY -> intArrayOf(IncomingOemReply.IDENTITY)
     }
 
@@ -521,22 +621,25 @@ class DashTcpClient : DashLinkClient {
         val slice = data.copyOfRange(12, 12 + len)
         val now = System.currentTimeMillis()
 
-        // Complete any pending sequential OEM request awaiting this command
-        synchronized(oemReplyLock) {
-            if (oemPendingReply != null && cmd in oemExpectedReplies) {
-                oemPendingReply?.complete(cmd)
-            }
-        }
-
         when (cmd) {
             IncomingOemReply.LIVE_DATA -> {
                 if (len >= 33 * 4) {
+                    val lb = ByteBuffer.wrap(slice).order(ByteOrder.LITTLE_ENDIAN)
+                    val fields = IntArray(33) { lb.int }
+                    val boostTemp = fields[3].takeIf { it in -30..180 }
+                    val tyreFront = fields[4].takeIf { it in 10..600 }
+                    val tyreRear = fields[5].takeIf { it in 10..600 }
+                    val tyreUnit = fields[32].takeIf { it in 0..4 }
                     DashProtocol.parseLiveData(slice, lastTelemetry, now)?.let { live ->
                         lastTelemetry = live
                         _telemetry.tryEmit(live)
                         _bikeInfo.value = _bikeInfo.value.copy(
                             odometerKm = live.odometerKm ?: _bikeInfo.value.odometerKm,
                             coolantTempC = live.coolantTempC ?: _bikeInfo.value.coolantTempC,
+                            boostTempC = boostTemp ?: _bikeInfo.value.boostTempC,
+                            tyreFrontRaw = tyreFront ?: _bikeInfo.value.tyreFrontRaw,
+                            tyreRearRaw = tyreRear ?: _bikeInfo.value.tyreRearRaw,
+                            tyreUnitCode = tyreUnit ?: _bikeInfo.value.tyreUnitCode,
                             fuelBars = if (live.hasFuelReading) live.fuelBars else _bikeInfo.value.fuelBars,
                             estimatedRangeKm = if (live.hasFuelReading) live.estimatedRangeKm else _bikeInfo.value.estimatedRangeKm,
                             lastSyncedAtMs = now,
@@ -546,17 +649,21 @@ class DashTcpClient : DashLinkClient {
             }
 
             IncomingOemReply.INFO -> {
-                // 12 x int32: i0=odometer, i3=avgMileage*0.1, i7=range (1023 = unknown), i9=fuelBars (0..6)
+                // 12 x int32: i0=odometer, i3=avgMileage*0.1, i4/i5=maxLean L/R, i7=range (1023=unknown), i9=fuelBars (0..6)
                 if (len >= 40) {
                     val ib = ByteBuffer.wrap(slice).order(ByteOrder.LITTLE_ENDIAN)
                     val ints = IntArray(len / 4) { ib.int }
                     val odo = ints[0].takeIf { it in 1..999_999 }
                     val avgCons = ints[3].takeIf { it in 1..400 }?.let { it * 0.1f }
+                    val leanL = ints[4].takeIf { it in 1..75 }
+                    val leanR = ints[5].takeIf { it in 1..75 }
                     val range = ints[7].takeIf { it in 1..999 } // 1023 = unknown right after ignition
                     val bars = ints[9].takeIf { it in 0..6 }
                     onLog("OEM INFO: fuel=${bars ?: "?"}/6, range=${range ?: "?"}km, odo=${odo ?: "?"}km")
                     _bikeInfo.value = _bikeInfo.value.copy(
                         odometerKm = odo ?: _bikeInfo.value.odometerKm,
+                        maxLeanLeftDeg = leanL ?: _bikeInfo.value.maxLeanLeftDeg,
+                        maxLeanRightDeg = leanR ?: _bikeInfo.value.maxLeanRightDeg,
                         fuelBars = bars ?: _bikeInfo.value.fuelBars,
                         estimatedRangeKm = range ?: _bikeInfo.value.estimatedRangeKm,
                         lastSyncedAtMs = now,
@@ -572,6 +679,40 @@ class DashTcpClient : DashLinkClient {
                         )
                         _telemetry.tryEmit(lastTelemetry)
                     }
+                }
+            }
+
+            IncomingOemReply.RIDING_SETTINGS -> {
+                DashProtocol.parseRidingSetup(slice)?.let { setup ->
+                    onLog(
+                        "OEM RIDING: mode=${setup.ridingMode ?: "?"}, pwr=${setup.powerMode ?: "?"}, " +
+                            "ktrc=${setup.ktrcLevel ?: "?"}, kqs=${setup.kqsEnabled ?: "?"}, " +
+                            "kecs=${setup.kecsMode ?: "-"}, preload=${setup.kecsPreload ?: "-"}",
+                    )
+                    _bikeInfo.value = _bikeInfo.value.copy(
+                        ridingSetup = setup,
+                        lastSyncedAtMs = now,
+                    )
+                }
+            }
+
+            IncomingOemReply.GENERAL_SETTINGS -> {
+                DashProtocol.parseGeneralSettings(slice)?.let { fields ->
+                    lastGeneralSettingsFields = fields
+                    val clockText = DashProtocol.formatDashClock(fields)
+                    val shiftText = DashProtocol.formatShiftLampRpm(fields[DashProtocol.GS_SHIFT_LAMP])
+                    onLog("OEM GENERAL: clock=${clockText ?: "?"}, shift=${shiftText ?: "?"}, raw=${fields.contentToString()}")
+                    _bikeInfo.value = _bikeInfo.value.copy(
+                        dashClockText = clockText ?: _bikeInfo.value.dashClockText,
+                        shiftLampRpmText = shiftText ?: _bikeInfo.value.shiftLampRpmText,
+                        lastSyncedAtMs = now,
+                    )
+                }
+            }
+
+            IncomingOemReply.GENERAL_SETTINGS_RESULT -> {
+                if (len >= 1) {
+                    lastGeneralSettingsResult = slice[0].toInt() and 0xFF
                 }
             }
 
@@ -625,6 +766,13 @@ class DashTcpClient : DashLinkClient {
                         _bikeInfo.value = _bikeInfo.value.copy(faultCodes = updated, lastSyncedAtMs = now)
                     }
                 }
+            }
+        }
+
+        // Complete pending sequential OEM request AFTER state fields above have been updated
+        synchronized(oemReplyLock) {
+            if (oemPendingReply != null && cmd in oemExpectedReplies) {
+                oemPendingReply?.complete(cmd)
             }
         }
     }

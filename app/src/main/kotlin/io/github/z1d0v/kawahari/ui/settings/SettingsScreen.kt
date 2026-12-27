@@ -315,7 +315,11 @@ fun SettingsAndMapsScreen(
             }
         }
 
-        // 3b. Bike Info Gathered from Ninja H2 SX SE (Read-Only, Zero VIN Stored)
+        // 3b. Persisted Mode, Powertrain & KECS Suspension Setup + Bike Info Ledger (Zero VIN)
+        BikeSetupCard(
+            bikeInfo = bikeInfo,
+            isLive = rideState.linkStatus == io.github.z1d0v.kawahari.core.model.LinkStatus.CONNECTED,
+        )
         BikeInfoCard(bikeInfo = bikeInfo)
 
         // 4. Navigation Permissions, Voice & Optional H2 SX Dash Link
@@ -403,6 +407,13 @@ fun SettingsAndMapsScreen(
                 onCheckedChange = { on -> controller.updatePreferences { it.copy(walkPocketHaptics = on) } },
             )
 
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            KawahariToggleRow(
+                title = "Auto-Sync Bike Clock & Date",
+                subtitle = "Updates H2 SX clock & date when stationary if off from phone (units & shift lamp untouched)",
+                checked = prefs.autoSyncBikeClock,
+                onCheckedChange = { on -> controller.updatePreferences { it.copy(autoSyncBikeClock = on) } },
+            )
             HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
             SectionLabel("864×320 Dash Layout Mode")
             SegmentedPillRow(

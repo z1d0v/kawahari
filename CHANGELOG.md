@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.7] - 2026-12-27
+
+### Added
+
+- **Mode, Powertrain & KECS suspension status card (`BikeSetupCard`, `CockpitTab`, `SettingsScreen`):** queries read-only `RIDING_SETTINGS` (`0x00050000` → `0x00070000`) on connect and every 30 s, displaying Riding Mode (`Sport` / `Road` / `Rain` / `Rider`), Power, KTRC, KQS, KEBC, and SE KECS suspension mode, rear preload, load adjust, front/rear compression & rebound damping, and solo/passenger load — persisted locally so the last known setup stays visible even when the bike is off.
+- **Opt-in Auto-Sync Bike Clock & Date (`SettingsScreen`, `DashTcpClient`, `DashProtocol`):** optional toggle (off by default) that checks the dash's freshly read `GENERAL_SETTINGS` (`0x000E0000`) clock against the phone and updates ONLY `day/month/year/hour/minute` via `0x000D0000` when stationary (`0 km/h`) and drifted, after strict bounds validation while preserving all unit, format, and shift-lamp fields verbatim and verifying with a read-back. Powertrain/KECS writes (`0x00060000`) remain permanently forbidden.
+- **Expanded read-only Bike Info ledger (`BikeInfoCard`):** now also surfaces and persists the bike's dash clock & sync state, shift-up lamp RPM, TPMS front/rear tyre pressures, boost temp, and max left/right lean angles.
+
 ## [0.10.6] - 2026-12-27
 
 ### Improved

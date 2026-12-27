@@ -1,5 +1,6 @@
 package io.github.z1d0v.kawahari.dash.link
 
+import io.github.z1d0v.kawahari.core.model.BikeRidingSetup
 import io.github.z1d0v.kawahari.core.model.BikeTelemetry
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -7,6 +8,8 @@ import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.StandardCharsets
+import java.util.Calendar
+import java.util.Locale
 
 /**
  * Wire framing for Bosch mySPIN 2.0.9 screen protocol:
@@ -264,6 +267,195 @@ object DashProtocol {
             .putShort(inner.size.toShort())
             .put(inner)
             .array()
+    }
+
+    // ---- GENERAL_SETTINGS (0x000E0000) & Strictly Clock-Only Sync (0x000D0000) ----
+
+    const val GS_DATE_FORMAT = 0
+    const val GS_CLOCK_FORMAT = 1
+    const val GS_DAY = 2
+    const val GS_MONTH = 3
+    const val GS_YEAR = 4
+    const val GS_HOUR = 5
+    const val GS_MINUTE = 6
+    const val GS_UNIT_DISTANCE = 7
+    const val GS_UNIT_MILEAGE = 8
+    const val GS_UNIT_TEMPERATURE = 9
+    const val GS_UNIT_TYRE = 10
+    const val GS_SHIFT_LAMP = 11
+    const val GS_FIELD_COUNT = 12
+    const val GS_CLOCK_24H = 2
+
+    fun parseGeneralSettings(payload: ByteArray): IntArray? {
+        if (payload.size < GS_FIELD_COUNT * 4) return null
+        val buf = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN)
+        return IntArray(GS_FIELD_COUNT) { buf.int }
+    }
+
+    /**
+     * Strict hardware sanity check before ever attempting a clock-only write:
+     * verifies all 12 fields fall inside verified Ninja H2 SX Rideology 1.7.2 bounds.
+     */
+    fun isValidGeneralSettings(fields: IntArray): Boolean {
+        if (fields.size < GS_FIELD_COUNT) return false
+        val clockFmt = fields[GS_CLOCK_FORMAT]
+        val hourValid = if (clockFmt == GS_CLOCK_24H) fields[GS_HOUR] in 0..23 else fields[GS_HOUR] in 0..12
+        return fields[GS_DATE_FORMAT] in 0..2 &&
+            (clockFmt == 0 || clockFmt == GS_CLOCK_24H) &&
+            fields[GS_DAY] in 1..31 &&
+            fields[GS_MONTH] in 1..12 &&
+            fields[GS_YEAR] in 2020..2099 &&
+            hourValid &&
+            fields[GS_MINUTE] in 0..59 &&
+            fields[GS_UNIT_DISTANCE] in 0..1 &&
+            fields[GS_UNIT_MILEAGE] in 0..3 &&
+            fields[GS_UNIT_TEMPERATURE] in 0..1 &&
+            fields[GS_UNIT_TYRE] in 0..4 &&
+            fields[GS_SHIFT_LAMP] in 0..37
+    }
+
+    fun clockDiffersFromPhone(fields: IntArray, now: Calendar = Calendar.getInstance()): Boolean {
+        if (!isValidGeneralSettings(fields)) return false
+        val targetDay = now.get(Calendar.DAY_OF_MONTH)
+        val targetMonth = now.get(Calendar.MONTH) + 1
+        val targetYear = now.get(Calendar.YEAR).coerceAtLeast(2022)
+        val is24h = fields[GS_CLOCK_FORMAT] == GS_CLOCK_24H
+        val targetHour = now.get(if (is24h) Calendar.HOUR_OF_DAY else Calendar.HOUR)
+        val targetMinute = now.get(Calendar.MINUTE)
+        return fields[GS_YEAR] != targetYear ||
+            fields[GS_MONTH] != targetMonth ||
+            fields[GS_DAY] != targetDay ||
+            fields[GS_HOUR] != targetHour ||
+            fields[GS_MINUTE] != targetMinute
+    }
+
+    /**
+     * Builds a strictly clock-only SET_GENERAL_SETTINGS (0x000D0000) mySPIN OEMData (161) envelope.
+     * Returns null if:
+     *  - [currentFields] fails hardware bounds validation, OR
+     *  - the bike's clock & date already match [now].
+     *
+     * Every non-clock field (date format, 12h/24h, units, shift-lamp RPM) is copied byte-for-byte
+     * from the bike's fresh read so nothing except day/month/year/hour/minute can ever change.
+     */
+    fun encodeClockOnlyGeneralSettings(
+        currentFields: IntArray,
+        now: Calendar = Calendar.getInstance(),
+    ): ByteArray? {
+        if (!isValidGeneralSettings(currentFields)) return null
+        if (!clockDiffersFromPhone(currentFields, now)) return null
+
+        val updated = currentFields.copyOf(GS_FIELD_COUNT)
+        val is24h = updated[GS_CLOCK_FORMAT] == GS_CLOCK_24H
+        updated[GS_DAY] = now.get(Calendar.DAY_OF_MONTH)
+        updated[GS_MONTH] = now.get(Calendar.MONTH) + 1
+        updated[GS_YEAR] = now.get(Calendar.YEAR).coerceAtLeast(2022)
+        updated[GS_HOUR] = now.get(if (is24h) Calendar.HOUR_OF_DAY else Calendar.HOUR)
+        updated[GS_MINUTE] = now.get(Calendar.MINUTE)
+
+        val innerPayloadBytes = GS_FIELD_COUNT * 4
+        val innerSize = 12 + innerPayloadBytes
+        val out = ByteBuffer.allocate(6 + innerSize).order(ByteOrder.LITTLE_ENDIAN)
+        out.putInt(CLOCK_ONLY_GENERAL_SETTINGS_WRITE)
+        out.putShort(innerSize.toShort())
+        out.putInt(CLOCK_ONLY_GENERAL_SETTINGS_WRITE)
+        out.putInt(0) // sequence
+        out.putInt(innerPayloadBytes)
+        for (v in updated) out.putInt(v)
+        return out.array()
+    }
+
+    fun formatDashClock(fields: IntArray): String? {
+        if (fields.size < GS_FIELD_COUNT) return null
+        val y = fields[GS_YEAR]
+        val mo = fields[GS_MONTH]
+        val d = fields[GS_DAY]
+        val h = fields[GS_HOUR]
+        val mi = fields[GS_MINUTE]
+        if (y !in 2000..2099 || mo !in 1..12 || d !in 1..31 || h !in 0..23 || mi !in 0..59) return null
+        val is24h = fields[GS_CLOCK_FORMAT] == GS_CLOCK_24H
+        val hourDisp = if (!is24h && h == 0) 12 else h
+        val suffix = if (is24h) "" else " (12h)"
+        return String.format(Locale.US, "%04d-%02d-%02d %02d:%02d%s", y, mo, d, hourDisp, mi, suffix)
+    }
+
+    fun formatShiftLampRpm(raw: Int): String? {
+        if (raw !in 0..37) return null
+        return if (raw == 0) "Off" else String.format(Locale.US, "%,d rpm", 3000 + (raw - 1) * 250)
+    }
+
+    /**
+     * Parses a 16 x int32 RIDING_SETTINGS (0x00070000) reply into a read-only [BikeRidingSetup].
+     * Indices follow verified Kawasaki H2 SX / SE Rideology 1.7.2 layout:
+     * i0 KTRC, i1 Power, i2 KQS, i3 KEBC, i4 Load adj, i5 Preload, i6 Riding mode preset,
+     * i7 KECS mode, i8..i11 F/R Comp/Reb damping, i12 Solo/Passenger.
+     */
+    fun parseRidingSetup(payload: ByteArray): BikeRidingSetup? {
+        if (payload.size < 16 * 4) return null
+        val buf = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN)
+        val f = IntArray(16) { buf.int }
+        fun signedDamping(v: Int): String? = when (v) {
+            in 1..11 -> {
+                val click = v - 6
+                if (click > 0) "+$click" else click.toString()
+            }
+            else -> null
+        }
+        val setup = BikeRidingSetup(
+            ridingMode = when (f[6]) {
+                1 -> "Sport"
+                2 -> "Road"
+                3 -> "Rain"
+                4 -> "Rider"
+                else -> null
+            },
+            powerMode = when (f[1]) {
+                1 -> "Full"
+                2 -> "Medium"
+                3 -> "Low"
+                else -> null
+            },
+            ktrcLevel = when (f[0]) {
+                1 -> "Off"
+                2 -> "1"
+                3 -> "2"
+                4 -> "3"
+                else -> null
+            },
+            kqsEnabled = when (f[2]) {
+                1 -> "Off"
+                2 -> "On"
+                else -> null
+            },
+            kebcMode = when (f[3]) {
+                1 -> "Off"
+                2, 3 -> "Light"
+                else -> null
+            },
+            kecsMode = when (f[7]) {
+                1 -> "Hard"
+                2 -> "Normal"
+                3 -> "Soft"
+                else -> null
+            },
+            kecsPreload = when (f[5]) {
+                1 -> "Rider"
+                2 -> "Rider + Luggage"
+                3 -> "Rider + Pass. + Lugg."
+                else -> null
+            },
+            kecsLoadAdjust = signedDamping(f[4]),
+            frontCompression = signedDamping(f[8]),
+            frontRebound = signedDamping(f[9]),
+            rearCompression = signedDamping(f[10]),
+            rearRebound = signedDamping(f[11]),
+            riderLoadMode = when (f[12]) {
+                1 -> "Solo"
+                2 -> "With passenger"
+                else -> null
+            },
+        )
+        return setup.takeIf { it.hasAnyData }
     }
 
     /**

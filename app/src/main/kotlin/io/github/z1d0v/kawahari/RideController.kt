@@ -1,6 +1,7 @@
 package io.github.z1d0v.kawahari
 
 import io.github.z1d0v.kawahari.core.model.BikeProfileInfo
+import io.github.z1d0v.kawahari.core.model.BikeRidingSetup
 import io.github.z1d0v.kawahari.core.model.BikeTelemetry
 import io.github.z1d0v.kawahari.core.model.DashAction
 import io.github.z1d0v.kawahari.core.model.DashChromeMode
@@ -101,6 +102,7 @@ class RideController(
         voiceGuidance.setAudioOutputMode(loaded.audioOutputMode)
         rideRecorder.setAutoTriggerEnabled(loaded.autoRecordRides)
         rideRecorder.setLogToFileEnabled(loaded.logTelemetryToFile)
+        dashLink.setAutoSyncBikeClock(loaded.autoSyncBikeClock)
         mapLibreLayer.setRouteLineColor(loaded.routeLineColor.lineHex, loaded.routeLineColor.casingHex)
 
         // Always use high-FPS persistent GPU VirtualDisplay MapLibre renderer (offline PMTiles + online OSM)
@@ -135,11 +137,28 @@ class RideController(
                 }
             }
         }
-        // Bike identity, odometer, service reminders & firmware/protocol info observer (read-only, zero VIN)
+        // Bike identity, odometer, service, mode/powertrain/KECS & clock info observer (zero VIN)
         scope.launch {
             dashLink.bikeInfo.collect { incoming ->
                 if (!incoming.hasAnyData) return@collect
                 val prev = _bikeInfo.value
+                val inSetup = incoming.ridingSetup
+                val prevSetup = prev.ridingSetup
+                val mergedSetup = BikeRidingSetup(
+                    ridingMode = inSetup.ridingMode ?: prevSetup.ridingMode,
+                    powerMode = inSetup.powerMode ?: prevSetup.powerMode,
+                    ktrcLevel = inSetup.ktrcLevel ?: prevSetup.ktrcLevel,
+                    kqsEnabled = inSetup.kqsEnabled ?: prevSetup.kqsEnabled,
+                    kebcMode = inSetup.kebcMode ?: prevSetup.kebcMode,
+                    kecsMode = inSetup.kecsMode ?: prevSetup.kecsMode,
+                    kecsPreload = inSetup.kecsPreload ?: prevSetup.kecsPreload,
+                    kecsLoadAdjust = inSetup.kecsLoadAdjust ?: prevSetup.kecsLoadAdjust,
+                    frontCompression = inSetup.frontCompression ?: prevSetup.frontCompression,
+                    frontRebound = inSetup.frontRebound ?: prevSetup.frontRebound,
+                    rearCompression = inSetup.rearCompression ?: prevSetup.rearCompression,
+                    rearRebound = inSetup.rearRebound ?: prevSetup.rearRebound,
+                    riderLoadMode = inSetup.riderLoadMode ?: prevSetup.riderLoadMode,
+                )
                 val merged = BikeProfileInfo(
                     dashModel = incoming.dashModel ?: prev.dashModel,
                     partNumber = incoming.partNumber ?: prev.partNumber,
@@ -147,9 +166,19 @@ class RideController(
                     odometerKm = incoming.odometerKm ?: prev.odometerKm,
                     batteryVoltage = incoming.batteryVoltage ?: prev.batteryVoltage,
                     coolantTempC = incoming.coolantTempC ?: prev.coolantTempC,
+                    boostTempC = incoming.boostTempC ?: prev.boostTempC,
+                    tyreFrontRaw = incoming.tyreFrontRaw ?: prev.tyreFrontRaw,
+                    tyreRearRaw = incoming.tyreRearRaw ?: prev.tyreRearRaw,
+                    tyreUnitCode = incoming.tyreUnitCode ?: prev.tyreUnitCode,
+                    maxLeanLeftDeg = incoming.maxLeanLeftDeg ?: prev.maxLeanLeftDeg,
+                    maxLeanRightDeg = incoming.maxLeanRightDeg ?: prev.maxLeanRightDeg,
                     fuelBars = incoming.fuelBars ?: prev.fuelBars,
                     estimatedRangeKm = incoming.estimatedRangeKm ?: prev.estimatedRangeKm,
                     serviceReminderText = incoming.serviceReminderText ?: prev.serviceReminderText,
+                    dashClockText = incoming.dashClockText ?: prev.dashClockText,
+                    clockSyncStatus = incoming.clockSyncStatus ?: prev.clockSyncStatus,
+                    shiftLampRpmText = incoming.shiftLampRpmText ?: prev.shiftLampRpmText,
+                    ridingSetup = mergedSetup,
                     faultCodes = if (incoming.faultCodes.isNotEmpty()) incoming.faultCodes else prev.faultCodes,
                     lastSyncedAtMs = incoming.lastSyncedAtMs.takeIf { it > 0L } ?: prev.lastSyncedAtMs,
                 )
@@ -192,6 +221,7 @@ class RideController(
         voiceGuidance.setAudioOutputMode(next.audioOutputMode)
         rideRecorder.setAutoTriggerEnabled(next.autoRecordRides)
         rideRecorder.setLogToFileEnabled(next.logTelemetryToFile)
+        dashLink.setAutoSyncBikeClock(next.autoSyncBikeClock)
         mapLibreLayer.setRouteLineColor(next.routeLineColor.lineHex, next.routeLineColor.casingHex)
 
         if (next.useLiveGnss) {

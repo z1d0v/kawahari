@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.3] - 2026-12-27
+
+### Added
+
+- **Active Wi-Fi network prompt & automatic proceed (`BikePreflightInspector`, `CockpitTab`, `BikeLinkControlCard`):** detects when the phone is joined to a home/garage Wi-Fi access point (which blocks H2 SX Wi-Fi Direct), highlights `WI-FI AP!` in Cockpit's pre-flight bar, prompts to disconnect from that Wi-Fi network (while keeping Wi-Fi ON) via Android's inline Wi-Fi panel, and automatically proceeds with the bike link the instant the Wi-Fi network drops.
+
+### Fixed
+
+- **Locked-phone Wi-Fi Direct peer discovery (`AndroidManifest.xml`, `DashUdpFinder`):** added `android:usesPermissionFlags="neverForLocation"` on `NEARBY_WIFI_DEVICES` and `BLUETOOTH_SCAN` so Android 13–15 allows `WifiP2pManager.discoverPeers()` while locked in a pocket after `BikeCompanionService` wakes Kawahari, and added a 350 ms TCP settle retry on immediate `ECONNABORTED` after `p2p-wlan0-0` comes up.
+- **No lingering lock-screen or idle notification (`RideForegroundService`, `BikeCompanionService`, `CockpitTab`):** automatically stops `RideForegroundService` when the bike turns off or disconnects (letting Android's silent `CompanionDeviceService` watch for the next ignition with zero notification), deletes the legacy louder channel, and moves active ride notifications to `IMPORTANCE_MIN` + `VISIBILITY_SECRET` (hidden from status bar and lock screen).
+- **Zero stationary `libEGL` watchdog churn (`MapLibreOffscreenLayer`):** stops firing `CleanMapSnapshotter` fallbacks while the bike is parked motionless (`0 km/h`) and the GPU map frame is unchanged.
+
 ## [0.10.2] - 2026-12-27
 
 ### Added
@@ -183,6 +195,7 @@ Initial public pre-1.0 release of **Kawahari (川針)** — an offline-first And
 - **Read-only bike invariant:** write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
 - **Zero VIN storage:** hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
 
+[0.10.3]: https://github.com/z1d0v/kawahari/compare/v0.10.2...v0.10.3
 [0.10.2]: https://github.com/z1d0v/kawahari/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/z1d0v/kawahari/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/z1d0v/kawahari/compare/v0.9.9...v0.10.0

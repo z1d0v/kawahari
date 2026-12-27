@@ -152,11 +152,18 @@ class RideForegroundService : Service() {
 
     private fun ensureChannel() {
         val mgr = getSystemService(NotificationManager::class.java)
+        // Remove legacy louder channel so existing installs immediately move to the silent hidden channel
+        runCatching { mgr.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Kawahari Ride Link",
-            NotificationManager.IMPORTANCE_LOW,
-        )
+            "Kawahari Active Session",
+            NotificationManager.IMPORTANCE_MIN,
+        ).apply {
+            setShowBadge(false)
+            setSound(null, null)
+            enableVibration(false)
+            lockscreenVisibility = Notification.VISIBILITY_SECRET
+        }
         mgr.createNotificationChannel(channel)
     }
 
@@ -167,22 +174,24 @@ class RideForegroundService : Service() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val contentText = if (bikeLinkMode) {
-            "H2 SX dash link & guidance active (screen-lock safe)"
-        } else {
-            "Turn-by-turn navigation & voice guidance active"
-        }
+        val contentText = if (bikeLinkMode) "H2 SX dash link active" else "Navigation active"
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Kawahari navigation")
+            .setContentTitle("Kawahari")
             .setContentText(contentText)
             .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setContentIntent(openIntent)
             .build()
     }
 
     companion object {
-        const val CHANNEL_ID = "kawahari_ride"
+        private const val LEGACY_CHANNEL_ID = "kawahari_ride"
+        const val CHANNEL_ID = "kawahari_active_min"
         const val NOTIFICATION_ID = 1001
         const val ACTION_START = "io.github.z1d0v.kawahari.START_RIDE"
         const val ACTION_STOP = "io.github.z1d0v.kawahari.STOP_RIDE"

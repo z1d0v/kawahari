@@ -299,7 +299,14 @@ class WifiDirectJoiner(
     private val timeoutRunnable = Runnable {
         if (joined) return@Runnable
         connecting = false
-        fail(ControlProtocol.ERR_TIMEOUT, "No Wi-Fi Direct group formed within ${JOIN_TIMEOUT_MS / 1000}s")
+        val (wifiAp, ssid) = BikePreflightInspector.inspectConnectedWifiAp(appContext)
+        val why = if (wifiAp) {
+            val label = ssid?.let { "'$it'" } ?: "active Wi-Fi AP"
+            "Disconnect from $label (keep Wi-Fi ON) — blocking H2 SX Wi-Fi Direct"
+        } else {
+            "No Wi-Fi Direct group formed within ${JOIN_TIMEOUT_MS / 1000}s"
+        }
+        fail(ControlProtocol.ERR_TIMEOUT, why)
     }
 
     @SuppressLint("MissingPermission")

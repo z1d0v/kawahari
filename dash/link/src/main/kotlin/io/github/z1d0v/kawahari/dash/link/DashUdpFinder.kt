@@ -264,20 +264,32 @@ class DashUdpFinder(
     }
 
     private fun connectOverP2p(ann: DashAnnouncement, sender: InetAddress, peer: PeerIdentity): Socket? {
-        val sock = Socket()
-        return try {
-            val local = peer.localAddress()
-                ?: throw IOException("Wi-Fi Direct interface '${peer.iface}' has no local address")
-            sock.bind(InetSocketAddress(local, 0))
-            sock.tcpNoDelay = true
-            sock.connect(InetSocketAddress(sender, ann.port), CONNECT_TIMEOUT_MS)
-            listener.onLog("TCP connected to ${ann.host}:${ann.port} via ${peer.iface}")
-            sock
-        } catch (e: Exception) {
-            listener.onLog("TCP connect failed (${ann.host}:${ann.port}): ${e.message}")
-            runCatching { sock.close() }
-            null
+        // Retry once after 350 ms if the first TCP handshake hits ECONNABORTED while p2p-wlan0-0 finishes settling
+        repeat(2) { attempt ->
+            val sock = Socket()
+            try {
+                val local = peer.localAddress()
+                    ?: throw IOException("Wi-Fi Direct interface '${peer.iface}' has no local address")
+                sock.bind(InetSocketAddress(local, 0))
+                sock.tcpNoDelay = true
+                sock.connect(InetSocketAddress(sender, ann.port), CONNECT_TIMEOUT_MS)
+                listener.onLog("TCP connected to ${ann.host}:${ann.port} via ${peer.iface}")
+                return sock
+            } catch (e: Exception) {
+                runCatching { sock.close() }
+                if (attempt == 0 && running) {
+                    listener.onLog("TCP settling retry (${ann.host}:${ann.port}): ${e.message}")
+                    try {
+                        Thread.sleep(350L)
+                    } catch (_: InterruptedException) {
+                        return null
+                    }
+                } else {
+                    listener.onLog("TCP connect failed (${ann.host}:${ann.port}): ${e.message}")
+                }
+            }
         }
+        return null
     }
 
     companion object {

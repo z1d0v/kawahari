@@ -121,6 +121,9 @@ class MapLibreOffscreenLayer(
     private var lastVdFrameNs: Long = 0L
 
     @Volatile
+    private var lastVdFramePoint: GeoPoint? = null
+
+    @Volatile
     private var vdStartedAtNs: Long = 0L
 
     @Volatile
@@ -292,13 +295,19 @@ class MapLibreOffscreenLayer(
                         mainHandler.post { if (streamingActive) startGlideLoopIfNeeded() }
                     }
                     // Locked-screen watchdog: ONLY while actively connected to the H2 SX dash,
-                    // if the OS suspends VirtualDisplay rendering (>2.5 s without a GPU frame),
-                    // fire a throttled CleanMapSnapshotter frame so pocket navigation never freezes.
+                    // if VirtualDisplay never produced a frame OR the bike is moving while GPU frames
+                    // stalled (>2.5 s), fire a throttled CleanMapSnapshotter frame. When parked stationary,
+                    // MapLibre intentionally skips redundant redraws so no fallback is needed.
                     if (state.linkStatus == LinkStatus.CONNECTED && vdStartedAtNs > 0L) {
                         val nowNs = System.nanoTime()
                         val sinceStart = nowNs - vdStartedAtNs
                         val sinceLastFrame = if (lastVdFrameNs > 0L) nowNs - lastVdFrameNs else sinceStart
-                        if (sinceStart > 2_500_000_000L && sinceLastFrame > VD_WATCHDOG_NS) {
+                        val loc = resolveRiderLocation(state)
+                        val bikeMoving = effectiveSpeedKmh(state, loc) >= 3 ||
+                            (lastVdFramePoint != null && lastVdFramePoint!!.distanceMetersTo(loc) > 3.0)
+                        val needsRescue = (lastVdFrameNs == 0L && sinceStart > 2_500_000_000L) ||
+                            (bikeMoving && sinceLastFrame > VD_WATCHDOG_NS)
+                        if (needsRescue) {
                             triggerSnapshotIfDue(state, force = false)
                         }
                     }
@@ -494,6 +503,7 @@ class MapLibreOffscreenLayer(
 
                 val isFirstVdFrame = (lastVdFrameNs == 0L)
                 lastVdFrameNs = System.nanoTime()
+                lastRideState?.let { lastVdFramePoint = resolveRiderLocation(it) }
                 latestFrame.set(
                     RenderedMapFrame(
                         bitmap = targetBmp,

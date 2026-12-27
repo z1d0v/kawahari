@@ -113,9 +113,13 @@ internal fun BikeLinkControlCard(
                 modifier = Modifier.weight(1f),
             )
             PreflightPill(
-                label = if (preflight.wifiEnabled) "WI-FI ON" else "WI-FI OFF",
-                ok = preflight.wifiEnabled,
-                onClick = if (!preflight.wifiEnabled) onOpenWifiSettings else null,
+                label = when {
+                    !preflight.wifiEnabled -> "WI-FI OFF"
+                    preflight.wifiNetworkConnected -> "WI-FI AP!"
+                    else -> "WI-FI OK"
+                },
+                ok = preflight.wifiEnabled && !preflight.wifiNetworkConnected,
+                onClick = if (!preflight.wifiEnabled || preflight.wifiNetworkConnected) onOpenWifiSettings else null,
                 modifier = Modifier.weight(1f),
             )
             PreflightPill(
@@ -124,6 +128,42 @@ internal fun BikeLinkControlCard(
                 onClick = null,
                 modifier = Modifier.weight(1f),
             )
+        }
+
+        // Warn when phone is connected to a home/garage Wi-Fi AP (blocks H2 SX Wi-Fi Direct group join!)
+        if (preflight.wifiNetworkConnected && linkStatus != LinkStatus.CONNECTED) {
+            val ssidLabel = preflight.wifiNetworkName?.let { "\"$it\"" } ?: "a Wi-Fi network"
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(KawahariPalette.AmberAlert.copy(alpha = 0.14f))
+                    .border(1.dp, KawahariPalette.AmberAlert, RoundedCornerShape(10.dp))
+                    .clickable(onClick = onOpenWifiSettings)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = KawahariPalette.AmberAlert, modifier = Modifier.size(16.dp))
+                    Text(
+                        text = "Connected to $ssidLabel — disconnect from it (keep Wi-Fi ON) so Wi-Fi Direct can link to H2 SX",
+                        fontSize = 11.sp,
+                        color = KawahariPalette.TextPrimary,
+                    )
+                }
+                Text(
+                    text = "DROP WI-FI ›",
+                    fontFamily = KawahariFonts.Display,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    color = KawahariPalette.AmberAlert,
+                )
+            }
         }
 
         // Warn if official Kawasaki SPIN is installed & enabled (its CompanionService hijacks MySpinBluetooth!)

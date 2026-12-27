@@ -4,7 +4,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -46,6 +53,7 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -54,8 +62,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -119,7 +129,7 @@ fun CockpitTab(
         }
     }
 
-    // Re-read Bluetooth / Wi-Fi / paired H2 SX status immediately when returning from Android Settings
+    // Re-read Bluetooth / Wi-Fi / paired H2 SX status immediately on resume AND live Wi-Fi network changes
     var radioRefreshTick by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -127,6 +137,31 @@ fun CockpitTab(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    DisposableEffect(context) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                mainHandler.post { radioRefreshTick++ }
+            }
+            override fun onLost(network: Network) {
+                mainHandler.post { radioRefreshTick++ }
+            }
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                mainHandler.post { radioRefreshTick++ }
+            }
+        }
+        val req = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .build()
+        val registered = runCatching {
+            cm?.registerNetworkCallback(req, callback)
+            cm != null
+        }.getOrDefault(false)
+        onDispose {
+            if (registered) runCatching { cm?.unregisterNetworkCallback(callback) }
+        }
     }
 
     val state by controller.state.collectAsState()
@@ -144,6 +179,8 @@ fun CockpitTab(
     var fakeDashHost by remember { mutableStateOf("127.0.0.1") }
     var showAudioCard by remember { mutableStateOf(false) }
     var showLinkLog by remember { mutableStateOf(true) }
+    var showWifiDropDialog by remember { mutableStateOf(false) }
+    var waitingForWifiDrop by remember { mutableStateOf(false) }
     val preflight: BikePreflightState = remember(state.linkStatus, radioRefreshTick) {
         BikePreflightInspector.inspect(context, hotspotOn = controller.dashLink.isHotspotWarningActive())
     }
@@ -152,6 +189,89 @@ fun CockpitTab(
         BikeCompanionHelper.isAutoWakeEnabled(context)
     }
     val hotspotOn = preflight.hotspotOn
+
+    fun openWifiDisconnectPanel() {
+        val openedPanel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                context.startActivity(Intent(Settings.Panel.ACTION_WIFI))
+                true
+            }.getOrDefault(false)
+        } else false
+        if (!openedPanel) {
+            runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+        }
+    }
+
+    fun startBikeConnectionNow() {
+        showLinkLog = true
+        if (!preflight.hasBikePermissions) {
+            onRequestBikePermissions()
+        } else {
+            RideForegroundService.start(context, autoConnectBike = true)
+        }
+    }
+
+    // Automatically proceed with H2 SX connection the moment the user drops their home/garage Wi-Fi network!
+    LaunchedEffect(preflight.wifiNetworkConnected, preflight.wifiEnabled, waitingForWifiDrop) {
+        if (waitingForWifiDrop && preflight.wifiEnabled && !preflight.wifiNetworkConnected) {
+            waitingForWifiDrop = false
+            showWifiDropDialog = false
+            Toast.makeText(context, "Wi-Fi network dropped — connecting to H2 SX…", Toast.LENGTH_SHORT).show()
+            startBikeConnectionNow()
+        }
+    }
+
+    if (showWifiDropDialog) {
+        val netLabel = preflight.wifiNetworkName?.let { "\"$it\"" } ?: "a Wi-Fi network"
+        AlertDialog(
+            onDismissRequest = {
+                showWifiDropDialog = false
+                waitingForWifiDrop = false
+            },
+            containerColor = KawahariPalette.CarbonSurface,
+            titleContentColor = KawahariPalette.TextPrimary,
+            textContentColor = KawahariPalette.TextSecondary,
+            title = {
+                Text(
+                    text = "Disconnect from Wi-Fi network",
+                    fontFamily = KawahariFonts.Display,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    text = "Your phone is currently connected to $netLabel. The Ninja H2 SX uses Wi-Fi Direct, which won't connect reliably while joined to another Wi-Fi network.\n\nKeep Wi-Fi turned ON, disconnect from $netLabel, and Kawahari will proceed automatically as soon as it drops.",
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        waitingForWifiDrop = true
+                        openWifiDisconnectPanel()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = KawahariPalette.KawasakiBright,
+                        contentColor = Color.Black,
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text("Open Wi-Fi Settings", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showWifiDropDialog = false
+                        waitingForWifiDrop = false
+                        startBikeConnectionNow()
+                    },
+                ) {
+                    Text("Try Anyway", color = KawahariPalette.TextSecondary)
+                }
+            },
+        )
+    }
 
     fun copyDiagLog() {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -491,7 +611,12 @@ fun CockpitTab(
                         runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
                     },
                     onOpenWifiSettings = {
-                        runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+                        if (preflight.wifiNetworkConnected) {
+                            waitingForWifiDrop = true
+                            showWifiDropDialog = true
+                        } else {
+                            openWifiDisconnectPanel()
+                        }
                     },
                     onOpenSpinAppSettings = {
                         runCatching {
@@ -506,14 +631,17 @@ fun CockpitTab(
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         val bikeArmed = state.linkStatus != LinkStatus.DISCONNECTED
                         if (!bikeArmed) {
-                            showLinkLog = true
-                            if (!preflight.hasBikePermissions) {
-                                onRequestBikePermissions()
+                            if (preflight.wifiNetworkConnected) {
+                                waitingForWifiDrop = true
+                                showWifiDropDialog = true
                             } else {
-                                RideForegroundService.start(context, autoConnectBike = true)
+                                startBikeConnectionNow()
                             }
                         } else {
                             controller.disconnectDash()
+                            if (state.nav.activeRoute == null) {
+                                runCatching { RideForegroundService.stop(context) }
+                            }
                         }
                     },
                     onToggleLockRun = {
@@ -610,9 +738,7 @@ fun CockpitTab(
                     onOpenBluetoothSettings = {
                         runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
                     },
-                    onOpenWifiSettings = {
-                        runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
-                    },
+                    onOpenWifiSettings = { openWifiDisconnectPanel() },
                     onOpenSpinAppSettings = {
                         runCatching {
                             context.startActivity(
@@ -625,6 +751,9 @@ fun CockpitTab(
                     onConnectOrDisconnect = {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         controller.disconnectDash()
+                        if (state.nav.activeRoute == null) {
+                            runCatching { RideForegroundService.stop(context) }
+                        }
                     },
                     onToggleLockRun = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)

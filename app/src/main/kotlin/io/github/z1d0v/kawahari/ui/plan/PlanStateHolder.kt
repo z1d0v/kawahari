@@ -132,7 +132,7 @@ class PlanStateHolder(
         }
 
         val neededRegions = (listOf(origin, dest) + vias)
-            .mapNotNull { RegionCatalog.detectRegion(it) }
+            .map { RegionCatalog.detectWorldRegion(it) }
             .distinctBy { it.id }
         val missingBeforeRoute = container.mapPackManager.missingRegionsForRoute(neededRegions).firstOrNull()
         if (missingBeforeRoute != null) {
@@ -228,15 +228,15 @@ class PlanStateHolder(
                 }
 
                 val crossed = _state.value.chosen?.let {
-                    RegionCatalog.regionsCrossedBy(it.route.geometry)
+                    RegionCatalog.worldRegionsCrossedBy(it.route.geometry)
                 }.orEmpty()
                 val missing = container.mapPackManager.missingRegionsForRoute(crossed).firstOrNull()
                 _state.update { it.copy(missingRegionNudge = missing) }
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                val destReg = RegionCatalog.detectRegion(dest)
-                if (destReg != null && !container.mapPackManager.statusFor(destReg).hasRouting) {
+                val destReg = RegionCatalog.detectWorldRegion(dest)
+                if (!container.mapPackManager.statusFor(destReg).hasRouting) {
                     _state.update { it.copy(missingRegionNudge = destReg) }
                 } else {
                     _state.update { it.copy(errorMsg = t.message ?: t.toString()) }

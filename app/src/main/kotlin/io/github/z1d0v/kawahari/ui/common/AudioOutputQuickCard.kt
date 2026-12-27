@@ -47,7 +47,10 @@ fun AudioOutputQuickCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
                 Icon(
                     imageVector = when {
                         status.isMuted -> Icons.AutoMirrored.Rounded.VolumeOff
@@ -59,17 +62,20 @@ fun AudioOutputQuickCard(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(8.dp))
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     SectionLabel("Voice Audio Output")
                     Text(
-                        text = status.connectedBtName?.let { "BT Connected: $it" } ?: "Active: ${status.activeLabel}",
+                        text = status.connectedBtName?.let { "Bluetooth · $it" } ?: status.activeLabel,
                         fontSize = 12.sp,
                         color = KawahariPalette.TextPrimary,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
             }
+            Spacer(Modifier.width(8.dp))
             StatusPill(
-                label = status.activeLabel.uppercase().take(12),
+                label = if (status.isMuted) "MUTED" else "ACTIVE",
                 dotColor = if (status.isMuted) KawahariPalette.AmberAlert else KawahariPalette.KawasakiBright,
             )
         }

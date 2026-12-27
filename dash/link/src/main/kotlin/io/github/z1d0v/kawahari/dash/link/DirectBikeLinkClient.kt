@@ -54,6 +54,9 @@ class DirectBikeLinkClient(
     private val _diagnosticLog = MutableStateFlow<List<String>>(emptyList())
     val diagnosticLog: StateFlow<List<String>> = _diagnosticLog
 
+    private val _userDisconnectedManually = MutableStateFlow(false)
+    val userDisconnectedManually: StateFlow<Boolean> = _userDisconnectedManually
+
     override val telemetry: Flow<BikeTelemetry> = tcpClient.telemetry
     override val keyEvents: Flow<RawKeyEvent> = tcpClient.keyEvents
     override val frameRequests: Flow<Long> = tcpClient.frameRequests
@@ -84,7 +87,7 @@ class DirectBikeLinkClient(
                 val label = peerName ?: "H2 SX Dash"
                 _peerLabel.value = label
                 if (_linkStatus.value != LinkStatus.CONNECTED) {
-                    _linkStatus.value = LinkStatus.LISTENING_BT
+                    _linkStatus.value = LinkStatus.NEGOTIATING_BT
                 }
                 setDetail("BT connected ($label) — negotiating mySPIN v3…")
 
@@ -270,6 +273,7 @@ class DirectBikeLinkClient(
      * events NEVER tear down an active RFCOMM/P2P handshake or live TFT session.
      */
     fun startDirectBikeListener(forceRestart: Boolean = false) {
+        _userDisconnectedManually.value = false
         mainHandler.post {
             if (directStarted && !forceRestart) {
                 appendDiag("Direct link already armed (${_linkStatus.value}) — keeping active session")
@@ -305,6 +309,7 @@ class DirectBikeLinkClient(
     }
 
     override fun disconnect() {
+        _userDisconnectedManually.value = true
         mainHandler.post {
             stopAllLocked()
             _linkStatus.value = LinkStatus.DISCONNECTED
@@ -316,7 +321,7 @@ class DirectBikeLinkClient(
     override fun sendFrame(jpegBytes: ByteArray, length: Int): Long = tcpClient.sendFrame(jpegBytes, length)
 
     fun setAutoSyncBikeClock(enabled: Boolean) {
-        tcpClient.autoSyncBikeClock = enabled
+        tcpClient.updateAutoSyncBikeClock(enabled) { msg -> appendDiag(msg) }
     }
 
     fun logDiagnostic(line: String) = appendDiag(line)

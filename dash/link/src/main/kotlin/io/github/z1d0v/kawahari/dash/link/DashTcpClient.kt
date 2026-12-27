@@ -79,7 +79,7 @@ class DashTcpClient : DashLinkClient {
     private var lastScreenId: Int = 0
 
     @Volatile
-    var autoSyncBikeClock: Boolean = false
+    private var autoSyncBikeClock: Boolean = true
 
     @Volatile
     private var lastGeneralSettingsFields: IntArray? = null
@@ -91,7 +91,11 @@ class DashTcpClient : DashLinkClient {
     private var pingJob: Job? = null
     private var oemBootstrapJob: Job? = null
     private val oemStarted = AtomicBoolean(false)
-    private val clockSyncAttemptedThisSession = AtomicBoolean(false)
+    private val clockSyncDoneThisSession = AtomicBoolean(false)
+    private val clockSyncInProgress = AtomicBoolean(false)
+    @Volatile
+    private var clockSyncAttemptsThisSession: Int = 0
+    private val oemRequestMutex = kotlinx.coroutines.sync.Mutex()
     private val oemReplyLock = Any()
     private var oemExpectedReplies: IntArray = IntArray(0)
     private var oemPendingReply: CompletableDeferred<Int>? = null
@@ -176,7 +180,9 @@ class DashTcpClient : DashLinkClient {
         compression = DashProtocol.COMPRESSION_JPEG
         lastScreenId = 0
         oemStarted.set(false)
-        clockSyncAttemptedThisSession.set(false)
+        clockSyncDoneThisSession.set(false)
+        clockSyncInProgress.set(false)
+        clockSyncAttemptsThisSession = 0
         lastGeneralSettingsFields = null
         lastGeneralSettingsResult = null
         pingCounter.set(1L)
@@ -359,7 +365,16 @@ class DashTcpClient : DashLinkClient {
                     val stateType = packet.payload[0].toInt() and 0xFF
                     val stateVal = packet.payload[1].toInt() and 0xFF
                     if (stateType == 4) {
-                        onLog("TFT screen visible=${stateVal > 0}")
+                        val visible = stateVal > 0
+                        onLog("TFT screen visible=$visible")
+                        if (visible && enableReadOnlyOem && autoSyncBikeClock && !clockSyncDoneThisSession.get()) {
+                            scope.launch {
+                                delay(400L)
+                                if (outputStream === out) {
+                                    maybeSyncBikeClock(out, onLog, refreshFirst = true)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -400,6 +415,17 @@ class DashTcpClient : DashLinkClient {
         )
     }
 
+    fun updateAutoSyncBikeClock(enabled: Boolean, onLog: (String) -> Unit = {}) {
+        val wasEnabled = autoSyncBikeClock
+        autoSyncBikeClock = enabled
+        if (enabled && !wasEnabled && _linkStatus.value == LinkStatus.CONNECTED) {
+            val out = outputStream ?: return
+            scope.launch {
+                maybeSyncBikeClock(out, onLog, refreshFirst = lastGeneralSettingsFields == null)
+            }
+        }
+    }
+
     /**
      * Strict 1-in-flight OEM request-reply scheduler matching Bosch mySPIN timing:
      * waits for each command's reply (or 2.5 s timeout) before sending the next command,
@@ -436,11 +462,14 @@ class DashTcpClient : DashLinkClient {
                 delay(150L)
                 if (outputStream !== out) break
                 sendOemAndAwaitReply(out, ReadOnlyOemCommand.READ_RIDING_SETTINGS)
-                if (autoSyncBikeClock && !clockSyncAttemptedThisSession.get() && lastTelemetry.wheelSpeedKmh < 3) {
+                if (autoSyncBikeClock &&
+                    !clockSyncDoneThisSession.get() &&
+                    clockSyncAttemptsThisSession < MAX_CLOCK_SYNC_ATTEMPTS &&
+                    lastTelemetry.wheelSpeedKmh < 3
+                ) {
                     delay(150L)
                     if (outputStream !== out) break
-                    sendOemAndAwaitReply(out, ReadOnlyOemCommand.READ_GENERAL_SETTINGS)
-                    maybeSyncBikeClock(out, onLog)
+                    maybeSyncBikeClock(out, onLog, refreshFirst = true)
                 }
             }
         } catch (ce: CancellationException) {
@@ -450,96 +479,123 @@ class DashTcpClient : DashLinkClient {
     }
 
     /**
-     * Opt-in, stationary-only, clock-only sync via SET_GENERAL_SETTINGS (0x000D0000).
+     * Stationary-only, clock-only sync via SET_GENERAL_SETTINGS (0x000D0000).
      * Never modifies riding settings, units, formats, or shift-lamp RPM.
      */
-    private suspend fun maybeSyncBikeClock(out: OutputStream, onLog: (String) -> Unit) {
-        val fields = lastGeneralSettingsFields ?: return
-        val now = Calendar.getInstance()
-        if (!DashProtocol.isValidGeneralSettings(fields)) {
-            onLog("Clock sync skipped: GENERAL_SETTINGS fields outside expected bounds ${fields.contentToString()}")
-            _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Skipped (unexpected format)")
-            return
-        }
-        val differs = DashProtocol.clockDiffersFromPhone(fields, now)
-        if (!differs) {
-            _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "In sync")
-            return
-        }
-        if (!autoSyncBikeClock) {
-            _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Differs from phone (auto-sync off)")
-            return
-        }
-        if (lastTelemetry.wheelSpeedKmh >= 3) {
-            onLog("Clock sync deferred: bike moving (${lastTelemetry.wheelSpeedKmh} km/h)")
-            _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Waiting for 0 km/h")
-            return
-        }
-        if (!clockSyncAttemptedThisSession.compareAndSet(false, true)) return
-
-        val writeEnvelope = DashProtocol.encodeClockOnlyGeneralSettings(fields, now) ?: return
-        lastGeneralSettingsResult = null
-        val deferred = CompletableDeferred<Int>()
-        synchronized(oemReplyLock) {
-            oemExpectedReplies = intArrayOf(IncomingOemReply.GENERAL_SETTINGS_RESULT)
-            oemPendingReply = deferred
-        }
-        onLog("Clock sync -> updating H2 SX clock & date to phone time")
-        sendPacketLocked(out, DashProtocol.MSG_OEM_DATA, writeEnvelope)
-        val ackCmd = withTimeoutOrNull(OEM_REPLY_TIMEOUT_MS) { deferred.await() }
-        synchronized(oemReplyLock) {
-            if (oemPendingReply === deferred) {
-                oemPendingReply = null
-                oemExpectedReplies = IntArray(0)
-            }
-        }
-
-        val resultCode = lastGeneralSettingsResult
-        when {
-            ackCmd == null -> {
-                onLog("Clock sync: dash did not reply")
-                _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "No reply from dash")
-            }
-            resultCode == 0 -> {
-                delay(300L)
+    private suspend fun maybeSyncBikeClock(
+        out: OutputStream,
+        onLog: (String) -> Unit,
+        refreshFirst: Boolean = false,
+    ) {
+        if (clockSyncDoneThisSession.get() || clockSyncAttemptsThisSession >= MAX_CLOCK_SYNC_ATTEMPTS) return
+        if (!clockSyncInProgress.compareAndSet(false, true)) return
+        try {
+            if (refreshFirst || lastGeneralSettingsFields == null) {
                 sendOemAndAwaitReply(out, ReadOnlyOemCommand.READ_GENERAL_SETTINGS)
-                val verified = lastGeneralSettingsFields?.let { !DashProtocol.clockDiffersFromPhone(it, Calendar.getInstance()) } == true
-                val label = if (verified) "Synced to phone" else "Applied (check TFT)"
-                onLog("Clock sync OK: $label")
-                _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = label, lastSyncedAtMs = System.currentTimeMillis())
+                delay(120L)
             }
-            resultCode == 1 -> {
-                onLog("Clock sync declined: dash reported wrong state (code 1)")
-                _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Declined (wrong state)")
+            val fields = lastGeneralSettingsFields ?: return
+            val now = Calendar.getInstance()
+            if (!DashProtocol.isValidGeneralSettings(fields)) {
+                onLog("Clock sync skipped: GENERAL_SETTINGS fields outside expected bounds ${fields.contentToString()}")
+                _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Skipped (unexpected format)")
+                clockSyncDoneThisSession.set(true)
+                return
             }
-            resultCode == 2 -> {
-                onLog("Clock sync rejected: dash reported bad data (code 2)")
-                _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Rejected (bad data)")
+            val differs = DashProtocol.clockDiffersFromPhone(fields, now)
+            if (!differs) {
+                _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "In sync")
+                clockSyncDoneThisSession.set(true)
+                return
             }
-            else -> {
-                onLog("Clock sync finished (code=${resultCode ?: "?"})")
-                _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Result code ${resultCode ?: "?"}")
+            if (!autoSyncBikeClock) {
+                _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Differs from phone (auto-sync off)")
+                return
             }
+            if (lastTelemetry.wheelSpeedKmh >= 3) {
+                onLog("Clock sync deferred: bike moving (${lastTelemetry.wheelSpeedKmh} km/h)")
+                _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Waiting for 0 km/h")
+                return
+            }
+
+            clockSyncAttemptsThisSession++
+            val writeEnvelope = DashProtocol.encodeClockOnlyGeneralSettings(fields, Calendar.getInstance()) ?: return
+            val ackCmd = oemRequestMutex.lockWithReply(
+                expected = intArrayOf(IncomingOemReply.GENERAL_SETTINGS_RESULT),
+                send = {
+                    lastGeneralSettingsResult = null
+                    onLog("Clock sync -> updating H2 SX clock & date to phone time (attempt $clockSyncAttemptsThisSession)")
+                    sendPacketLocked(out, DashProtocol.MSG_OEM_DATA, writeEnvelope)
+                },
+            )
+
+            val resultCode = lastGeneralSettingsResult
+            when {
+                ackCmd == null -> {
+                    onLog("Clock sync: dash did not reply")
+                    _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "No reply from dash")
+                }
+                resultCode == 0 -> {
+                    clockSyncDoneThisSession.set(true)
+                    delay(350L)
+                    sendOemAndAwaitReply(out, ReadOnlyOemCommand.READ_GENERAL_SETTINGS)
+                    val verified = lastGeneralSettingsFields?.let { !DashProtocol.clockDiffersFromPhone(it, Calendar.getInstance()) } == true
+                    val label = if (verified) "Synced to phone" else "Applied"
+                    onLog("Clock sync OK: $label")
+                    _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = label, lastSyncedAtMs = System.currentTimeMillis())
+                }
+                resultCode == 1 -> {
+                    onLog("Clock sync deferred: dash reported wrong state (code 1), will retry when ready")
+                    _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Waiting for dash ready")
+                }
+                resultCode == 2 -> {
+                    clockSyncDoneThisSession.set(true)
+                    onLog("Clock sync rejected: dash reported bad data (code 2)")
+                    _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Rejected (bad data)")
+                }
+                else -> {
+                    onLog("Clock sync finished (code=${resultCode ?: "?"})")
+                    _bikeInfo.value = _bikeInfo.value.copy(clockSyncStatus = "Result code ${resultCode ?: "?"}")
+                }
+            }
+        } finally {
+            clockSyncInProgress.set(false)
         }
     }
 
     private suspend fun sendOemAndAwaitReply(out: OutputStream, cmd: ReadOnlyOemCommand): Boolean {
-        val deferred = CompletableDeferred<Int>()
         val expected = expectedRepliesFor(cmd)
-        synchronized(oemReplyLock) {
-            oemExpectedReplies = expected
-            oemPendingReply = deferred
-        }
         val payload = DashProtocol.encodeOemDataEnvelope(cmd, sequence = 0)
-        sendPacketLocked(out, DashProtocol.MSG_OEM_DATA, payload)
-        val replyCmd = withTimeoutOrNull(OEM_REPLY_TIMEOUT_MS) { deferred.await() }
-        synchronized(oemReplyLock) {
-            if (oemPendingReply === deferred) {
-                oemPendingReply = null
-                oemExpectedReplies = IntArray(0)
-            }
-        }
+        val replyCmd = oemRequestMutex.lockWithReply(
+            expected = expected,
+            send = { sendPacketLocked(out, DashProtocol.MSG_OEM_DATA, payload) },
+        )
         return replyCmd != null
+    }
+
+    private suspend fun kotlinx.coroutines.sync.Mutex.lockWithReply(
+        expected: IntArray,
+        send: () -> Unit,
+    ): Int? {
+        lock()
+        try {
+            val deferred = CompletableDeferred<Int>()
+            synchronized(oemReplyLock) {
+                oemExpectedReplies = expected
+                oemPendingReply = deferred
+            }
+            send()
+            val reply = withTimeoutOrNull(OEM_REPLY_TIMEOUT_MS) { deferred.await() }
+            synchronized(oemReplyLock) {
+                if (oemPendingReply === deferred) {
+                    oemPendingReply = null
+                    oemExpectedReplies = IntArray(0)
+                }
+            }
+            return reply
+        } finally {
+            unlock()
+        }
     }
 
     private fun expectedRepliesFor(cmd: ReadOnlyOemCommand): IntArray = when (cmd) {
@@ -796,5 +852,6 @@ class DashTcpClient : DashLinkClient {
         private const val READ_TIMEOUT_MS = 15_000
         private const val OEM_REPLY_TIMEOUT_MS = 2_500L
         private const val INFO_POLL_INTERVAL_MS = 30_000L
+        private const val MAX_CLOCK_SYNC_ATTEMPTS = 3
     }
 }

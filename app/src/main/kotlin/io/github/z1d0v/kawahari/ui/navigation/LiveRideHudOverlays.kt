@@ -461,12 +461,13 @@ internal fun BoxScope.LiveNavQuickSheet(
     ) {
         val bikeBadgeLabel = when (linkStatus) {
             LinkStatus.CONNECTED -> "H2 SX LIVE"
-            LinkStatus.LISTENING_BT, LinkStatus.JOINING_WIFI_DIRECT, LinkStatus.CONNECTING_TCP -> "HANDSHAKING"
+            LinkStatus.LISTENING_BT -> "LISTENING"
+            LinkStatus.NEGOTIATING_BT, LinkStatus.JOINING_WIFI_DIRECT, LinkStatus.CONNECTING_TCP -> "CONNECTING"
             LinkStatus.DISCONNECTED -> "STANDBY"
         }
         val bikeBadgeColor = when (linkStatus) {
             LinkStatus.CONNECTED -> KawahariPalette.KawasakiBright
-            LinkStatus.LISTENING_BT, LinkStatus.JOINING_WIFI_DIRECT, LinkStatus.CONNECTING_TCP -> KawahariPalette.AmberAlert
+            LinkStatus.LISTENING_BT, LinkStatus.NEGOTIATING_BT, LinkStatus.JOINING_WIFI_DIRECT, LinkStatus.CONNECTING_TCP -> KawahariPalette.AmberAlert
             LinkStatus.DISCONNECTED -> KawahariPalette.TextMuted
         }
 

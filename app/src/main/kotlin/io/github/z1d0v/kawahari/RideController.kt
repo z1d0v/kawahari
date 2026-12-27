@@ -434,17 +434,6 @@ class RideController(
         }
     }
 
-    fun setChromeMode(mode: DashChromeMode) {
-        updatePreferences { it.copy(dashChromeMode = mode) }
-        updateState(DirtyFlags.ALL) { it.copy(chromeMode = mode) }
-    }
-
-    fun setMapBackend(backend: MapRendererBackend) {
-        val pmTiles = mapPackManager.firstAvailablePmTiles()
-        mapLibreLayer.configure(backend, pmTiles)
-        framePipeline.submitState(_state.value, DirtyFlags.MAP)
-    }
-
     fun applyPlannedRoute(route: PlannedRoute, persist: Boolean = true) {
         if (persist) {
             runCatching { planStore.save(route) }
@@ -718,7 +707,7 @@ class RideController(
             menu = MenuState(screen = DashScreen.GUIDANCE, focusedIndex = 0),
             themeMode = DashThemeMode.AUTO_SOLAR,
             resolvedTheme = SolarThemeResolver.resolve(DashThemeMode.AUTO_SOLAR, liveLoc?.lat, liveLoc?.lon, now),
-            chromeMode = prefs.dashChromeMode,
+            chromeMode = DashChromeMode.VIEWPORT_NO_CHROME,
             showTelemetry = prefs.telemetryEnabled,
             voiceMuted = prefs.audioOutputMode == AudioOutputMode.MUTED,
             clockEpochMs = now,

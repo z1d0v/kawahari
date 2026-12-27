@@ -167,6 +167,8 @@ fun SectionLabel(text: String) {
         fontSize = 10.sp,
         letterSpacing = 1.6.sp,
         color = KawahariPalette.TextMuted,
+        maxLines = 1,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
     )
 }
 
@@ -210,6 +212,8 @@ fun StatusPill(
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.9.sp,
             color = if (dotColor == KawahariPalette.TextMuted) KawahariPalette.TextMuted else KawahariPalette.TextPrimary,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
     }
 }
@@ -261,6 +265,8 @@ fun <T> SegmentedPillRow(
                     fontSize = 12.sp,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                     color = if (active) KawahariPalette.TextPrimary else KawahariPalette.TextMuted,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
         }
@@ -336,6 +342,7 @@ fun TelemetryCheckStrip(
                     letterSpacing = 0.4.sp,
                     color = textColor,
                     maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
         }
@@ -369,6 +376,8 @@ fun KawahariToggleRow(
                 fontWeight = FontWeight.SemiBold,
                 color = KawahariPalette.TextPrimary,
                 fontSize = 14.sp,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             )
             if (subtitle != null) {
                 Text(
@@ -379,6 +388,8 @@ fun KawahariToggleRow(
                         lineBreak = LineBreak.Heading,
                         color = KawahariPalette.TextMuted,
                     ),
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
             }
         }

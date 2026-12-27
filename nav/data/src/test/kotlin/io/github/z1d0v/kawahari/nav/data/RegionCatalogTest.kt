@@ -39,4 +39,16 @@ class RegionCatalogTest {
         val crossed = RegionCatalog.regionsCrossedBy(route)
         assertEquals(listOf("switzerland", "italy", "austria"), crossed.map { it.id })
     }
+
+    @Test
+    fun detectWorldRegionResolvesGlobalCountriesAnd5x5PlanetarySectors() {
+        assertEquals("japan", RegionCatalog.detectWorldRegion(GeoPoint(35.6762, 139.6503)).id) // Tokyo -> Japan
+        assertEquals("usa_west", RegionCatalog.detectWorldRegion(GeoPoint(36.6002, -121.8947)).id) // Monterey -> USA West
+        assertEquals("australia_se", RegionCatalog.detectWorldRegion(GeoPoint(-33.8688, 151.2093)).id) // Sydney -> Australia SE
+
+        // Reykjavik, Iceland (outside named presets -> falls back cleanly to planetary 5x5 BRouter sector W25_N60)
+        val iceland = RegionCatalog.detectWorldRegion(GeoPoint(64.1466, -21.9426))
+        assertEquals("grid_w25_n60", iceland.id)
+        assertTrue(iceland.rd5Tiles.contains("W25_N60.rd5"))
+    }
 }

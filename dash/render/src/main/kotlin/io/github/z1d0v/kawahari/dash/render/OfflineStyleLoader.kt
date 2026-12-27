@@ -6,15 +6,29 @@ import io.github.z1d0v.kawahari.core.model.ResolvedTheme
 import java.io.File
 
 /**
- * Loads bundled offline MapLibre style JSONs (Day / Night / Sun) and binds them to a local
- * PMTiles file plus an optional active route GeoJSON polyline. Zero network access required.
+ * Builds Kawahari's automotive TFT-calibrated MapLibre style JSONs (Day / Night / Sun) for BOTH:
+ *  - Offline local `.pmtiles` (`pmtiles://file://...`, zero network required), AND
+ *  - Online OpenFreeMap planet vector tiles (`https://tiles.openfreemap.org/planet` + Noto Sans Bold glyphs).
+ *
+ * Ensures Day never clips to white, Night renders luminous cased streets against midnight navy,
+ * and Sun delivers a distinct direct-sunlight high-contrast chart.
  */
 object OfflineStyleLoader {
+
+    private const val ONLINE_TILEJSON_URL = "https://tiles.openfreemap.org/planet"
+    private const val ONLINE_GLYPHS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
 
     fun buildStyleJson(
         context: Context,
         theme: ResolvedTheme,
         pmTilesFile: File,
+        routeGeometry: List<GeoPoint> = emptyList(),
+    ): String = buildDashStyleJson(context, theme, pmTilesFile, routeGeometry)
+
+    fun buildDashStyleJson(
+        context: Context,
+        theme: ResolvedTheme,
+        pmTilesFile: File?,
         routeGeometry: List<GeoPoint> = emptyList(),
     ): String {
         val assetName = when (theme) {
@@ -23,7 +37,11 @@ object OfflineStyleLoader {
             ResolvedTheme.SUN_HIGH_CONTRAST -> "styles/kawahari-sun.json"
         }
         val template = context.assets.open(assetName).bufferedReader().use { it.readText() }
-        var json = template.replace("__PMTILES_PATH__", pmTilesFile.absolutePath)
+        var json = if (pmTilesFile != null) {
+            template.replace("__PMTILES_PATH__", pmTilesFile.absolutePath)
+        } else {
+            injectOnlineVectorSourceAndLabels(template, theme)
+        }
 
         if (routeGeometry.size >= 2) {
             val geoJson = MapGeoJson.buildLineFeatureCollection(routeGeometry, maxVertices = 600)
@@ -33,6 +51,63 @@ object OfflineStyleLoader {
             )
         }
         return json
+    }
+
+    private fun injectOnlineVectorSourceAndLabels(template: String, theme: ResolvedTheme): String {
+        val (textColor, haloColor) = when (theme) {
+            ResolvedTheme.NIGHT -> "#E6F0FA" to "#08101A"
+            ResolvedTheme.DAY -> "#1D2A38" to "#F5F8FB"
+            ResolvedTheme.SUN_HIGH_CONTRAST -> "#0A1016" to "#FFFFFF"
+        }
+        val onlineLabelLayers = """
+    {
+      "id": "road-label",
+      "type": "symbol",
+      "source": "openmaptiles",
+      "source-layer": "transportation_name",
+      "minzoom": 13,
+      "layout": {
+        "symbol-placement": "line",
+        "text-field": "{name:latin}",
+        "text-font": ["Noto Sans Bold"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 13, 12, 16, 15],
+        "text-rotation-alignment": "map"
+      },
+      "paint": {
+        "text-color": "$textColor",
+        "text-halo-color": "$haloColor",
+        "text-halo-width": 2.0
+      }
+    },
+    {
+      "id": "place-label",
+      "type": "symbol",
+      "source": "openmaptiles",
+      "source-layer": "place",
+      "filter": ["in", "class", "city", "town", "village", "suburb", "neighbourhood"],
+      "layout": {
+        "text-field": "{name:latin}",
+        "text-font": ["Noto Sans Bold"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 8, 13, 15, 17],
+        "text-max-width": 8
+      },
+      "paint": {
+        "text-color": "$textColor",
+        "text-halo-color": "$haloColor",
+        "text-halo-width": 2.2
+      }
+    },"""
+
+        return template
+            .replace("pmtiles://file://__PMTILES_PATH__", ONLINE_TILEJSON_URL)
+            .replaceFirst(
+                "\"sources\": {",
+                "\"glyphs\": \"$ONLINE_GLYPHS_URL\",\n  \"sources\": {",
+            )
+            .replaceFirst(
+                "    {\n      \"id\": \"route-casing\",",
+                "$onlineLabelLayers\n    {\n      \"id\": \"route-casing\",",
+            )
     }
 
     /**

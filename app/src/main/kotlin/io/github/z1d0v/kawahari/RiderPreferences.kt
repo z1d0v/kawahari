@@ -1,6 +1,5 @@
 package io.github.z1d0v.kawahari
 
-import io.github.z1d0v.kawahari.core.model.DashChromeMode
 import io.github.z1d0v.kawahari.service.AudioOutputMode
 
 enum class AppThemeMode(val label: String) {
@@ -29,8 +28,6 @@ data class RiderPreferences(
     val audioOutputMode: AudioOutputMode = AudioOutputMode.AUTO,
     val appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val routeLineColor: RouteLineColor = RouteLineColor.BLUE,
-    val dashChromeMode: DashChromeMode = DashChromeMode.VIEWPORT_NO_CHROME,
     val showBusinesses: Boolean = true,
-    val autoSyncBikeClock: Boolean = false,
-    val showDeveloperBench: Boolean = false,
+    val autoSyncBikeClock: Boolean = true,
 )

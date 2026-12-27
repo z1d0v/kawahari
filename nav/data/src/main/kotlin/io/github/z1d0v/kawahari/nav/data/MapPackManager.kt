@@ -204,8 +204,13 @@ class MapPackManager(
         )
     }
 
-    fun allRegionStatuses(): List<RegionCoverageStatus> =
-        RegionCatalog.regions.map { statusFor(it) }
+    fun allRegionStatuses(): List<RegionCoverageStatus> {
+        val catalogIds = RegionCatalog.worldRegions.map { it.id.lowercase() }.toSet()
+        val dynamicGridSpecs = listInstalledPacks()
+            .filter { it.id.lowercase() !in catalogIds && it.id.startsWith("grid_", ignoreCase = true) }
+            .mapNotNull { RegionCatalog.findById(it.id) }
+        return (RegionCatalog.worldRegions + dynamicGridSpecs).map { statusFor(it) }
+    }
 
     fun missingRegionsForRoute(crossedRegions: List<RegionSpec>): List<RegionSpec> =
         crossedRegions.filter { !statusFor(it).hasRouting }
@@ -231,7 +236,9 @@ class MapPackManager(
         if (sharedRoutingDir.isDirectory) {
             // Determine which tiles are still needed by other installed regions
             val retainedTiles = mutableSetOf<String>()
-            for (other in RegionCatalog.regions) {
+            val allKnown = RegionCatalog.worldRegions +
+                listInstalledPacks().mapNotNull { RegionCatalog.findById(it.id) }
+            for (other in allKnown.distinctBy { it.id }) {
                 if (other.id == region.id) continue
                 val otherDir = File(packsRoot, other.id)
                 val otherExplicit = otherDir.isDirectory && (

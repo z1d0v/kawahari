@@ -269,12 +269,8 @@ class MapLibreOffscreenLayer(
             return
         }
 
-        // Resize VirtualDisplay seamlessly if chrome mode changed between 320px (Viewport) and 280px (Full Cluster)
-        val desiredHeight = if (state.chromeMode == DashChromeMode.FULL_864x320) {
-            DashSpec.MAP_HEIGHT_WITH_BAR
-        } else {
-            DashSpec.HEIGHT
-        }
+        // Always render full 864x320 clean viewport (H2 SX firmware draws permanent gear/fuel/clock strips)
+        val desiredHeight = DashSpec.HEIGHT
         if (desiredHeight != viewportHeight) {
             viewportHeight = desiredHeight
             projectedRiderY = desiredHeight * RIDER_Y_FRACTION
@@ -553,54 +549,26 @@ class MapLibreOffscreenLayer(
 
     private fun applyStyleToMapView(map: MapLibreMap, state: RideState, tiles: File?) {
         val routeGeom = buildDashRouteGeometry(state)
-        val styleBuilder = if (tiles != null) {
-            val styleJson = OfflineStyleLoader.buildStyleJson(
-                context = appContext,
-                theme = state.resolvedTheme,
-                pmTilesFile = tiles,
-                routeGeometry = routeGeom,
-            )
-            Style.Builder().fromJson(styleJson)
-        } else {
-            val url = MapGeoJson.onlineStyleUrl(isDark = state.resolvedTheme == ResolvedTheme.NIGHT)
-            Style.Builder().fromUri(url)
-        }
+        val styleJson = OfflineStyleLoader.buildDashStyleJson(
+            context = appContext,
+            theme = state.resolvedTheme,
+            pmTilesFile = tiles,
+            routeGeometry = routeGeom,
+        )
+        val styleBuilder = Style.Builder().fromJson(styleJson)
 
         map.setStyle(styleBuilder) { style ->
-            ensureDashRouteLayers(style, isOffline = tiles != null)
             applyRouteColorsToStyle(style)
             updateRouteSourceInPlace(style, lastRideState ?: state, force = true)
         }
     }
 
-    private fun ensureDashRouteLayers(style: Style, isOffline: Boolean) {
-        if (isOffline) return // kawahari-day/night/sun.json already define kawahari-route + route-casing + route-line
-        if (style.getSource(ONLINE_ROUTE_SOURCE_ID) == null) {
-            style.addSource(GeoJsonSource(ONLINE_ROUTE_SOURCE_ID, MapGeoJson.EMPTY_FEATURE_COLLECTION))
-            style.addLayer(
-                LineLayer(ONLINE_ROUTE_CASING_LAYER_ID, ONLINE_ROUTE_SOURCE_ID).withProperties(
-                    PropertyFactory.lineColor(routeCasingHex),
-                    PropertyFactory.lineWidth(14f),
-                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                ),
-            )
-            style.addLayer(
-                LineLayer(ONLINE_ROUTE_LINE_LAYER_ID, ONLINE_ROUTE_SOURCE_ID).withProperties(
-                    PropertyFactory.lineColor(routeLineHex),
-                    PropertyFactory.lineWidth(8.5f),
-                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                ),
-            )
-        }
-    }
-
     private fun applyRouteColorsToStyle(style: Style) {
         lastAppliedLineHex = routeLineHex
-        style.getLayerAs<LineLayer>(ONLINE_ROUTE_CASING_LAYER_ID)?.setProperties(PropertyFactory.lineColor(routeCasingHex))
+        val effectiveCasing = if (lastLoadedTheme == ResolvedTheme.SUN_HIGH_CONTRAST) "#000000" else routeCasingHex
+        style.getLayerAs<LineLayer>(ONLINE_ROUTE_CASING_LAYER_ID)?.setProperties(PropertyFactory.lineColor(effectiveCasing))
         style.getLayerAs<LineLayer>(ONLINE_ROUTE_LINE_LAYER_ID)?.setProperties(PropertyFactory.lineColor(routeLineHex))
-        style.getLayerAs<LineLayer>("route-casing")?.setProperties(PropertyFactory.lineColor(routeCasingHex))
+        style.getLayerAs<LineLayer>("route-casing")?.setProperties(PropertyFactory.lineColor(effectiveCasing))
         style.getLayerAs<LineLayer>("route-line")?.setProperties(PropertyFactory.lineColor(routeLineHex))
     }
 
@@ -643,52 +611,25 @@ class MapLibreOffscreenLayer(
         val routeGeom = buildDashRouteGeometry(state, riderLoc)
         val cam = buildCameraPosition(state, height)
 
-        val offlineStyleJson = if (tiles != null) {
-            OfflineStyleLoader.buildStyleJson(
-                context = appContext,
-                theme = state.resolvedTheme,
-                pmTilesFile = tiles,
-                routeGeometry = routeGeom,
-            )
-        } else null
-        val onlineStyleUrl = if (tiles == null) {
-            MapGeoJson.onlineStyleUrl(isDark = state.resolvedTheme == ResolvedTheme.NIGHT)
-        } else null
-        val routeGeoJson = if (tiles == null && routeGeom.size >= 2) {
-            MapGeoJson.buildLineFeatureCollection(routeGeom, maxVertices = 300)
-        } else null
+        val styleJson = OfflineStyleLoader.buildDashStyleJson(
+            context = appContext,
+            theme = state.resolvedTheme,
+            pmTilesFile = tiles,
+            routeGeometry = routeGeom,
+        )
         val lineHex = routeLineHex
-        val casingHex = routeCasingHex
+        val casingHex = if (state.resolvedTheme == ResolvedTheme.SUN_HIGH_CONTRAST) "#000000" else routeCasingHex
 
         mainHandler.post {
             val startNs = System.nanoTime()
             try {
-                val styleBuilder = if (offlineStyleJson != null) {
-                    Style.Builder().fromJson(offlineStyleJson)
-                } else {
-                    val builder = Style.Builder().fromUri(onlineStyleUrl!!)
-                    if (routeGeoJson != null) {
-                        builder
-                            .withSource(GeoJsonSource(ONLINE_ROUTE_SOURCE_ID, routeGeoJson))
-                            .withLayer(
-                                LineLayer(ONLINE_ROUTE_CASING_LAYER_ID, ONLINE_ROUTE_SOURCE_ID).withProperties(
-                                    PropertyFactory.lineColor(casingHex),
-                                    PropertyFactory.lineWidth(14f),
-                                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                                ),
-                            )
-                            .withLayer(
-                                LineLayer(ONLINE_ROUTE_LINE_LAYER_ID, ONLINE_ROUTE_SOURCE_ID).withProperties(
-                                    PropertyFactory.lineColor(lineHex),
-                                    PropertyFactory.lineWidth(8.5f),
-                                    PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-                                    PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
-                                ),
-                            )
-                    }
-                    builder
-                }
+                val patchedJson = styleJson
+                    .replace("\"line-color\": \"#1EA7FF\"", "\"line-color\": \"$lineHex\"")
+                    .replace("\"line-color\": \"#2DB8FF\"", "\"line-color\": \"$lineHex\"")
+                    .replace("\"line-color\": \"#00B4FF\"", "\"line-color\": \"$lineHex\"")
+                    .replace("\"line-color\": \"#061E3A\"", "\"line-color\": \"$casingHex\"")
+                    .replace("\"line-color\": \"#041528\"", "\"line-color\": \"$casingHex\"")
+                val styleBuilder = Style.Builder().fromJson(patchedJson)
 
                 if (!streamingActive) {
                     snapshotInFlight.set(false)

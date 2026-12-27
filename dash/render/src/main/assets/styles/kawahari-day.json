@@ -1,6 +1,6 @@
 {
   "version": 8,
-  "name": "Kawahari Day (6px/mm JPEG-tuned)",
+  "name": "Kawahari Day (TFT LCD Calibrated)",
   "sources": {
     "openmaptiles": {
       "type": "vector",
@@ -15,22 +15,41 @@
     {
       "id": "background",
       "type": "background",
-      "paint": { "background-color": "#E6EAEE" }
+      "paint": { "background-color": "#CFD8E0" }
+    },
+    {
+      "id": "landcover-green",
+      "type": "fill",
+      "source": "openmaptiles",
+      "source-layer": "landcover",
+      "filter": ["in", "class", "wood", "grass", "wetland"],
+      "paint": { "fill-color": "#B6D0BB", "fill-opacity": 0.9 }
     },
     {
       "id": "landuse-park",
       "type": "fill",
       "source": "openmaptiles",
-      "source-layer": "landcover",
-      "filter": ["in", "class", "wood", "grass"],
-      "paint": { "fill-color": "#D2E3D4" }
+      "source-layer": "landuse",
+      "filter": ["in", "class", "park", "cemetery", "pitch", "stadium", "grass"],
+      "paint": { "fill-color": "#B9D3BE", "fill-opacity": 0.85 }
+    },
+    {
+      "id": "waterway",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "waterway",
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#5DA2D5",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.5, 16, 4.5]
+      }
     },
     {
       "id": "water",
       "type": "fill",
       "source": "openmaptiles",
       "source-layer": "water",
-      "paint": { "fill-color": "#A3C8EA" }
+      "paint": { "fill-color": "#5DA2D5" }
     },
     {
       "id": "building",
@@ -39,9 +58,57 @@
       "source-layer": "building",
       "minzoom": 13,
       "paint": {
-        "fill-color": "#D8CFC7",
-        "fill-outline-color": "#B5A89D",
-        "fill-opacity": 0.92
+        "fill-color": "#BEC9D4",
+        "fill-outline-color": "#92A3B4",
+        "fill-opacity": 0.94
+      }
+    },
+    {
+      "id": "road-minor-casing",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "filter": ["in", "class", "minor", "service", "track"],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#7D8E9F",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 12, 3.6, 16, 11.5]
+      }
+    },
+    {
+      "id": "road-secondary-tertiary-casing",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "filter": ["in", "class", "secondary", "tertiary"],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#617386",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 5.0, 16, 16.0]
+      }
+    },
+    {
+      "id": "road-primary-trunk-casing",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "filter": ["in", "class", "primary", "trunk"],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#8C5612",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 8, 5.8, 16, 19.0]
+      }
+    },
+    {
+      "id": "road-motorway-casing",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "filter": ["==", "class", "motorway"],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": {
+        "line-color": "#7A2E0E",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 7, 6.5, 16, 21.0]
       }
     },
     {
@@ -52,8 +119,8 @@
       "filter": ["in", "class", "minor", "service", "track"],
       "layout": { "line-cap": "round", "line-join": "round" },
       "paint": {
-        "line-color": "#C4CED8",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 12, 2.5, 16, 8]
+        "line-color": "#F7FAFC",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 12, 2.2, 16, 8.2]
       }
     },
     {
@@ -65,7 +132,7 @@
       "layout": { "line-cap": "round", "line-join": "round" },
       "paint": {
         "line-color": "#FFFFFF",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 16, 13]
+        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 3.2, 16, 11.8]
       }
     },
     {
@@ -76,8 +143,8 @@
       "filter": ["in", "class", "primary", "trunk"],
       "layout": { "line-cap": "round", "line-join": "round" },
       "paint": {
-        "line-color": "#FFD166",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 8, 4, 16, 16]
+        "line-color": "#FFD05B",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 8, 3.8, 16, 14.2]
       }
     },
     {
@@ -88,8 +155,8 @@
       "filter": ["==", "class", "motorway"],
       "layout": { "line-cap": "round", "line-join": "round" },
       "paint": {
-        "line-color": "#F4A261",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 7, 4.5, 16, 18]
+        "line-color": "#F78C40",
+        "line-width": ["interpolate", ["linear"], ["zoom"], 7, 4.4, 16, 15.8]
       }
     },
     {
@@ -98,7 +165,7 @@
       "source": "kawahari-route",
       "layout": { "line-cap": "round", "line-join": "round" },
       "paint": {
-        "line-color": "#053B57",
+        "line-color": "#061E3A",
         "line-width": 18
       }
     },
@@ -108,7 +175,7 @@
       "source": "kawahari-route",
       "layout": { "line-cap": "round", "line-join": "round" },
       "paint": {
-        "line-color": "#0096E6",
+        "line-color": "#1EA7FF",
         "line-width": 11
       }
     }

@@ -1,25 +1,40 @@
 package io.github.z1d0v.kawahari.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.enableEdgeToEdge
-import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,8 +45,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.HorizontalDivider
@@ -42,7 +59,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import io.github.z1d0v.kawahari.AppThemeMode
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,16 +67,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import io.github.z1d0v.kawahari.AppContainer
+import io.github.z1d0v.kawahari.AppThemeMode
 import io.github.z1d0v.kawahari.IncomingSharePayload
 import io.github.z1d0v.kawahari.KawahariApplication
 import io.github.z1d0v.kawahari.core.model.LinkStatus
+import io.github.z1d0v.kawahari.dash.link.BikePreflightInspector
 import io.github.z1d0v.kawahari.nav.data.GpxCodec
 import io.github.z1d0v.kawahari.nav.data.SharedDestinationParser
 import io.github.z1d0v.kawahari.service.BikeCompanionHelper
@@ -72,6 +94,7 @@ import io.github.z1d0v.kawahari.ui.settings.SettingsAndMapsScreen
 import io.github.z1d0v.kawahari.ui.theme.KawahariFonts
 import io.github.z1d0v.kawahari.ui.theme.KawahariPalette
 import io.github.z1d0v.kawahari.ui.theme.KawahariTheme
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
@@ -98,19 +121,13 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { _ ->
         val container = (application as KawahariApplication).container
-        if (container.rideController.prefs.value.useLiveGnss) {
+        if (container.rideController.prefs.value.useLiveGnss && container.gnssLocation.hasLocationPermission()) {
             container.gnssLocation.start()
         }
-        if (pendingAutoConnectBike) {
-            pendingAutoConnectBike = false
-            val hasBt = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
-                ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-            val hasNearby = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                ContextCompat.checkSelfPermission(this, Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
-            if (hasBt && hasNearby) {
-                runCatching { RideForegroundService.start(this, autoConnectBike = true) }
-            }
-        }
+        val forceFgs = pendingAutoConnectBike
+        pendingAutoConnectBike = false
+        tryAutoConnectBike(container, startForegroundServiceNow = forceFgs)
+        autoWakeRefreshNonce.intValue++
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -120,19 +137,17 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         val container = (application as KawahariApplication).container
-        // Auto-start instant FUSED + 1 Hz GNSS on open whenever permission is already granted;
-        // otherwise prompt once on first install so GPS & local map detection work immediately!
-        if (container.gnssLocation.hasLocationPermission()) {
-            if (container.rideController.prefs.value.useLiveGnss) {
+        val onboardingPrefs = getSharedPreferences("kawahari_onboarding", MODE_PRIVATE)
+        if (!onboardingPrefs.getBoolean("prompted_initial_permissions", false)) {
+            onboardingPrefs.edit().putBoolean("prompted_initial_permissions", true).apply()
+            requestAllStartupPermissions()
+        } else {
+            if (container.gnssLocation.hasLocationPermission() && container.rideController.prefs.value.useLiveGnss) {
                 container.gnssLocation.start()
             }
-        } else {
-            val prefs = getSharedPreferences("kawahari_onboarding", MODE_PRIVATE)
-            if (!prefs.getBoolean("prompted_initial_permissions", false)) {
-                prefs.edit().putBoolean("prompted_initial_permissions", true).apply()
-                requestNavigationPermissions()
-            }
+            tryAutoConnectBike(container, startForegroundServiceNow = false)
         }
+
         handleIncomingIntent(intent, container)
         setContent {
             val prefs by container.rideController.prefs.collectAsState()
@@ -163,10 +178,40 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val container = (application as KawahariApplication).container
+        tryAutoConnectBike(container, startForegroundServiceNow = false)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val container = (application as KawahariApplication).container
         handleIncomingIntent(intent, container)
+    }
+
+    /**
+     * Automatically arms the zero-CPU Bluetooth RFCOMM + Wi-Fi Direct listener whenever
+     * Kawahari opens and permissions are granted, unless the rider explicitly disconnected.
+     */
+    private fun tryAutoConnectBike(container: AppContainer, startForegroundServiceNow: Boolean) {
+        val hasBt = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+        val hasNearby = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED
+        if (!hasBt || !hasNearby) return
+
+        runCatching { BikeCompanionHelper.ensureObservingPresence(this) }
+
+        if (startForegroundServiceNow) {
+            runCatching { RideForegroundService.start(this, autoConnectBike = true) }
+            return
+        }
+        if (!container.dashLink.userDisconnectedManually.value &&
+            container.dashLink.linkStatus.value == LinkStatus.DISCONNECTED
+        ) {
+            container.dashLink.startDirectBikeListener(forceRestart = false)
+        }
     }
 
     private fun handleIncomingIntent(intent: Intent?, container: AppContainer) {
@@ -210,6 +255,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private fun requestAllStartupPermissions() {
+        val perms = buildList {
+            add(Manifest.permission.ACCESS_FINE_LOCATION)
+            add(Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                add(Manifest.permission.BLUETOOTH_CONNECT)
+                add(Manifest.permission.BLUETOOTH_SCAN)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.NEARBY_WIFI_DEVICES)
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        permissionLauncher.launch(perms.toTypedArray())
     }
 
     private fun requestNavigationPermissions() {
@@ -272,17 +333,86 @@ private fun KawahariRoot(
     onRequestBikePermissions: (autoConnectAfter: Boolean) -> Unit,
     onEnableAutoWake: () -> Unit,
 ) {
-    // Map-first workflow (Waze / CoMaps style): 0 = Plan (Map), 1 = Cockpit (Live Bike Dash).
-    // Offline Maps & Bike Setup live cleanly inside the Settings modal opened via the top-right gear icon.
     var selectedTab by remember { mutableIntStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
     var showPhoneLiveRide by remember { mutableStateOf(false) }
     var focusedMapRegionId by remember { mutableStateOf<String?>(null) }
+
     val pendingShare by container.pendingShare.collectAsState()
     val linkStatus by container.dashLink.linkStatus.collectAsState()
-    var prevLinkStatus by remember { mutableStateOf(linkStatus) }
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val serviceRunning by container.rideController.serviceRunning.collectAsState()
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+
+    // Live Wi-Fi AP check for non-blocking connection step banner
+    var wifiRefreshTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        val mainHandler = Handler(Looper.getMainLooper())
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { mainHandler.post { wifiRefreshTick++ } }
+            override fun onLost(network: Network) { mainHandler.post { wifiRefreshTick++ } }
+        }
+        val req = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build()
+        val ok = runCatching { cm?.registerNetworkCallback(req, cb); cm != null }.getOrDefault(false)
+        onDispose { if (ok) runCatching { cm?.unregisterNetworkCallback(cb) } }
+    }
+    val preflight = remember(linkStatus, wifiRefreshTick, autoWakeNonce) {
+        BikePreflightInspector.inspect(context, hotspotOn = container.dashLink.isHotspotWarningActive())
+    }
+
+    var bannerDismissedForIdleListen by remember { mutableStateOf(false) }
+    var showConnectedConfirmation by remember { mutableStateOf(false) }
+    var showStartupListenWindow by remember { mutableStateOf(true) }
+
+    // Auto-tuck idle "Waiting for ignition" banner after 9 s so couch trip-planning stays 100% clean,
+    // while immediately popping back up whenever the H2 SX Bluetooth actually starts handshaking!
+    LaunchedEffect(linkStatus) {
+        when (linkStatus) {
+            LinkStatus.LISTENING_BT -> {
+                showConnectedConfirmation = false
+                if (showStartupListenWindow && !bannerDismissedForIdleListen) {
+                    delay(9_000L)
+                    showStartupListenWindow = false
+                }
+            }
+            LinkStatus.NEGOTIATING_BT,
+            LinkStatus.JOINING_WIFI_DIRECT,
+            LinkStatus.CONNECTING_TCP,
+            -> {
+                bannerDismissedForIdleListen = false
+                showConnectedConfirmation = false
+                if (!serviceRunning) {
+                    runCatching { RideForegroundService.start(context, autoConnectBike = false) }
+                }
+            }
+            LinkStatus.CONNECTED -> {
+                if (!serviceRunning) {
+                    runCatching { RideForegroundService.start(context, autoConnectBike = false) }
+                }
+                showConnectedConfirmation = true
+                delay(4_000L)
+                showConnectedConfirmation = false
+            }
+            LinkStatus.DISCONNECTED -> {
+                showConnectedConfirmation = false
+                bannerDismissedForIdleListen = false
+            }
+        }
+    }
+
+    val isHandshaking = linkStatus in setOf(
+        LinkStatus.NEGOTIATING_BT,
+        LinkStatus.JOINING_WIFI_DIRECT,
+        LinkStatus.CONNECTING_TCP,
+    )
+    val showConnectionStepBanner = when {
+        isHandshaking -> true
+        linkStatus == LinkStatus.CONNECTED -> showConnectedConfirmation
+        linkStatus == LinkStatus.LISTENING_BT ->
+            !bannerDismissedForIdleListen && showStartupListenWindow && preflight.pairedBikeName != null
+        else -> false
+    }
 
     val tabs = remember {
         listOf(
@@ -291,7 +421,6 @@ private fun KawahariRoot(
         )
     }
 
-    // Jump straight to Plan whenever user shares a Google Maps pin or opens a GPX file
     LaunchedEffect(pendingShare) {
         if (pendingShare != null) {
             showSettings = false
@@ -300,17 +429,6 @@ private fun KawahariRoot(
         }
     }
 
-    // Automatically hand off from phone nav / Plan to Cockpit when the physical H2 SX connects
-    LaunchedEffect(linkStatus) {
-        if (linkStatus == LinkStatus.CONNECTED && prevLinkStatus != LinkStatus.CONNECTED) {
-            showSettings = false
-            showPhoneLiveRide = false
-            selectedTab = 1
-        }
-        prevLinkStatus = linkStatus
-    }
-
-    // Settings renders above both LiveRideScreen and Scaffold so Back returns cleanly to active navigation
     if (showSettings) {
         BackHandler { showSettings = false }
         Box(
@@ -377,6 +495,32 @@ private fun KawahariRoot(
                     .background(KawahariPalette.CarbonSurface)
                     .navigationBarsPadding(),
             ) {
+                AnimatedVisibility(
+                    visible = showConnectionStepBanner,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    BikeConnectionStepOverlayBar(
+                        linkStatus = linkStatus,
+                        pairedBikeName = preflight.pairedBikeName,
+                        wifiNetworkConnected = preflight.wifiNetworkConnected,
+                        wifiNetworkName = preflight.wifiNetworkName,
+                        showCockpitJump = selectedTab != 1,
+                        onOpenWifiPanel = { openSystemWifiPanel(context) },
+                        onOpenCockpit = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            selectedTab = 1
+                        },
+                        onDismissIdle = if (linkStatus == LinkStatus.LISTENING_BT || linkStatus == LinkStatus.CONNECTED) {
+                            {
+                                bannerDismissedForIdleListen = true
+                                showStartupListenWindow = false
+                                showConnectedConfirmation = false
+                            }
+                        } else null,
+                    )
+                }
+
                 HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -393,10 +537,13 @@ private fun KawahariRoot(
                         }
                         val active = selectedTab == idx
                         val showBikeDot = idx == 1 && linkStatus != LinkStatus.DISCONNECTED
-                        val bikeDotColor = if (linkStatus == LinkStatus.CONNECTED) {
-                            KawahariPalette.KawasakiBright
-                        } else {
-                            KawahariPalette.AmberAlert
+                        val bikeDotColor = when (linkStatus) {
+                            LinkStatus.CONNECTED -> KawahariPalette.KawasakiBright
+                            LinkStatus.NEGOTIATING_BT,
+                            LinkStatus.JOINING_WIFI_DIRECT,
+                            LinkStatus.CONNECTING_TCP,
+                            -> KawahariPalette.AmberAlert
+                            else -> KawahariPalette.TextMuted
                         }
                         Box(
                             modifier = Modifier
@@ -436,6 +583,7 @@ private fun KawahariRoot(
                                     letterSpacing = 1.2.sp,
                                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                                     color = if (active) KawahariPalette.TextPrimary else KawahariPalette.TextMuted,
+                                    maxLines = 1,
                                 )
                             }
                         }
@@ -468,11 +616,214 @@ private fun KawahariRoot(
                         focusedMapRegionId = null
                         showSettings = true
                     },
-                    onOpenPhoneRideView = { showPhoneLiveRide = true },
                     onRequestBikePermissions = { onRequestBikePermissions(true) },
                     onEnableAutoWake = onEnableAutoWake,
+                    onManualConnectStarted = {
+                        bannerDismissedForIdleListen = false
+                        showStartupListenWindow = true
+                    },
                 )
             }
         }
+    }
+}
+
+private fun openSystemWifiPanel(context: Context) {
+    val opened = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        runCatching {
+            context.startActivity(Intent(Settings.Panel.ACTION_WIFI))
+            true
+        }.getOrDefault(false)
+    } else false
+    if (!opened) {
+        runCatching { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+    }
+}
+
+/**
+ * Non-blocking 3-step connection overlay docked cleanly above the bottom tab bar.
+ * Shows live H2 SX handshake progress (`1 BT` -> `2 Wi-Fi Direct` -> `3 TFT Stream`)
+ * without ever blocking Search, map pan/zoom, or route planning.
+ */
+@Composable
+private fun BikeConnectionStepOverlayBar(
+    linkStatus: LinkStatus,
+    pairedBikeName: String?,
+    wifiNetworkConnected: Boolean,
+    wifiNetworkName: String?,
+    showCockpitJump: Boolean,
+    onOpenWifiPanel: () -> Unit,
+    onOpenCockpit: () -> Unit,
+    onDismissIdle: (() -> Unit)?,
+) {
+    val step = when (linkStatus) {
+        LinkStatus.DISCONNECTED -> 0
+        LinkStatus.LISTENING_BT, LinkStatus.NEGOTIATING_BT -> 1
+        LinkStatus.JOINING_WIFI_DIRECT -> 2
+        LinkStatus.CONNECTING_TCP -> 3
+        LinkStatus.CONNECTED -> 4
+    }
+    val wifiBlocksLink = wifiNetworkConnected && linkStatus != LinkStatus.CONNECTED
+    val headline = when {
+        linkStatus == LinkStatus.CONNECTED -> "H2 SX TFT connected · 864×320 stream ready"
+        wifiBlocksLink -> {
+            val ssid = wifiNetworkName?.let { "\"$it\"" } ?: "Wi-Fi"
+            "On $ssid — drop Wi-Fi network for H2 SX Direct"
+        }
+        linkStatus == LinkStatus.LISTENING_BT ->
+            "Step 1/3 · Searching for ${pairedBikeName ?: "H2 SX"} (turn ignition ON)"
+        linkStatus == LinkStatus.NEGOTIATING_BT ->
+            "Step 1/3 · Negotiating H2 SX Bluetooth link…"
+        linkStatus == LinkStatus.JOINING_WIFI_DIRECT ->
+            "Step 2/3 · Joining H2 SX Wi-Fi Direct…"
+        linkStatus == LinkStatus.CONNECTING_TCP ->
+            "Step 3/3 · Opening 864×320 TFT screen stream…"
+        else -> "H2 SX link standby"
+    }
+    val dotColor = when {
+        linkStatus == LinkStatus.CONNECTED -> KawahariPalette.KawasakiBright
+        else -> KawahariPalette.AmberAlert
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(KawahariPalette.VoidBlack)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(dotColor),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = headline,
+                    fontFamily = KawahariFonts.Display,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp,
+                    color = if (linkStatus == LinkStatus.CONNECTED) KawahariPalette.KawasakiBright else KawahariPalette.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Spacer(Modifier.width(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (wifiBlocksLink) {
+                    Text(
+                        text = "DROP WI-FI ›",
+                        fontFamily = KawahariFonts.Display,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        color = KawahariPalette.AmberAlert,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(KawahariPalette.AmberAlert.copy(alpha = 0.14f))
+                            .border(1.dp, KawahariPalette.AmberAlert.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                            .clickable(onClick = onOpenWifiPanel)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                } else if (showCockpitJump) {
+                    Text(
+                        text = "COCKPIT ›",
+                        fontFamily = KawahariFonts.Display,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 10.sp,
+                        color = KawahariPalette.KawasakiBright,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(KawahariPalette.KawasakiTint)
+                            .clickable(onClick = onOpenCockpit)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+                if (onDismissIdle != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onDismissIdle),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Hide connection banner",
+                            tint = KawahariPalette.TextMuted,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Compact 3-segment live step strip: 1 BT | 2 Wi-Fi Direct | 3 TFT Live
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(6.dp))
+                .background(KawahariPalette.CarbonSurface)
+                .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(6.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StepPillSegment("1 · Bluetooth", active = step == 1, done = step > 1, modifier = Modifier.weight(1f))
+            Box(Modifier.width(1.dp).height(14.dp).background(KawahariPalette.HairlineBorder))
+            StepPillSegment("2 · Wi-Fi Direct", active = step == 2, done = step > 2, modifier = Modifier.weight(1f))
+            Box(Modifier.width(1.dp).height(14.dp).background(KawahariPalette.HairlineBorder))
+            StepPillSegment("3 · TFT Stream", active = step == 3, done = step >= 4, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun StepPillSegment(
+    label: String,
+    active: Boolean,
+    done: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val bg = when {
+        done -> KawahariPalette.KawasakiTint.copy(alpha = 0.50f)
+        active -> KawahariPalette.AmberAlert.copy(alpha = 0.14f)
+        else -> Color.Transparent
+    }
+    val fg = when {
+        done -> KawahariPalette.KawasakiBright
+        active -> KawahariPalette.AmberAlert
+        else -> KawahariPalette.TextMuted
+    }
+    Row(
+        modifier = modifier
+            .background(bg)
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (done) {
+            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(11.dp))
+            Spacer(Modifier.width(3.dp))
+        }
+        Text(
+            text = label,
+            fontFamily = KawahariFonts.Display,
+            fontSize = 10.sp,
+            fontWeight = if (active || done) FontWeight.Bold else FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

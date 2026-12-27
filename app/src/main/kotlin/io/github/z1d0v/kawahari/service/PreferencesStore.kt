@@ -6,7 +6,6 @@ import io.github.z1d0v.kawahari.RiderPreferences
 import io.github.z1d0v.kawahari.RouteLineColor
 import io.github.z1d0v.kawahari.core.model.BikeProfileInfo
 import io.github.z1d0v.kawahari.core.model.BikeRidingSetup
-import io.github.z1d0v.kawahari.core.model.DashChromeMode
 
 /**
  * Persists rider preferences and last-synced read-only H2 SX bike summary
@@ -36,12 +35,8 @@ class PreferencesStore(context: Context) {
         routeLineColor = runCatching {
             RouteLineColor.valueOf(sp.getString("routeLineColor", RouteLineColor.BLUE.name)!!)
         }.getOrDefault(RouteLineColor.BLUE),
-        dashChromeMode = runCatching {
-            DashChromeMode.valueOf(sp.getString("dashChromeMode", DashChromeMode.VIEWPORT_NO_CHROME.name)!!)
-        }.getOrDefault(DashChromeMode.VIEWPORT_NO_CHROME),
         showBusinesses = sp.getBoolean("showBusinesses", true),
-        autoSyncBikeClock = sp.getBoolean("autoSyncBikeClock", false),
-        showDeveloperBench = sp.getBoolean("showDeveloperBench", false),
+        autoSyncBikeClock = sp.getBoolean("autoSyncBikeClock_v2", true),
     )
 
     fun save(p: RiderPreferences) {
@@ -60,10 +55,8 @@ class PreferencesStore(context: Context) {
             .putString("audioOutputMode", p.audioOutputMode.name)
             .putString("appThemeMode", p.appThemeMode.name)
             .putString("routeLineColor", p.routeLineColor.name)
-            .putString("dashChromeMode", p.dashChromeMode.name)
             .putBoolean("showBusinesses", p.showBusinesses)
-            .putBoolean("autoSyncBikeClock", p.autoSyncBikeClock)
-            .putBoolean("showDeveloperBench", p.showDeveloperBench)
+            .putBoolean("autoSyncBikeClock_v2", p.autoSyncBikeClock)
             .apply()
     }
 

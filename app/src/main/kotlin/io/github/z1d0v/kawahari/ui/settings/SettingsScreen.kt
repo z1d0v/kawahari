@@ -24,6 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.BluetoothAudio
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -47,6 +50,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -54,11 +58,9 @@ import io.github.z1d0v.kawahari.AppContainer
 import io.github.z1d0v.kawahari.AppThemeMode
 import io.github.z1d0v.kawahari.BuildConfig
 import io.github.z1d0v.kawahari.RouteLineColor
-import io.github.z1d0v.kawahari.core.model.DashChromeMode
-import io.github.z1d0v.kawahari.dash.render.MapRendererBackend
 import io.github.z1d0v.kawahari.nav.data.RegionCoverageStatus
 import io.github.z1d0v.kawahari.nav.data.RegionSpec
-import io.github.z1d0v.kawahari.ui.common.AudioOutputQuickCard
+import io.github.z1d0v.kawahari.service.AudioOutputMode
 import io.github.z1d0v.kawahari.ui.common.NavFormatters
 import io.github.z1d0v.kawahari.ui.theme.KawahariFonts
 import io.github.z1d0v.kawahari.ui.theme.KawahariPalette
@@ -83,8 +85,6 @@ fun SettingsAndMapsScreen(
     val haptic = LocalHapticFeedback.current
     val controller = container.rideController
     val prefs by controller.prefs.collectAsState()
-    val rideState by controller.state.collectAsState()
-    val mapStats by controller.mapLibreLayer.stats.collectAsState()
     val progress by container.mapPackDownloader.progress.collectAsState()
     val gnssActive by controller.gnssLocation.active.collectAsState()
     val liveLocation by controller.gnssLocation.location.collectAsState()
@@ -137,7 +137,7 @@ fun SettingsAndMapsScreen(
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         scope.launch {
             val coveringPack = status.coveredByPackId
-            if (coveringPack != null && coveringPack != status.region.id) {
+            if (coveringPack != null && coveringPack != status.region.id && coveringPack != "_routing") {
                 container.mapPackManager.deletePack(coveringPack)
             } else {
                 container.mapPackManager.deleteRegion(status.region)
@@ -151,7 +151,7 @@ fun SettingsAndMapsScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // Header with Back button
         Row(
@@ -181,19 +181,94 @@ fun SettingsAndMapsScreen(
                 Text(
                     text = "Settings",
                     fontFamily = KawahariFonts.Display,
-                    fontSize = 23.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     color = KawahariPalette.TextPrimary,
+                    maxLines = 1,
                 )
                 Text(
-                    text = "Appearance, audio, bike link & offline maps",
+                    text = "Maps, voice guidance, appearance & H2 SX link",
                     fontSize = 12.sp,
                     color = KawahariPalette.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
 
-        // 1. Appearance (Light / Dark / System), Route Line Color & Phone Map Detail
+        // Only surface permission prompt card when a permission is actually missing!
+        if (!navPermsOk || !bikePermsOk) {
+            MachinedCard(highlighted = !hasFineLoc) {
+                SectionLabel("Permissions")
+                TelemetryCheckStrip(
+                    items = listOf(
+                        TelemetryCheckItem("GPS", hasFineLoc, warnWhenFalse = true),
+                        TelemetryCheckItem("Notify", hasNotif, warnWhenFalse = false),
+                        TelemetryCheckItem("BT Dash", hasBt, warnWhenFalse = true),
+                        TelemetryCheckItem("Wi-Fi P2P", hasWifiNearby, warnWhenFalse = true),
+                    ),
+                )
+                if (!navPermsOk) {
+                    Button(
+                        onClick = onRequestPermissions,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = KawahariPalette.KawasakiBright,
+                            contentColor = Color.Black,
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            "Grant Location & Notification Permissions",
+                            fontFamily = KawahariFonts.Display,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onRequestBikePermissions,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            "Grant Bluetooth & Wi-Fi Direct for H2 SX",
+                            fontFamily = KawahariFonts.Display,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp,
+                            color = KawahariPalette.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 1. Offline Maps & Global Routing (Collapsed by default, expands on demand!)
+        OfflineMapsSection(
+            statuses = statuses,
+            initialSelectedRegionId = initialSelectedRegionId,
+            hasFineLoc = hasFineLoc,
+            gpsProvider = gpsProvider,
+            liveLocation = liveLocation,
+            progress = progress,
+            usedBytes = usedBytes,
+            freeBytes = freeBytes,
+            statusForRegion = { spec -> container.mapPackManager.statusFor(spec) },
+            onRequestPermissions = onRequestPermissions,
+            onDownloadRegion = { region, serverUrl -> triggerDownload(region, serverUrl) },
+            onDeleteRegion = { status -> triggerDelete(status) },
+            onSyncFullPackFromManifest = { manifestUrl ->
+                scope.launch {
+                    container.mapPackDownloader.downloadFullPackFromManifest(manifestUrl)
+                    refreshNonce++
+                }
+            },
+        )
+
+        // 2. Map & Appearance
         MachinedCard {
             SectionLabel("Screen Appearance")
             SegmentedPillRow(
@@ -243,6 +318,8 @@ fun SettingsAndMapsScreen(
                             fontSize = 12.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             color = if (selected) KawahariPalette.TextPrimary else KawahariPalette.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -251,33 +328,125 @@ fun SettingsAndMapsScreen(
             HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
             KawahariToggleRow(
                 title = "Show Businesses & POIs",
-                subtitle = "Rich places on phone map; H2 SX dash stays focused on roads",
+                subtitle = "Rich places on phone map; dash stays focused on roads",
                 checked = prefs.showBusinesses,
                 onCheckedChange = { enabled -> controller.updatePreferences { it.copy(showBusinesses = enabled) } },
             )
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            KawahariToggleRow(
+                title = "Live Fused + 1 Hz GNSS",
+                subtitle = if (gnssActive) "Active · ${gpsProvider.uppercase()}" else "Instant indoor/outdoor position lock",
+                checked = prefs.useLiveGnss,
+                onCheckedChange = { enabled ->
+                    controller.updatePreferences { it.copy(useLiveGnss = enabled) }
+                    if (enabled) controller.gnssLocation.start() else controller.gnssLocation.stop()
+                },
+            )
         }
 
-        // 2. Voice & Audio Output Routing
-        AudioOutputQuickCard(
-            status = audioStatus,
-            onSelectMode = { mode -> controller.setAudioOutputMode(mode) },
-            onTestVoice = { controller.voiceGuidance.speak("In 300 meters, turn right. Speed camera ahead, limit 80.") },
-        )
-
-        // 3. Telemetry & Ride Recording
+        // 3. Unified Voice & Guidance Card (Audio Output + Intercom Lead-In + Chatty + Walk Haptics)
         MachinedCard {
-            SectionLabel("Telemetry & Ride Recording")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Icon(
+                        imageVector = when {
+                            audioStatus.isMuted -> Icons.AutoMirrored.Rounded.VolumeOff
+                            audioStatus.isBluetoothActive -> Icons.Rounded.BluetoothAudio
+                            else -> Icons.AutoMirrored.Rounded.VolumeUp
+                        },
+                        contentDescription = null,
+                        tint = if (audioStatus.isMuted) KawahariPalette.AmberAlert else KawahariPalette.KawasakiBright,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        SectionLabel("Voice & Guidance")
+                        Text(
+                            text = audioStatus.connectedBtName?.let { "Bluetooth · $it" } ?: audioStatus.activeLabel,
+                            fontSize = 12.sp,
+                            color = KawahariPalette.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                StatusPill(
+                    label = if (audioStatus.isMuted) "MUTED" else "ACTIVE",
+                    dotColor = if (audioStatus.isMuted) KawahariPalette.AmberAlert else KawahariPalette.KawasakiBright,
+                )
+            }
+
+            SegmentedPillRow(
+                items = AudioOutputMode.entries,
+                selected = audioStatus.mode,
+                labelOf = { it.label },
+                onSelect = { mode -> controller.setAudioOutputMode(mode) },
+            )
+
+            OutlinedButton(
+                onClick = { controller.voiceGuidance.speak("In 300 meters, turn right. Speed camera ahead.") },
+                enabled = !audioStatus.isMuted,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = if (audioStatus.isMuted) "Voice Muted" else "Test Voice Prompt",
+                    fontFamily = KawahariFonts.Display,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (audioStatus.isMuted) KawahariPalette.TextMuted else KawahariPalette.KawasakiBright,
+                    maxLines = 1,
+                )
+            }
+
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            KawahariToggleRow(
+                title = "Bluetooth 300 ms Lead-In",
+                subtitle = "Prevents helmet intercoms clipping first word",
+                checked = prefs.intercomLeadInMs > 0L,
+                onCheckedChange = { on -> controller.updatePreferences { it.copy(intercomLeadInMs = if (on) 300L else 0L) } },
+            )
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            KawahariToggleRow(
+                title = "Less Chatty Voice",
+                subtitle = "Announce only imminent turns and speed cameras",
+                checked = prefs.lessChattyVoice,
+                onCheckedChange = { on -> controller.updatePreferences { it.copy(lessChattyVoice = on) } },
+            )
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            KawahariToggleRow(
+                title = "Walking Pocket Haptics",
+                subtitle = "Vibration cues on foot: double-tap left, pulse right",
+                checked = prefs.walkPocketHaptics,
+                onCheckedChange = { on -> controller.updatePreferences { it.copy(walkPocketHaptics = on) } },
+            )
+        }
+
+        // 4. H2 SX Bike Sync, Telemetry & Ride Recording
+        MachinedCard {
+            SectionLabel("H2 SX Bike & Ride Recording")
 
             KawahariToggleRow(
+                title = "Auto-Sync Bike Clock & Date",
+                subtitle = "Syncs H2 SX clock when stationary (units untouched)",
+                checked = prefs.autoSyncBikeClock,
+                onCheckedChange = { on -> controller.updatePreferences { it.copy(autoSyncBikeClock = on) } },
+            )
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            KawahariToggleRow(
                 title = "Bike Telemetry Display",
-                subtitle = "Show RPM, gear & fuel gauge on phone and 864×320 dash",
+                subtitle = "Show RPM, gear & low-fuel alert in Cockpit & dash",
                 checked = prefs.telemetryEnabled,
                 onCheckedChange = { enabled -> controller.updatePreferences { it.copy(telemetryEnabled = enabled) } },
             )
             HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
             KawahariToggleRow(
                 title = "Auto-Record Trips (>10 km/h)",
-                subtitle = "High-precision GPS, lean & stats with 500 m privacy trim",
+                subtitle = "GPS, lean & ride stats with 500 m privacy trim",
                 checked = prefs.autoRecordRides,
                 onCheckedChange = { enabled -> controller.updatePreferences { it.copy(autoRecordRides = enabled) } },
             )
@@ -285,9 +454,9 @@ fun SettingsAndMapsScreen(
             KawahariToggleRow(
                 title = "Log Full Telemetry to File",
                 subtitle = if (prefs.logTelemetryToFile) {
-                    "Saves uncompressed CSV + GPX ($logsCount files · ${NavFormatters.formatStorageBytes(logsBytes)})"
+                    "CSV + GPX ($logsCount files · ${NavFormatters.formatStorageBytes(logsBytes)})"
                 } else {
-                    "Off — summaries stay in memory without raw log files"
+                    "Off — summaries stay in memory only"
                 },
                 checked = prefs.logTelemetryToFile,
                 onCheckedChange = { enabled -> controller.updatePreferences { it.copy(logTelemetryToFile = enabled) } },
@@ -304,6 +473,7 @@ fun SettingsAndMapsScreen(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = KawahariPalette.Redline,
+                        maxLines = 1,
                         modifier = Modifier
                             .clickable {
                                 controller.rideRecorder.clearStoredLogs()
@@ -315,167 +485,8 @@ fun SettingsAndMapsScreen(
             }
         }
 
-        // 3b. Persisted Mode, Powertrain & KECS Suspension Setup + Bike Info Ledger (Zero VIN)
-        BikeSetupCard(
-            bikeInfo = bikeInfo,
-            isLive = rideState.linkStatus == io.github.z1d0v.kawahari.core.model.LinkStatus.CONNECTED,
-        )
+        // 5. Collapsible Bike Diagnostics & Info (Zero VIN) + Studio About Ledger
         BikeInfoCard(bikeInfo = bikeInfo)
-
-        // 4. Navigation Permissions, Voice & Optional H2 SX Dash Link
-        MachinedCard(highlighted = !hasFineLoc) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SectionLabel("Navigation & Optional H2 SX Link")
-                StatusPill(
-                    label = when {
-                        navPermsOk && bikePermsOk -> "ALL READY"
-                        navPermsOk -> "NAV READY"
-                        else -> "ENABLE GPS"
-                    },
-                    dotColor = if (navPermsOk) KawahariPalette.KawasakiBright else KawahariPalette.AmberAlert,
-                )
-            }
-            TelemetryCheckStrip(
-                items = listOf(
-                    TelemetryCheckItem("GPS", hasFineLoc, warnWhenFalse = true),
-                    TelemetryCheckItem("Notify", hasNotif, warnWhenFalse = false),
-                    TelemetryCheckItem("BT Dash", hasBt, warnWhenFalse = false),
-                    TelemetryCheckItem("Wi-Fi P2P", hasWifiNearby, warnWhenFalse = false),
-                ),
-            )
-            if (!navPermsOk) {
-                Button(
-                    onClick = onRequestPermissions,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = KawahariPalette.KawasakiGreen,
-                        contentColor = Color.Black,
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Grant Navigation Permissions", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold)
-                }
-            } else if (!bikePermsOk) {
-                OutlinedButton(
-                    onClick = onRequestBikePermissions,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        "Enable Optional H2 SX Dash Link (BT & Wi-Fi)",
-                        fontFamily = KawahariFonts.Display,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        color = KawahariPalette.TextSecondary,
-                    )
-                }
-            }
-
-            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
-            KawahariToggleRow(
-                title = "Live Fused + 1 Hz GNSS",
-                subtitle = if (gnssActive) "Active · source: ${gpsProvider.uppercase()}" else "Enable instant indoor/outdoor lock",
-                checked = prefs.useLiveGnss,
-                onCheckedChange = { enabled ->
-                    controller.updatePreferences { it.copy(useLiveGnss = enabled) }
-                    if (enabled) controller.gnssLocation.start() else controller.gnssLocation.stop()
-                },
-            )
-            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
-            KawahariToggleRow(
-                title = "Bluetooth 300 ms Lead-In",
-                subtitle = "Prevents helmet intercoms (Cardo/Sena) or car BT clipping first word",
-                checked = prefs.intercomLeadInMs > 0L,
-                onCheckedChange = { on -> controller.updatePreferences { it.copy(intercomLeadInMs = if (on) 300L else 0L) } },
-            )
-            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
-            KawahariToggleRow(
-                title = "Less Chatty Voice",
-                subtitle = "Announce only imminent turns and speed cameras",
-                checked = prefs.lessChattyVoice,
-                onCheckedChange = { on -> controller.updatePreferences { it.copy(lessChattyVoice = on) } },
-            )
-            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
-            KawahariToggleRow(
-                title = "Walking Pocket Haptics",
-                subtitle = "Eyes-up vibration cues on foot: double-tap left, long pulse right",
-                checked = prefs.walkPocketHaptics,
-                onCheckedChange = { on -> controller.updatePreferences { it.copy(walkPocketHaptics = on) } },
-            )
-
-            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
-            KawahariToggleRow(
-                title = "Auto-Sync Bike Clock & Date",
-                subtitle = "Updates H2 SX clock & date when stationary if off from phone (units & shift lamp untouched)",
-                checked = prefs.autoSyncBikeClock,
-                onCheckedChange = { on -> controller.updatePreferences { it.copy(autoSyncBikeClock = on) } },
-            )
-            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
-            SectionLabel("864×320 Dash Layout Mode")
-            SegmentedPillRow(
-                items = listOf(DashChromeMode.VIEWPORT_NO_CHROME, DashChromeMode.FULL_864x320),
-                selected = rideState.chromeMode,
-                labelOf = {
-                    when (it) {
-                        DashChromeMode.VIEWPORT_NO_CHROME -> "Clean Viewport"
-                        DashChromeMode.FULL_864x320 -> "Full Cluster"
-                    }
-                },
-                onSelect = { controller.setChromeMode(it) },
-            )
-
-            if (prefs.showDeveloperBench) {
-                SectionLabel("Dash Map Engine (${mapStats.statusNote})")
-                val realBackends = listOf(MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY, MapRendererBackend.MAPLIBRE_SNAPSHOTTER)
-                SegmentedPillRow(
-                    items = realBackends,
-                    selected = mapStats.backend.takeIf { it in realBackends } ?: MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY,
-                    labelOf = {
-                        when (it) {
-                            MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY -> "VirtualDisplay"
-                            MapRendererBackend.MAPLIBRE_SNAPSHOTTER -> "Snapshotter"
-                            MapRendererBackend.MOCK_GRID -> "VirtualDisplay"
-                        }
-                    },
-                    onSelect = { controller.setMapBackend(it) },
-                )
-            }
-
-            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
-            KawahariToggleRow(
-                title = "Developer Bench Lab",
-                subtitle = "Show fake-dash TCP & switchgear simulator in Cockpit",
-                checked = prefs.showDeveloperBench,
-                onCheckedChange = { on -> controller.updatePreferences { it.copy(showDeveloperBench = on) } },
-            )
-        }
-
-        // 5 & 6. Offline Maps & Offline Storage
-        OfflineMapsSection(
-            statuses = statuses,
-            initialSelectedRegionId = initialSelectedRegionId,
-            hasFineLoc = hasFineLoc,
-            gpsProvider = gpsProvider,
-            liveLocation = liveLocation,
-            progress = progress,
-            usedBytes = usedBytes,
-            freeBytes = freeBytes,
-            onRequestPermissions = onRequestPermissions,
-            onDownloadRegion = { region, serverUrl -> triggerDownload(region, serverUrl) },
-            onDeleteRegion = { status -> triggerDelete(status) },
-            onSyncFullPackFromManifest = { manifestUrl ->
-                scope.launch {
-                    container.mapPackDownloader.downloadFullPackFromManifest(manifestUrl)
-                    refreshNonce++
-                }
-            },
-        )
-
-        // 7. About — Studio Card & Structured Key-Value Ledger
         AboutStudioSection(appVersion = BuildConfig.VERSION_NAME)
     }
 }

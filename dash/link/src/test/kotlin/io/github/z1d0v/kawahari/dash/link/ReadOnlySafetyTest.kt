@@ -97,6 +97,29 @@ class ReadOnlySafetyTest {
     }
 
     @Test
+    fun `clock-only encoder syncs battery-reset year 2000 and unexpected unit enums`() {
+        // Battery-reset dash year 2000 + non-standard clockFmt=1 + unexpected tyreUnit=9 -> still syncs date/time safely!
+        val batteryResetBike = intArrayOf(5, 1, 1, 1, 2000, 19, 36, 0, 1, 0, 9, 99)
+        val phoneNow = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
+            set(2026, Calendar.DECEMBER, 27, 15, 16, 0)
+        }
+        val envelope = DashProtocol.encodeClockOnlyGeneralSettings(batteryResetBike, phoneNow)
+        assertNotNull(envelope)
+        val buf = ByteBuffer.wrap(envelope!!, 18, 48).order(ByteOrder.LITTLE_ENDIAN)
+        val written = IntArray(12) { buf.int }
+        assertEquals(27, written[DashProtocol.GS_DAY])
+        assertEquals(12, written[DashProtocol.GS_MONTH])
+        assertEquals(2026, written[DashProtocol.GS_YEAR])
+        assertEquals(15, written[DashProtocol.GS_HOUR])
+        assertEquals(16, written[DashProtocol.GS_MINUTE])
+        // Preserves unknown unit/format fields byte-for-byte
+        assertEquals(5, written[DashProtocol.GS_DATE_FORMAT])
+        assertEquals(1, written[DashProtocol.GS_CLOCK_FORMAT])
+        assertEquals(9, written[DashProtocol.GS_UNIT_TYRE])
+        assertEquals(99, written[DashProtocol.GS_SHIFT_LAMP])
+    }
+
+    @Test
     fun `packet framing round-trips cleanly in little-endian`() {
         val payload = DashProtocol.encodeReadOnlyOemCommand(ReadOnlyOemCommand.START_LIVE_DATA, sequence = 7)
         val out = ByteArrayOutputStream()

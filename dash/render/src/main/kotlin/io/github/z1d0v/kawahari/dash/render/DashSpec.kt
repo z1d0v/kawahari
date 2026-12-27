@@ -37,9 +37,9 @@ data class DashPalette(
 ) {
     companion object {
         val NIGHT = DashPalette(
-            mapBg = 0xFF0C1219.toInt(),
-            roadMinor = 0xFF1D2733.toInt(),
-            roadMajor = 0xFF2B3A4B.toInt(),
+            mapBg = 0xFF0D1826.toInt(),
+            roadMinor = 0xFF4C6886.toInt(),
+            roadMajor = 0xFF7497BC.toInt(),
             cardBg = 0xF0151C24.toInt(),
             cardImminentBg = DashSpec.COLOR_DEEP_GREEN,
             cardText = DashSpec.COLOR_WHITE,
@@ -49,8 +49,8 @@ data class DashPalette(
         )
 
         val DAY = DashPalette(
-            mapBg = 0xFFE8ECEF.toInt(),
-            roadMinor = 0xFFCBD4DC.toInt(),
+            mapBg = 0xFFCFD8E0.toInt(),
+            roadMinor = 0xFFF7FAFC.toInt(),
             roadMajor = 0xFFFFFFFF.toInt(),
             cardBg = 0xF2151C24.toInt(),
             cardImminentBg = DashSpec.COLOR_DEEP_GREEN,
@@ -61,9 +61,9 @@ data class DashPalette(
         )
 
         val SUN = DashPalette(
-            mapBg = 0xFFFFFFFF.toInt(),
-            roadMinor = 0xFFB8C0C8.toInt(),
-            roadMajor = 0xFF707C88.toInt(),
+            mapBg = 0xFFEAEFF4.toInt(),
+            roadMinor = 0xFFFFFFFF.toInt(),
+            roadMajor = 0xFFFFB800.toInt(),
             cardBg = 0xFF000000.toInt(),
             cardImminentBg = DashSpec.COLOR_DEEP_GREEN,
             cardText = DashSpec.COLOR_WHITE,

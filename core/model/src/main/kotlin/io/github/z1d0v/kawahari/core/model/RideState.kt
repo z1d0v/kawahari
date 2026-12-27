@@ -3,6 +3,7 @@ package io.github.z1d0v.kawahari.core.model
 enum class LinkStatus {
     DISCONNECTED,
     LISTENING_BT,
+    NEGOTIATING_BT,
     JOINING_WIFI_DIRECT,
     CONNECTING_TCP,
     CONNECTED,
@@ -16,7 +17,7 @@ data class RideState(
     val menu: MenuState = MenuState(),
     val themeMode: DashThemeMode = DashThemeMode.AUTO_SOLAR,
     val resolvedTheme: ResolvedTheme = ResolvedTheme.NIGHT,
-    val chromeMode: DashChromeMode = DashChromeMode.FULL_864x320,
+    val chromeMode: DashChromeMode = DashChromeMode.VIEWPORT_NO_CHROME,
     val showTelemetry: Boolean = true,
     val voiceMuted: Boolean = false,
     val clockEpochMs: Long = 0L,

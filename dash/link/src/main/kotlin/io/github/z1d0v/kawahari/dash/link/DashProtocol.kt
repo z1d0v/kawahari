@@ -293,33 +293,29 @@ object DashProtocol {
     }
 
     /**
-     * Strict hardware sanity check before ever attempting a clock-only write:
-     * verifies all 12 fields fall inside verified Ninja H2 SX Rideology 1.7.2 bounds.
+     * Hardware sanity check before attempting a clock-only write:
+     * validates calendar/time ranges (including battery-reset clocks from year 2000+)
+     * without rejecting benign firmware enum variations in non-clock unit/format slots,
+     * since all non-clock fields are cloned byte-for-byte from the bike's fresh read.
      */
     fun isValidGeneralSettings(fields: IntArray): Boolean {
         if (fields.size < GS_FIELD_COUNT) return false
-        val clockFmt = fields[GS_CLOCK_FORMAT]
-        val hourValid = if (clockFmt == GS_CLOCK_24H) fields[GS_HOUR] in 0..23 else fields[GS_HOUR] in 0..12
-        return fields[GS_DATE_FORMAT] in 0..2 &&
-            (clockFmt == 0 || clockFmt == GS_CLOCK_24H) &&
-            fields[GS_DAY] in 1..31 &&
+        return fields[GS_DAY] in 1..31 &&
             fields[GS_MONTH] in 1..12 &&
-            fields[GS_YEAR] in 2020..2099 &&
-            hourValid &&
-            fields[GS_MINUTE] in 0..59 &&
-            fields[GS_UNIT_DISTANCE] in 0..1 &&
-            fields[GS_UNIT_MILEAGE] in 0..3 &&
-            fields[GS_UNIT_TEMPERATURE] in 0..1 &&
-            fields[GS_UNIT_TYRE] in 0..4 &&
-            fields[GS_SHIFT_LAMP] in 0..37
+            fields[GS_YEAR] in 2000..2099 &&
+            fields[GS_HOUR] in 0..23 &&
+            fields[GS_MINUTE] in 0..59
     }
+
+    private fun is24HourClock(fields: IntArray): Boolean =
+        fields[GS_CLOCK_FORMAT] != 0 || fields[GS_HOUR] > 12
 
     fun clockDiffersFromPhone(fields: IntArray, now: Calendar = Calendar.getInstance()): Boolean {
         if (!isValidGeneralSettings(fields)) return false
         val targetDay = now.get(Calendar.DAY_OF_MONTH)
         val targetMonth = now.get(Calendar.MONTH) + 1
         val targetYear = now.get(Calendar.YEAR).coerceAtLeast(2022)
-        val is24h = fields[GS_CLOCK_FORMAT] == GS_CLOCK_24H
+        val is24h = is24HourClock(fields)
         val targetHour = now.get(if (is24h) Calendar.HOUR_OF_DAY else Calendar.HOUR)
         val targetMinute = now.get(Calendar.MINUTE)
         return fields[GS_YEAR] != targetYear ||
@@ -346,7 +342,7 @@ object DashProtocol {
         if (!clockDiffersFromPhone(currentFields, now)) return null
 
         val updated = currentFields.copyOf(GS_FIELD_COUNT)
-        val is24h = updated[GS_CLOCK_FORMAT] == GS_CLOCK_24H
+        val is24h = is24HourClock(updated)
         updated[GS_DAY] = now.get(Calendar.DAY_OF_MONTH)
         updated[GS_MONTH] = now.get(Calendar.MONTH) + 1
         updated[GS_YEAR] = now.get(Calendar.YEAR).coerceAtLeast(2022)
@@ -366,14 +362,13 @@ object DashProtocol {
     }
 
     fun formatDashClock(fields: IntArray): String? {
-        if (fields.size < GS_FIELD_COUNT) return null
+        if (!isValidGeneralSettings(fields)) return null
         val y = fields[GS_YEAR]
         val mo = fields[GS_MONTH]
         val d = fields[GS_DAY]
         val h = fields[GS_HOUR]
         val mi = fields[GS_MINUTE]
-        if (y !in 2000..2099 || mo !in 1..12 || d !in 1..31 || h !in 0..23 || mi !in 0..59) return null
-        val is24h = fields[GS_CLOCK_FORMAT] == GS_CLOCK_24H
+        val is24h = is24HourClock(fields)
         val hourDisp = if (!is24h && h == 0) 12 else h
         val suffix = if (is24h) "" else " (12h)"
         return String.format(Locale.US, "%04d-%02d-%02d %02d:%02d%s", y, mo, d, hourDisp, mi, suffix)

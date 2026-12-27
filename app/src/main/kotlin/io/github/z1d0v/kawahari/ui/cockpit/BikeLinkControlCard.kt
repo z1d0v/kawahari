@@ -23,13 +23,11 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.z1d0v.kawahari.core.model.LinkStatus
@@ -45,6 +44,7 @@ import io.github.z1d0v.kawahari.ui.theme.KawahariFonts
 import io.github.z1d0v.kawahari.ui.theme.KawahariPalette
 import io.github.z1d0v.kawahari.ui.theme.MachinedCard
 import io.github.z1d0v.kawahari.ui.theme.SectionLabel
+import io.github.z1d0v.kawahari.ui.theme.StatusPill
 import io.github.z1d0v.kawahari.ui.theme.TelemetryCheckItem
 import io.github.z1d0v.kawahari.ui.theme.TelemetryCheckStrip
 
@@ -52,7 +52,6 @@ import io.github.z1d0v.kawahari.ui.theme.TelemetryCheckStrip
 internal fun BikeLinkControlCard(
     linkStatus: LinkStatus,
     linkDetail: String,
-    serviceRunning: Boolean,
     preflight: BikePreflightState,
     autoWakeSupported: Boolean,
     autoWakeEnabled: Boolean,
@@ -65,38 +64,70 @@ internal fun BikeLinkControlCard(
     onOpenWifiSettings: () -> Unit,
     onOpenSpinAppSettings: () -> Unit,
     onConnectOrDisconnect: () -> Unit,
-    onToggleLockRun: () -> Unit,
 ) {
     val bikeArmed = linkStatus != LinkStatus.DISCONNECTED
+    val isConnected = linkStatus == LinkStatus.CONNECTED
+    val isHandshaking = linkStatus in setOf(
+        LinkStatus.NEGOTIATING_BT,
+        LinkStatus.JOINING_WIFI_DIRECT,
+        LinkStatus.CONNECTING_TCP,
+    )
     val stepIndex = when (linkStatus) {
         LinkStatus.DISCONNECTED -> 0
-        LinkStatus.LISTENING_BT -> 1
+        LinkStatus.LISTENING_BT, LinkStatus.NEGOTIATING_BT -> 1
         LinkStatus.JOINING_WIFI_DIRECT -> 2
         LinkStatus.CONNECTING_TCP -> 3
         LinkStatus.CONNECTED -> 4
     }
+    val statusBadgeText = when (linkStatus) {
+        LinkStatus.CONNECTED -> "LIVE"
+        LinkStatus.NEGOTIATING_BT -> "BT LINK"
+        LinkStatus.JOINING_WIFI_DIRECT -> "WI-FI P2P"
+        LinkStatus.CONNECTING_TCP -> "TFT STREAM"
+        LinkStatus.LISTENING_BT -> "LISTENING"
+        LinkStatus.DISCONNECTED -> "OFF"
+    }
+    val statusDotColor = when {
+        isConnected -> KawahariPalette.KawasakiBright
+        bikeArmed -> KawahariPalette.AmberAlert
+        else -> KawahariPalette.TextMuted
+    }
 
-    MachinedCard(highlighted = bikeArmed || serviceRunning) {
+    MachinedCard(highlighted = isConnected || isHandshaking) {
+        // Single authoritative status row inside Cockpit (not duplicated in top header)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                SectionLabel("H2 SX Dash Connection (Read-Only)")
-                Text(
-                    text = when {
-                        bikeArmed -> linkDetail
-                        preflight.pairedBikeName != null -> "Paired with ${preflight.pairedBikeName} — tap Connect, then turn ignition ON"
-                        else -> "Pair bike in Android Bluetooth once, disable stock SPIN, then tap Connect"
-                    },
-                    fontSize = 12.sp,
-                    color = KawahariPalette.TextPrimary,
-                )
-            }
+            SectionLabel("H2 SX Dash Link")
+            StatusPill(
+                label = statusBadgeText,
+                dotColor = statusDotColor,
+                pulsing = isHandshaking || isConnected,
+            )
         }
 
-        // Quiet 4-check TFT Pre-Flight Telemetry Strip (only turns amber when action is needed)
+        Text(
+            text = when {
+                isConnected -> "Streaming 864×320 TFT · select SPIN on bike dash"
+                isHandshaking -> linkDetail
+                linkStatus == LinkStatus.LISTENING_BT && preflight.pairedBikeName != null ->
+                    "Ready for ${preflight.pairedBikeName} — turn bike ignition ON"
+                linkStatus == LinkStatus.LISTENING_BT ->
+                    "Listening on Bluetooth RFCOMM — turn bike ignition ON"
+                preflight.pairedBikeName != null ->
+                    "Paired with ${preflight.pairedBikeName} — tap Connect"
+                else ->
+                    "Pair H2 SX in Android Bluetooth once, then tap Connect"
+            },
+            fontSize = 12.sp,
+            color = KawahariPalette.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        // Quiet 4-check Pre-Flight Strip (only highlights amber when an item needs rider attention)
         TelemetryCheckStrip(
             items = listOf(
                 TelemetryCheckItem(
@@ -118,7 +149,7 @@ internal fun BikeLinkControlCard(
                 TelemetryCheckItem(
                     label = when {
                         !preflight.wifiEnabled -> "WI-FI OFF"
-                        preflight.wifiNetworkConnected -> "WI-FI AP!"
+                        preflight.wifiNetworkConnected -> "DROP AP"
                         else -> "WI-FI"
                     },
                     ok = preflight.wifiEnabled && !preflight.wifiNetworkConnected,
@@ -126,177 +157,104 @@ internal fun BikeLinkControlCard(
                     onClick = if (!preflight.wifiEnabled || preflight.wifiNetworkConnected) onOpenWifiSettings else null,
                 ),
                 TelemetryCheckItem(
-                    label = if (!preflight.hotspotOn) "AP OFF" else "AP ON!",
+                    label = if (!preflight.hotspotOn) "HOTSPOT" else "AP ON!",
                     ok = !preflight.hotspotOn,
                     warnWhenFalse = true,
                 ),
             ),
         )
 
-        // Warn when phone is connected to a home/garage Wi-Fi AP (blocks H2 SX Wi-Fi Direct group join!)
-        if (preflight.wifiNetworkConnected && linkStatus != LinkStatus.CONNECTED) {
-            val ssidLabel = preflight.wifiNetworkName?.let { "\"$it\"" } ?: "a Wi-Fi network"
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(KawahariPalette.AmberAlert.copy(alpha = 0.14f))
-                    .border(1.dp, KawahariPalette.AmberAlert, RoundedCornerShape(10.dp))
-                    .clickable(onClick = onOpenWifiSettings)
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = KawahariPalette.AmberAlert, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = "Connected to $ssidLabel — disconnect from it (keep Wi-Fi ON) so Wi-Fi Direct can link to H2 SX",
-                        fontSize = 11.sp,
-                        color = KawahariPalette.TextPrimary,
-                    )
-                }
-                Text(
-                    text = "DROP WI-FI ›",
-                    fontFamily = KawahariFonts.Display,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    color = KawahariPalette.AmberAlert,
-                )
-            }
+        if (preflight.wifiNetworkConnected && !isConnected) {
+            val ssidLabel = preflight.wifiNetworkName?.let { "\"$it\"" } ?: "Wi-Fi"
+            ActionAlertBanner(
+                message = "On $ssidLabel — disconnect it (keep Wi-Fi ON) for H2 SX Direct",
+                actionLabel = "DROP ›",
+                tint = KawahariPalette.AmberAlert,
+                onClick = onOpenWifiSettings,
+            )
         }
 
-        // Warn if official Kawasaki SPIN is installed & enabled (its CompanionService hijacks MySpinBluetooth!)
         if (preflight.stockSpinEnabled) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(KawahariPalette.AmberAlert.copy(alpha = 0.14f))
-                    .border(1.dp, KawahariPalette.AmberAlert, RoundedCornerShape(10.dp))
-                    .clickable(onClick = onOpenSpinAppSettings)
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = KawahariPalette.AmberAlert, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = "Stock Kawasaki SPIN is enabled and steals the bike RFCOMM link — disable or uninstall it",
-                        fontSize = 11.sp,
-                        color = KawahariPalette.TextPrimary,
-                    )
-                }
-                Text(
-                    text = "DISABLE ›",
-                    fontFamily = KawahariFonts.Display,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    color = KawahariPalette.AmberAlert,
-                )
-            }
+            ActionAlertBanner(
+                message = "Official Kawasaki SPIN app steals the bike link",
+                actionLabel = "DISABLE ›",
+                tint = KawahariPalette.AmberAlert,
+                onClick = onOpenSpinAppSettings,
+            )
         }
 
-        // If BT permission is granted and no Kawasaki/H2 SX Bluetooth device is bonded yet, offer a direct 1-tap pairing button
         if (preflight.hasBikePermissions && preflight.pairedBikeName == null && !bikeArmed) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(KawahariPalette.VoidBlack.copy(alpha = 0.65f))
-                    .border(1.dp, KawahariPalette.RouteCyan.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                    .clickable(onClick = onOpenBluetoothSettings)
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Icon(Icons.Rounded.Bluetooth, contentDescription = null, tint = KawahariPalette.RouteCyan, modifier = Modifier.size(16.dp))
-                    Text(
-                        text = "No paired Kawasaki bike detected — open Bluetooth Settings to pair",
-                        fontSize = 11.sp,
-                        color = KawahariPalette.TextSecondary,
-                    )
-                }
-                Text(
-                    text = "PAIR ›",
-                    fontFamily = KawahariFonts.Display,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
-                    color = KawahariPalette.RouteCyan,
-                )
-            }
+            ActionAlertBanner(
+                message = "No paired Kawasaki bike found in Bluetooth",
+                actionLabel = "PAIR ›",
+                tint = KawahariPalette.RouteCyan,
+                onClick = onOpenBluetoothSettings,
+            )
         }
 
-        // Official Android CompanionDeviceManager auto-wake (connects even when phone is locked & app closed!)
         if (autoWakeSupported && preflight.hasBikePermissions && preflight.pairedBikeName != null) {
             if (!autoWakeEnabled) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(KawahariPalette.KawasakiTint)
-                        .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(10.dp))
+                        .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(8.dp))
                         .clickable(onClick = onEnableAutoWake)
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Rounded.Bolt, contentDescription = null, tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Bolt, contentDescription = null, tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(15.dp))
                         Text(
-                            text = "Auto-connect on ignition while phone is locked & app closed",
+                            text = "Auto-connect on ignition while phone is locked",
                             fontSize = 11.sp,
                             color = KawahariPalette.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = "ENABLE ›",
                         fontFamily = KawahariFonts.Display,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp,
+                        fontSize = 10.sp,
                         color = KawahariPalette.KawasakiBright,
+                        maxLines = 1,
                     )
                 }
             } else {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(KawahariPalette.VoidBlack.copy(alpha = 0.55f))
-                        .border(1.dp, KawahariPalette.KawasakiGreen.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .border(1.dp, KawahariPalette.KawasakiGreen.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(Icons.Rounded.Bolt, contentDescription = null, tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(14.dp))
                     Text(
-                        text = "AUTO-WAKE ON · connects on ignition even when locked & closed",
+                        text = "AUTO-WAKE ON · connects on ignition even when locked",
                         fontFamily = KawahariFonts.Display,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 10.sp,
                         color = KawahariPalette.KawasakiBright,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
 
-        // Flush 3-segment Handshake Progress Strip whenever armed or connected
+        // 3-step handshake strip inside card when armed/connected
         if (bikeArmed) {
             Row(
                 modifier = Modifier
@@ -306,78 +264,73 @@ internal fun BikeLinkControlCard(
                     .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp)),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HandshakeStepCell("1. BT Link", active = stepIndex == 1, done = stepIndex > 1, modifier = Modifier.weight(1f))
+                HandshakeStepCell("1 · BT Link", active = stepIndex == 1, done = stepIndex > 1, modifier = Modifier.weight(1f))
                 Box(Modifier.width(1.dp).height(18.dp).background(KawahariPalette.HairlineBorder))
-                HandshakeStepCell("2. Wi-Fi P2P", active = stepIndex == 2, done = stepIndex > 2, modifier = Modifier.weight(1f))
+                HandshakeStepCell("2 · Wi-Fi P2P", active = stepIndex == 2, done = stepIndex > 2, modifier = Modifier.weight(1f))
                 Box(Modifier.width(1.dp).height(18.dp).background(KawahariPalette.HairlineBorder))
-                HandshakeStepCell("3. TFT Live", active = stepIndex == 3, done = stepIndex >= 4, modifier = Modifier.weight(1f))
+                HandshakeStepCell("3 · TFT Live", active = stepIndex == 3, done = stepIndex >= 4, modifier = Modifier.weight(1f))
             }
         }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
-                onClick = onConnectOrDisconnect,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (bikeArmed) KawahariPalette.AmberAlert else KawahariPalette.KawasakiBright,
-                    contentColor = Color.Black,
+        // Single unmistakable primary action button
+        Button(
+            onClick = onConnectOrDisconnect,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = when {
+                    isConnected || isHandshaking -> KawahariPalette.ElevatedSlate
+                    bikeArmed -> KawahariPalette.ElevatedSlate
+                    else -> KawahariPalette.KawasakiBright
+                },
+                contentColor = if (bikeArmed) KawahariPalette.TextPrimary else Color.Black,
+            ),
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .then(
+                    if (bikeArmed) Modifier.border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(10.dp))
+                    else Modifier,
                 ),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.weight(1.45f).height(50.dp),
-            ) {
-                Icon(
-                    imageVector = if (bikeArmed) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.BluetoothSearching,
-                    contentDescription = null,
-                    modifier = Modifier.size(19.dp),
-                )
-                Spacer(Modifier.width(7.dp))
-                Text(
-                    text = if (bikeArmed) "DISCONNECT" else "CONNECT H2 SX",
-                    fontFamily = KawahariFonts.Display,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.0.sp,
-                )
-            }
-
-            OutlinedButton(
-                onClick = onToggleLockRun,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.weight(0.9f).height(50.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = null,
-                    tint = if (serviceRunning) KawahariPalette.KawasakiBright else KawahariPalette.TextSecondary,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(5.dp))
-                Text(
-                    text = if (serviceRunning) "STOP BG" else "LOCK RUN",
-                    fontFamily = KawahariFonts.Display,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    color = if (serviceRunning) KawahariPalette.KawasakiBright else KawahariPalette.TextPrimary,
-                )
-            }
+        ) {
+            Icon(
+                imageVector = if (bikeArmed) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.BluetoothSearching,
+                contentDescription = null,
+                tint = if (bikeArmed) KawahariPalette.AmberAlert else Color.Black,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(7.dp))
+            Text(
+                text = when {
+                    isConnected -> "DISCONNECT H2 SX"
+                    bikeArmed -> "STOP LISTENING"
+                    else -> "CONNECT H2 SX"
+                },
+                fontFamily = KawahariFonts.Display,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.0.sp,
+                maxLines = 1,
+            )
         }
 
-        // Expandable live connection log (always accessible without enabling Developer Bench Lab)
+        // Collapsed-by-default diagnostic log (1-tap expand or copy when troubleshooting)
         if (diagLog.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(6.dp))
                     .clickable(onClick = onToggleLog)
                     .padding(vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "CONNECTION LOG (${diagLog.size})",
+                    text = "DIAGNOSTIC LOG (${diagLog.size})",
                     fontFamily = KawahariFonts.Display,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 10.sp,
                     letterSpacing = 1.0.sp,
-                    color = KawahariPalette.TextSecondary,
+                    color = KawahariPalette.TextMuted,
+                    maxLines = 1,
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -400,6 +353,7 @@ internal fun BikeLinkControlCard(
                             fontWeight = FontWeight.Bold,
                             fontSize = 9.sp,
                             color = KawahariPalette.TextSecondary,
+                            maxLines = 1,
                         )
                     }
                     Icon(
@@ -426,11 +380,62 @@ internal fun BikeLinkControlCard(
                             fontFamily = KawahariFonts.Mono,
                             fontSize = 10.sp,
                             color = KawahariPalette.KawasakiBright,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ActionAlertBanner(
+    message: String,
+    actionLabel: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(tint.copy(alpha = 0.13f))
+            .border(1.dp, tint.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(
+                imageVector = if (tint == KawahariPalette.RouteCyan) Icons.Rounded.Bluetooth else Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(15.dp),
+            )
+            Text(
+                text = message,
+                fontSize = 11.sp,
+                color = KawahariPalette.TextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = actionLabel,
+            fontFamily = KawahariFonts.Display,
+            fontWeight = FontWeight.Bold,
+            fontSize = 10.sp,
+            color = tint,
+            maxLines = 1,
+        )
     }
 }
 
@@ -454,7 +459,7 @@ private fun HandshakeStepCell(
     Row(
         modifier = modifier
             .background(bgColor)
-            .padding(horizontal = 6.dp, vertical = 8.dp),
+            .padding(horizontal = 6.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -469,6 +474,7 @@ private fun HandshakeStepCell(
             fontWeight = if (active || done) FontWeight.Bold else FontWeight.Medium,
             color = textColor,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

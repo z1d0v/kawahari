@@ -16,10 +16,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -194,86 +200,124 @@ private fun SetupHeroCell(
 
 @Composable
 internal fun BikeInfoCard(bikeInfo: BikeProfileInfo) {
+    val haptic = LocalHapticFeedback.current
+    var expanded by remember { mutableStateOf(false) }
+
     MachinedCard {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    expanded = !expanded
+                },
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SectionLabel("Bike Info (Zero VIN)")
-            val syncText = if (bikeInfo.lastSyncedAtMs > 0L) {
-                NavFormatters.formatSyncTimestamp(bikeInfo.lastSyncedAtMs)
-            } else {
-                "NOT SYNCED"
+            Column(modifier = Modifier.weight(1f)) {
+                SectionLabel("Bike Diagnostics & Info (Zero VIN)")
+                val summary = if (bikeInfo.hasAnyData) {
+                    listOfNotNull(
+                        bikeInfo.odometerKm?.let { String.format(Locale.US, "%,d km", it) },
+                        bikeInfo.clockSyncStatus ?: bikeInfo.dashClockText,
+                        bikeInfo.batteryVoltage?.let { String.format(Locale.US, "%.1f V", it) },
+                    ).joinToString(" · ").ifBlank { "Synced from H2 SX" }
+                } else {
+                    "Odometer, clock, shift lamp, TPMS & service"
+                }
+                Text(
+                    text = summary,
+                    fontSize = 12.sp,
+                    color = KawahariPalette.TextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            Text(
-                text = syncText,
-                fontFamily = KawahariFonts.Mono,
-                fontSize = 10.sp,
-                color = if (bikeInfo.hasAnyData) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
-            )
+            Spacer(Modifier.width(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                val syncText = if (bikeInfo.lastSyncedAtMs > 0L) {
+                    NavFormatters.formatSyncTimestamp(bikeInfo.lastSyncedAtMs)
+                } else {
+                    "OPTIONAL"
+                }
+                Text(
+                    text = syncText,
+                    fontFamily = KawahariFonts.Mono,
+                    fontSize = 10.sp,
+                    color = if (bikeInfo.hasAnyData) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
+                    maxLines = 1,
+                )
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (expanded) "Collapse bike info" else "Expand bike info",
+                    tint = KawahariPalette.TextSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
 
-        if (!bikeInfo.hasAnyData) {
-            Text(
-                text = "Optional — connect a Kawasaki Ninja H2 SX SE to display odometer, dash clock, shift lamp, TPMS, service reminders, battery voltage, and dash part number. Works fully standalone without a bike; VIN is never stored.",
-                style = TextStyle(
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    lineBreak = LineBreak.Heading,
-                    color = KawahariPalette.TextSecondary,
-                ),
-            )
-        } else {
-            val clockDisplay = listOfNotNull(
-                bikeInfo.dashClockText,
-                bikeInfo.clockSyncStatus,
-            ).joinToString(" · ").ifBlank { null }
-            val tyreDisplay = if (bikeInfo.tyreFrontRaw != null || bikeInfo.tyreRearRaw != null) {
-                val unit = when (bikeInfo.tyreUnitCode) {
-                    0 -> "kPa"
-                    1 -> "bar"
-                    2 -> "psi"
-                    else -> ""
-                }
-                val suffix = if (unit.isNotEmpty()) " $unit" else ""
-                "${bikeInfo.tyreFrontRaw ?: "—"} / ${bikeInfo.tyreRearRaw ?: "—"}$suffix"
-            } else null
-            val leanDisplay = if (bikeInfo.maxLeanLeftDeg != null || bikeInfo.maxLeanRightDeg != null) {
-                "${bikeInfo.maxLeanLeftDeg ?: "—"}° / ${bikeInfo.maxLeanRightDeg ?: "—"}°"
-            } else null
-
-            val rows = buildList {
-                add("Total Odometer" to (bikeInfo.odometerKm?.let { String.format(Locale.US, "%,d km", it) } ?: "—"))
-                clockDisplay?.let { add("Dash Clock" to it) }
-                bikeInfo.shiftLampRpmText?.let { add("Shift-Up Lamp" to it) }
-                add("Maintenance / Service" to (bikeInfo.serviceReminderText ?: "—"))
-                add(
-                    "Battery / Coolant" to listOfNotNull(
-                        bikeInfo.batteryVoltage?.let { String.format(Locale.US, "%.1f V", it) },
-                        bikeInfo.coolantTempC?.let { "$it °C" },
-                        bikeInfo.boostTempC?.let { "Boost $it °C" },
-                    ).joinToString(" · ").ifBlank { "—" },
+        androidx.compose.animation.AnimatedVisibility(visible = expanded) {
+            if (!bikeInfo.hasAnyData) {
+                Text(
+                    text = "Optional — connect a Kawasaki Ninja H2 SX to inspect odometer, dash clock, shift lamp, TPMS, service reminders, battery voltage, and dash part number. VIN is never stored.",
+                    style = TextStyle(
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        lineBreak = LineBreak.Heading,
+                        color = KawahariPalette.TextSecondary,
+                    ),
                 )
-                tyreDisplay?.let { add("Tyre Pressure (F / R)" to it) }
-                leanDisplay?.let { add("Max Lean (L / R)" to it) }
-                add("ECU Fault Codes" to if (bikeInfo.faultCodes.isEmpty()) "None (OK)" else bikeInfo.faultCodes.joinToString(", ") { "0x%04X".format(it) })
-                add("Dash Unit" to (bikeInfo.dashModel ?: "ICC_6_5"))
-                add("Part Number" to (bikeInfo.partNumber ?: "—"))
-                add("mySPIN Protocol" to (bikeInfo.mySpinProtocolVersion ?: "2.0.9"))
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(KawahariPalette.VoidBlack.copy(alpha = 0.45f))
-                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp)),
-            ) {
-                rows.forEachIndexed { idx, (label, value) ->
-                    if (idx > 0) {
-                        HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            } else {
+                val clockDisplay = listOfNotNull(
+                    bikeInfo.dashClockText,
+                    bikeInfo.clockSyncStatus,
+                ).joinToString(" · ").ifBlank { null }
+                val tyreDisplay = if (bikeInfo.tyreFrontRaw != null || bikeInfo.tyreRearRaw != null) {
+                    val unit = when (bikeInfo.tyreUnitCode) {
+                        0 -> "kPa"
+                        1 -> "bar"
+                        2 -> "psi"
+                        else -> ""
                     }
-                    BikeInfoRow(label = label, value = value)
+                    val suffix = if (unit.isNotEmpty()) " $unit" else ""
+                    "${bikeInfo.tyreFrontRaw ?: "—"} / ${bikeInfo.tyreRearRaw ?: "—"}$suffix"
+                } else null
+                val leanDisplay = if (bikeInfo.maxLeanLeftDeg != null || bikeInfo.maxLeanRightDeg != null) {
+                    "${bikeInfo.maxLeanLeftDeg ?: "—"}° / ${bikeInfo.maxLeanRightDeg ?: "—"}°"
+                } else null
+
+                val rows = buildList {
+                    add("Total Odometer" to (bikeInfo.odometerKm?.let { String.format(Locale.US, "%,d km", it) } ?: "—"))
+                    clockDisplay?.let { add("Dash Clock" to it) }
+                    bikeInfo.shiftLampRpmText?.let { add("Shift-Up Lamp" to it) }
+                    add("Maintenance" to (bikeInfo.serviceReminderText ?: "—"))
+                    add(
+                        "Battery / Temp" to listOfNotNull(
+                            bikeInfo.batteryVoltage?.let { String.format(Locale.US, "%.1f V", it) },
+                            bikeInfo.coolantTempC?.let { "$it °C" },
+                            bikeInfo.boostTempC?.let { "Boost $it °C" },
+                        ).joinToString(" · ").ifBlank { "—" },
+                    )
+                    tyreDisplay?.let { add("Tyre Pressure (F/R)" to it) }
+                    leanDisplay?.let { add("Max Lean (L/R)" to it) }
+                    add("ECU Fault Codes" to if (bikeInfo.faultCodes.isEmpty()) "None (OK)" else bikeInfo.faultCodes.joinToString(", ") { "0x%04X".format(it) })
+                    add("Dash Unit" to (bikeInfo.dashModel ?: "ICC_6_5"))
+                    add("Part Number" to (bikeInfo.partNumber ?: "—"))
+                    add("mySPIN Protocol" to (bikeInfo.mySpinProtocolVersion ?: "2.0.9"))
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(KawahariPalette.VoidBlack.copy(alpha = 0.45f))
+                        .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp)),
+                ) {
+                    rows.forEachIndexed { idx, (label, value) ->
+                        if (idx > 0) {
+                            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+                        }
+                        BikeInfoRow(label = label, value = value)
+                    }
                 }
             }
         }
@@ -289,7 +333,13 @@ private fun BikeInfoRow(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = label, fontSize = 12.sp, color = KawahariPalette.TextSecondary)
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = KawahariPalette.TextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Spacer(Modifier.width(12.dp))
         Text(
             text = value,

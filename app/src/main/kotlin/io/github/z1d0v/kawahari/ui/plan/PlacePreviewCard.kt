@@ -105,10 +105,10 @@ internal fun PlacePreviewBottomCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${place.subtitle} • $distText$walkHint",
+                    text = "${place.subtitle} · $distText$walkHint",
                     fontSize = 11.sp,
                     color = KawahariPalette.TextSecondary,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -132,20 +132,20 @@ internal fun PlacePreviewBottomCard(
                         onWalk()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = KawahariPalette.KawasakiBright, contentColor = Color.Black),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.weight(1.45f).height(44.dp),
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, contentDescription = null, modifier = Modifier.size(17.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("WALK TO BIKE", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp)
+                    Text("WALK TO BIKE", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold, letterSpacing = 0.9.sp, maxLines = 1)
                 }
                 Box(
                     modifier = Modifier
                         .weight(0.9f)
                         .height(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(KawahariPalette.CarbonSurface)
-                        .border(1.dp, KawahariPalette.Redline.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                        .border(1.dp, KawahariPalette.Redline.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onRemoveFavoriteSlot?.invoke()
@@ -155,7 +155,7 @@ internal fun PlacePreviewBottomCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "Clear pin", tint = KawahariPalette.Redline, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Clear Pin", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.Redline)
+                        Text("Clear Pin", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.Redline, maxLines = 1)
                     }
                 }
             } else {
@@ -165,12 +165,12 @@ internal fun PlacePreviewBottomCard(
                         onRoute()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = KawahariPalette.KawasakiBright, contentColor = Color.Black),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.weight(if (distM <= 3_500.0) 1.05f else 1.25f).height(44.dp),
                 ) {
                     Icon(Icons.Rounded.Navigation, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(5.dp))
-                    Text("ROUTE", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold, letterSpacing = 1.0.sp)
+                    Text("ROUTE", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold, letterSpacing = 1.0.sp, maxLines = 1)
                 }
 
                 if (distM <= 3_500.0 && activeFavoriteSlot == null) {
@@ -178,9 +178,9 @@ internal fun PlacePreviewBottomCard(
                         modifier = Modifier
                             .weight(0.85f)
                             .height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(KawahariPalette.KawasakiTint)
-                            .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(12.dp))
+                            .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(8.dp))
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onWalk()
@@ -190,7 +190,7 @@ internal fun PlacePreviewBottomCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, contentDescription = "Walk here", tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("WALK", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.KawasakiBright)
+                            Text("WALK", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.KawasakiBright, maxLines = 1)
                         }
                     }
                 }
@@ -200,9 +200,9 @@ internal fun PlacePreviewBottomCard(
                         modifier = Modifier
                             .weight(0.9f)
                             .height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(KawahariPalette.CarbonSurface)
-                            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
+                            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp))
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onChangeFavoriteSlot?.invoke()
@@ -217,7 +217,7 @@ internal fun PlacePreviewBottomCard(
                                 modifier = Modifier.size(15.dp),
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text("Change", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
+                            Text("Change", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary, maxLines = 1)
                         }
                     }
 
@@ -225,9 +225,9 @@ internal fun PlacePreviewBottomCard(
                         modifier = Modifier
                             .weight(0.9f)
                             .height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(KawahariPalette.CarbonSurface)
-                            .border(1.dp, KawahariPalette.Redline.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                            .border(1.dp, KawahariPalette.Redline.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onRemoveFavoriteSlot?.invoke()
@@ -237,7 +237,7 @@ internal fun PlacePreviewBottomCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove", tint = KawahariPalette.Redline, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Remove", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.Redline)
+                            Text("Remove", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.Redline, maxLines = 1)
                         }
                     }
                 } else {
@@ -245,9 +245,9 @@ internal fun PlacePreviewBottomCard(
                         modifier = Modifier
                             .weight(0.68f)
                             .height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(KawahariPalette.CarbonSurface)
-                            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
+                            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp))
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onToggleStar()
@@ -262,7 +262,7 @@ internal fun PlacePreviewBottomCard(
                                 modifier = Modifier.size(15.dp),
                             )
                             Spacer(Modifier.width(3.dp))
-                            Text(if (isStarred) "Saved" else "Star", fontFamily = KawahariFonts.Display, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
+                            Text(if (isStarred) "Saved" else "Star", fontFamily = KawahariFonts.Display, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary, maxLines = 1)
                         }
                     }
 
@@ -270,9 +270,9 @@ internal fun PlacePreviewBottomCard(
                         modifier = Modifier
                             .weight(0.66f)
                             .height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(KawahariPalette.CarbonSurface)
-                            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
+                            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp))
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onSetHome()
@@ -282,7 +282,7 @@ internal fun PlacePreviewBottomCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Home, contentDescription = "Set Home", tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(3.dp))
-                            Text("Home", fontFamily = KawahariFonts.Display, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
+                            Text("Home", fontFamily = KawahariFonts.Display, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary, maxLines = 1)
                         }
                     }
 
@@ -290,9 +290,9 @@ internal fun PlacePreviewBottomCard(
                         modifier = Modifier
                             .weight(0.66f)
                             .height(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .background(KawahariPalette.CarbonSurface)
-                            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
+                            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp))
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onSetWork()
@@ -302,7 +302,7 @@ internal fun PlacePreviewBottomCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.Work, contentDescription = "Set Work", tint = KawahariPalette.RouteCyan, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(3.dp))
-                            Text("Work", fontFamily = KawahariFonts.Display, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
+                            Text("Work", fontFamily = KawahariFonts.Display, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary, maxLines = 1)
                         }
                     }
                 }

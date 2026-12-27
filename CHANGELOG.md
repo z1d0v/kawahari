@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.10.8] - 2026-12-27
+
+### Added
+
+- **Auto-connect on app start & non-blocking connection step banner (`MainActivity`, `DirectBikeLinkClient`, `RideState`):** automatically arms the H2 SX Bluetooth RFCOMM + Wi-Fi Direct listener on app open/resume when permissions are granted, and displays a compact, non-blocking 3-step progress bar (`1 · Bluetooth` → `2 · Wi-Fi Direct` → `3 · TFT Stream`) docked above the bottom tabs so riders can freely search and plan trips while the bike links.
+- **Worldwide offline routing & collapsed Offline Maps section (`RegionCatalog`, `MapPackManager`, `OfflineMapsSection`, `PlanTab`, `PlanStateHolder`):** expanded curated touring regions across Europe, the Americas, Asia-Pacific, and Africa, added automatic `5°×5°` BRouter `.rd5` sector resolution for any coordinate on Earth, and collapsed **Offline Maps** in Settings into a 1-card summary that expands on demand.
+
+### Improved
+
+- **Calibrated `864×320` TFT map styles for Day, Night, and Sun — online and offline (`OfflineStyleLoader`, `MapLibreOffscreenLayer`, `kawahari-day.json`, `kawahari-night.json`, `kawahari-sun.json`):** unified online OpenFreeMap vector tiles and offline `.pmtiles` under Kawahari's cased TFT styles — eliminating Day white-clipping (`#CFD8E0` mid-tone land + dark road casings), bringing luminous cased streets and `#082D4F` water to Night (`#0D1826` midnight navy), and delivering a distinct high-contrast direct-glare Sun chart (`#FFB800` / `#FF7A00` black-cased primaries).
+- **Slimmer two-facet directional chevron on TFT (`MiniH2SxIcon`):** replaced the bulky Chibi fairing icon with a narrow `19×26 px` two-facet Kawasaki Lime katana chevron (`針`) with dark + white double keylines.
+- **Streamlined Cockpit, Settings & single-line typography (`CockpitTab`, `BikeLinkControlCard`, `SettingsScreen`, `BikeInfoAndAboutSection`, `KawahariComponents`):** removed the `Full Cluster` layout option (permanently `864×320` clean viewport), removed `Developer Bench Lab` and Cockpit's `Speaker | Telemetry | Phone Nav` bar, integrated the `Solar | Day | Night | Sun` switcher directly beneath the `864×320` TFT preview, consolidated Voice & Guidance and collapsible Bike Diagnostics in Settings, removed duplicated connection status badges, and enforced single-line ellipsis truncation across compact rows and headers.
+
+### Fixed
+
+- **Automatic H2 SX clock & date sync (`RiderPreferences`, `PreferencesStore`, `DashProtocol`, `DashTcpClient`):** enabled `Auto-Sync Bike Clock & Date` by default (upgrading existing installs via `autoSyncBikeClock_v2`), relaxed `GENERAL_SETTINGS` validation so battery-reset years (`2000+`) or non-clock firmware enum variations never block clock sync, serialized OEM commands behind a request mutex, and added automatic retry on `WRONG_STATE` (`1`) or when the TFT SPIN screen becomes visible.
+
 ## [0.10.7] - 2026-12-27
 
 ### Added

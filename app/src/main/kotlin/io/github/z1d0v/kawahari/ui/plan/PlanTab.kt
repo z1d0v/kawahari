@@ -196,10 +196,10 @@ fun PlanTab(
         onDoneResolving = { previewResolving = false },
     )
 
-    // Border-arrival / first-open local map prompt whenever GPS detects a country without offline routing
+    // Border-arrival / first-open local map prompt anywhere on Earth whenever GPS detects missing offline routing
     val missingCurrentRegion = remember(liveGps?.lat, liveGps?.lon, dlProgress.active, dismissedBorderRegionId) {
         val loc = liveGps ?: return@remember null
-        val reg = RegionCatalog.detectRegion(loc) ?: return@remember null
+        val reg = RegionCatalog.detectWorldRegion(loc)
         if (reg.id == dismissedBorderRegionId) return@remember null
         if (container.mapPackManager.statusFor(reg).hasRouting) null else reg
     }

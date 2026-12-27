@@ -13,24 +13,31 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AddLocationAlt
+import androidx.compose.material.icons.rounded.BluetoothAudio
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Landscape
 import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.rounded.LocalGasStation
 import androidx.compose.material.icons.rounded.LocalParking
+import androidx.compose.material.icons.rounded.Loop
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Star
@@ -38,6 +45,7 @@ import androidx.compose.material.icons.rounded.StarOutline
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Work
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -62,6 +70,7 @@ import io.github.z1d0v.kawahari.core.model.PlannedRoute
 import io.github.z1d0v.kawahari.nav.data.MonodrivePlaceIndex
 import io.github.z1d0v.kawahari.nav.data.PlaceSearchResult
 import io.github.z1d0v.kawahari.nav.data.QuickSearchCategory
+import io.github.z1d0v.kawahari.service.AudioRouteStatus
 import io.github.z1d0v.kawahari.service.PlacesMemory
 import io.github.z1d0v.kawahari.service.SavedPlace
 import io.github.z1d0v.kawahari.ui.map.MapFavoriteSlot
@@ -82,6 +91,13 @@ internal fun PlanSearchDropdownCard(
     origin: GeoPoint,
     liveGps: GeoPoint?,
     placesMem: PlacesMemory,
+    savedRidesCount: Int = 0,
+    showBusinesses: Boolean = true,
+    audioStatus: AudioRouteStatus = AudioRouteStatus(),
+    routingBusy: Boolean = false,
+    hasSelectedDest: Boolean = false,
+    viaCount: Int = 0,
+    addViaMode: Boolean = false,
     isFavoriteLocation: (GeoPoint) -> Boolean,
     onCancelFavoriteSlot: () -> Unit,
     onSelectCategory: (QuickSearchCategory?) -> Unit,
@@ -91,6 +107,7 @@ internal fun PlanSearchDropdownCard(
     onPickFavoriteSlot: (String) -> Unit,
     onRouteToSavedPlace: (SavedPlace) -> Unit,
     onWalkToParkedBike: (SavedPlace) -> Unit,
+    onParkBikeHere: () -> Unit = {},
     onClearParkedBike: () -> Unit,
     onLongPressFavorite: (TappedFavorite) -> Unit,
     onRemoveFavoriteId: (String) -> Unit,
@@ -99,27 +116,33 @@ internal fun PlanSearchDropdownCard(
     onClearHome: () -> Unit,
     onClearWork: () -> Unit,
     onClearRecents: () -> Unit,
+    onToggleLoopPicker: () -> Unit = {},
+    onToggleSavedDrawer: () -> Unit = {},
+    onImportGpx: () -> Unit = {},
+    onToggleBusinesses: () -> Unit = {},
+    onToggleAudioPicker: () -> Unit = {},
+    onToggleAddVia: () -> Unit = {},
 ) {
     val haptic = LocalHapticFeedback.current
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 380.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .heightIn(max = 420.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(KawahariPalette.GlassSurface)
-            .border(1.dp, KawahariPalette.KawasakiGreen.copy(alpha = 0.65f), RoundedCornerShape(16.dp))
+            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(10.dp))
             .padding(10.dp)
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (pickingFavoriteSlot != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(KawahariPalette.KawasakiTint)
-                    .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(10.dp))
+                    .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(8.dp))
                     .padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
@@ -146,7 +169,7 @@ internal fun PlanSearchDropdownCard(
             LinearProgressIndicator(
                 color = KawahariPalette.KawasakiBright,
                 trackColor = KawahariPalette.ElevatedSlate,
-                modifier = Modifier.fillMaxWidth().clip(CircleShape),
+                modifier = Modifier.fillMaxWidth().height(2.dp),
             )
         }
 
@@ -190,12 +213,112 @@ internal fun PlanSearchDropdownCard(
                 }
             }
         } else {
-            SectionLabel("Quick Categories")
+            // 1. Hairline-divided 2-row planning command grid (replaces floating pill carousel)
+            if (pickingFavoriteSlot == null) {
+                val parkedPin = placesMem.parkedBike
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(KawahariPalette.VoidBlack)
+                        .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp)),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SearchCommandCell(
+                            icon = Icons.Rounded.Loop,
+                            label = "Loop",
+                            tint = KawahariPalette.KawasakiBright,
+                            enabled = !routingBusy,
+                            onClick = onToggleLoopPicker,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(Modifier.width(1.dp).height(24.dp).background(KawahariPalette.HairlineBorder))
+                        SearchCommandCell(
+                            icon = Icons.Rounded.Bookmarks,
+                            label = if (savedRidesCount > 0) "Saved ($savedRidesCount)" else "Saved",
+                            tint = KawahariPalette.TextPrimary,
+                            onClick = onToggleSavedDrawer,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(Modifier.width(1.dp).height(24.dp).background(KawahariPalette.HairlineBorder))
+                        SearchCommandCell(
+                            icon = Icons.Rounded.FileOpen,
+                            label = "GPX",
+                            tint = KawahariPalette.TextSecondary,
+                            onClick = onImportGpx,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SearchCommandCell(
+                            icon = Icons.Rounded.LocalParking,
+                            label = if (parkedPin != null) "To Bike" else "Park Bike",
+                            tint = if (parkedPin != null) KawahariPalette.KawasakiBright else KawahariPalette.RouteCyan,
+                            highlighted = parkedPin != null,
+                            onClick = {
+                                if (parkedPin != null) onWalkToParkedBike(parkedPin) else onParkBikeHere()
+                            },
+                            onLongClick = parkedPin?.let {
+                                { onLongPressFavorite(TappedFavorite(MapFavoriteSlot.PARKED_BIKE, it.copy(name = "Parked Bike"))) }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(Modifier.width(1.dp).height(24.dp).background(KawahariPalette.HairlineBorder))
+                        SearchCommandCell(
+                            icon = Icons.Rounded.Storefront,
+                            label = if (showBusinesses) "POIs On" else "POIs Off",
+                            tint = if (showBusinesses) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
+                            onClick = onToggleBusinesses,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(Modifier.width(1.dp).height(24.dp).background(KawahariPalette.HairlineBorder))
+                        SearchCommandCell(
+                            icon = when {
+                                audioStatus.isMuted -> Icons.AutoMirrored.Rounded.VolumeOff
+                                audioStatus.isBluetoothActive -> Icons.Rounded.BluetoothAudio
+                                else -> Icons.AutoMirrored.Rounded.VolumeUp
+                            },
+                            label = audioStatus.activeLabel,
+                            tint = if (audioStatus.isMuted) KawahariPalette.AmberAlert else KawahariPalette.TextPrimary,
+                            onClick = onToggleAudioPicker,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (hasSelectedDest) {
+                        HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+                        SearchCommandCell(
+                            icon = Icons.Rounded.AddLocationAlt,
+                            label = if (viaCount == 0) "Add Via Point on Map" else "Add Via Point ($viaCount active)",
+                            tint = KawahariPalette.KawasakiBright,
+                            highlighted = addViaMode,
+                            onClick = onToggleAddVia,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+
+            // 2. Flush 5-column Quick Categories strip (zero bubbles, all 5 visible at once)
+            SectionLabel("Nearby")
             Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(KawahariPalette.VoidBlack)
+                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp)),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                QuickSearchCategory.entries.forEach { cat ->
+                QuickSearchCategory.entries.forEachIndexed { idx, cat ->
+                    if (idx > 0) {
+                        Box(Modifier.width(1.dp).height(28.dp).background(KawahariPalette.HairlineBorder))
+                    }
                     val catIcon = when (cat) {
                         QuickSearchCategory.FUEL -> Icons.Rounded.LocalGasStation
                         QuickSearchCategory.VIEWPOINTS -> Icons.Rounded.Landscape
@@ -203,19 +326,43 @@ internal fun PlanSearchDropdownCard(
                         QuickSearchCategory.PARKING -> Icons.Rounded.LocalParking
                         QuickSearchCategory.RESTAURANTS -> Icons.Rounded.Restaurant
                     }
-                    FavoriteQuickChip(
-                        icon = catIcon,
-                        label = cat.label,
-                        accent = if (cat == QuickSearchCategory.FUEL) KawahariPalette.KawasakiBright else KawahariPalette.RouteCyan,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectCategory(cat)
-                        },
-                    )
+                    val shortLabel = when (cat) {
+                        QuickSearchCategory.FUEL -> "Fuel"
+                        QuickSearchCategory.VIEWPOINTS -> "Views"
+                        QuickSearchCategory.CAFES -> "Café"
+                        QuickSearchCategory.PARKING -> "Park"
+                        QuickSearchCategory.RESTAURANTS -> "Food"
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectCategory(cat)
+                            }
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(
+                            imageVector = catIcon,
+                            contentDescription = cat.label,
+                            tint = if (cat == QuickSearchCategory.FUEL) KawahariPalette.KawasakiBright else KawahariPalette.TextSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = shortLabel,
+                            fontFamily = KawahariFonts.Display,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = KawahariPalette.TextPrimary,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
 
-            // Favorites + Edit toggle
+            // 3. Favorites + Edit toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -224,7 +371,7 @@ internal fun PlanSearchDropdownCard(
                 SectionLabel("Favorites")
                 Row(
                     modifier = Modifier
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(6.dp))
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             onToggleEditFavorites()
@@ -506,11 +653,11 @@ internal fun PlanSavedRidesDrawer(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(KawahariPalette.GlassSurface)
-            .border(1.dp, KawahariPalette.KawasakiGreen.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(10.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -523,38 +670,94 @@ internal fun PlanSavedRidesDrawer(
         if (savedRides.isEmpty()) {
             Text("Tap the bookmark icon on any planned route or import a GPX file to save loops here.", fontSize = 11.sp, color = KawahariPalette.TextMuted)
         } else {
-            savedRides.take(5).forEach { saved ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(KawahariPalette.VoidBlack.copy(alpha = 0.65f))
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectSavedRide(saved)
-                        }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(saved.title, fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = KawahariPalette.TextPrimary)
-                        Text("${saved.profile.label} • ${saved.totalDistanceMeters / 1000} km", fontFamily = KawahariFonts.Mono, fontSize = 10.sp, color = KawahariPalette.KawasakiBright)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(KawahariPalette.VoidBlack.copy(alpha = 0.65f))
+                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp)),
+            ) {
+                savedRides.take(5).forEachIndexed { idx, saved ->
+                    if (idx > 0) {
+                        HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
                     }
-                    IconButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onReverseSavedRide(saved)
-                        },
-                        modifier = Modifier.size(28.dp),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectSavedRide(saved)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.SwapHoriz, contentDescription = "Ride in reverse", tint = KawahariPalette.RouteCyan, modifier = Modifier.size(16.dp))
-                    }
-                    IconButton(onClick = { onDeleteSavedRide(saved.id) }, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete saved ride", tint = KawahariPalette.TextMuted, modifier = Modifier.size(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(saved.title, fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = KawahariPalette.TextPrimary)
+                            Text("${saved.profile.label} • ${saved.totalDistanceMeters / 1000} km", fontFamily = KawahariFonts.Mono, fontSize = 10.sp, color = KawahariPalette.KawasakiBright)
+                        }
+                        IconButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onReverseSavedRide(saved)
+                            },
+                            modifier = Modifier.size(28.dp),
+                        ) {
+                            Icon(Icons.Rounded.SwapHoriz, contentDescription = "Ride in reverse", tint = KawahariPalette.RouteCyan, modifier = Modifier.size(16.dp))
+                        }
+                        IconButton(onClick = { onDeleteSavedRide(saved.id) }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete saved ride", tint = KawahariPalette.TextMuted, modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SearchCommandCell(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    enabled: Boolean = true,
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val haptic = LocalHapticFeedback.current
+    Row(
+        modifier = modifier
+            .background(if (highlighted) KawahariPalette.KawasakiTint else Color.Transparent)
+            .combinedClickable(
+                enabled = enabled,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
+                onLongClick = onLongClick?.let { cb ->
+                    {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        cb()
+                    }
+                },
+            )
+            .padding(horizontal = 8.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = label,
+            fontFamily = KawahariFonts.Display,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (highlighted) KawahariPalette.KawasakiBright else KawahariPalette.TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -569,15 +772,15 @@ internal fun FavoriteQuickChip(
 ) {
     Row(
         modifier = Modifier
-            .clip(CircleShape)
-            .background(KawahariPalette.CarbonSurface)
-            .border(1.dp, accent.copy(alpha = 0.45f), CircleShape)
+            .clip(RoundedCornerShape(8.dp))
+            .background(KawahariPalette.VoidBlack)
+            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 11.dp, vertical = 7.dp),
+            .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(15.dp))
+        Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(5.dp))
-        Text(label, fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextPrimary)
+        Text(label, fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KawahariPalette.TextPrimary)
     }
 }

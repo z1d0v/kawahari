@@ -298,35 +298,15 @@ fun RegionCoverageMap(
             }
         }
 
-        // Top-right subtle interaction hint
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(10.dp)
-                .clip(CircleShape)
-                .background(KawahariPalette.GlassSurface)
-                .border(1.dp, KawahariPalette.HairlineBorder, CircleShape)
-                .padding(horizontal = 9.dp, vertical = 4.dp),
-        ) {
-            Text(
-                text = "TAP COUNTRY",
-                fontFamily = KawahariFonts.Display,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 1.0.sp,
-                color = KawahariPalette.TextSecondary,
-            )
-        }
-
-        // Bottom-left compact coverage legend
+        // Bottom-left compact machined coverage legend
         Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(10.dp)
-                .clip(CircleShape)
+                .padding(8.dp)
+                .clip(RoundedCornerShape(6.dp))
                 .background(KawahariPalette.GlassSurface)
-                .border(1.dp, KawahariPalette.HairlineBorder, CircleShape)
-                .padding(horizontal = 10.dp, vertical = 5.dp),
+                .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(6.dp))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {

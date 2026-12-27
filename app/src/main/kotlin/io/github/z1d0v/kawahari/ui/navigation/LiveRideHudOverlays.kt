@@ -85,25 +85,25 @@ internal fun LiveRideAlertBadgesRow(
         if (bikeConnected) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(KawahariPalette.KawasakiTint)
-                    .border(1.2.dp, KawahariPalette.KawasakiBright, RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(KawahariPalette.GlassSurface)
+                    .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(8.dp))
                     .clickable(onClick = onOpenCockpit)
-                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(7.dp)
+                        .size(6.dp)
                         .clip(CircleShape)
                         .background(KawahariPalette.KawasakiBright),
                 )
                 Text(
                     text = "H2 SX LIVE",
-                    fontFamily = KawahariFonts.Display,
+                    fontFamily = KawahariFonts.Mono,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     letterSpacing = 0.8.sp,
                     color = KawahariPalette.KawasakiBright,
                 )
@@ -112,13 +112,13 @@ internal fun LiveRideAlertBadgesRow(
         if (alert != null) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(KawahariPalette.GlassSurface)
-                    .border(2.dp, KawahariPalette.AmberAlert, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .border(1.5.dp, KawahariPalette.AmberAlert, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = KawahariPalette.AmberAlert, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.WarningAmber, contentDescription = null, tint = KawahariPalette.AmberAlert, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = buildString {
@@ -128,7 +128,7 @@ internal fun LiveRideAlertBadgesRow(
                     style = TextStyle(
                         fontFamily = KawahariFonts.Display,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontFeatureSettings = "tnum",
                         color = KawahariPalette.TextPrimary,
                     ),
@@ -141,10 +141,10 @@ internal fun LiveRideAlertBadgesRow(
             val dir = if (curve.direction == CurveDirection.RIGHT) "R" else "L"
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(8.dp))
                     .background(KawahariPalette.GlassSurface)
-                    .border(2.dp, accent, RoundedCornerShape(14.dp))
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .border(1.5.dp, accent, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -152,7 +152,7 @@ internal fun LiveRideAlertBadgesRow(
                     style = TextStyle(
                         fontFamily = KawahariFonts.Display,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontFeatureSettings = "tnum",
                         color = accent,
                     ),
@@ -202,10 +202,10 @@ internal fun LiveRideBottomTelemetryDeck(
         AnimatedVisibility(visible = handoffBannerMsg != null, enter = fadeIn(), exit = fadeOut()) {
             Box(
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(KawahariPalette.KawasakiTint)
-                    .border(1.dp, KawahariPalette.KawasakiBright, CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(KawahariPalette.GlassSurface)
+                    .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
                 Text(
                     text = handoffBannerMsg.orEmpty(),
@@ -217,14 +217,14 @@ internal fun LiveRideBottomTelemetryDeck(
             }
         }
 
-        // Seamless "Park Bike & Walk Final Stretch" chip when stopped 40..950 m from a Ride destination
+        // Seamless "Park Bike & Walk Final Stretch" strip when stopped 40..950 m from a Ride destination
         if (lastMileWalkMeters != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(KawahariPalette.KawasakiTint)
-                    .border(1.2.dp, KawahariPalette.KawasakiBright, RoundedCornerShape(16.dp))
+                    .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(10.dp))
                     .clickable(onClick = onParkAndWalkFinal)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -247,9 +247,9 @@ internal fun LiveRideBottomTelemetryDeck(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(KawahariPalette.GlassSurface)
-                .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(20.dp))
+                .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
                 .padding(horizontal = 14.dp, vertical = 11.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
@@ -622,22 +622,14 @@ internal fun LiveNavMenuRow(
             )
         }
         if (badgeText != null) {
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(badgeColor.copy(alpha = 0.14f))
-                    .border(1.dp, badgeColor.copy(alpha = 0.55f), CircleShape)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
-                Text(
-                    text = badgeText,
-                    fontFamily = KawahariFonts.Display,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 9.sp,
-                    letterSpacing = 0.7.sp,
-                    color = badgeColor,
-                )
-            }
+            Text(
+                text = badgeText,
+                fontFamily = KawahariFonts.Mono,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                letterSpacing = 0.7.sp,
+                color = badgeColor,
+            )
         }
     }
 }
@@ -652,17 +644,17 @@ internal fun LiveRideActionCircle(
 ) {
     Box(
         modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
+            .size(46.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(if (highlighted) KawahariPalette.KawasakiTint else KawahariPalette.ElevatedSlate)
             .border(
                 1.dp,
                 if (highlighted) tint.copy(alpha = 0.7f) else KawahariPalette.HairlineBorder,
-                CircleShape,
+                RoundedCornerShape(10.dp),
             )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = desc, tint = tint, modifier = Modifier.size(22.dp))
+        Icon(icon, contentDescription = desc, tint = tint, modifier = Modifier.size(21.dp))
     }
 }

@@ -356,16 +356,16 @@ fun LiveRideScreen(
             if (state.nav.isRerouting) {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(KawahariPalette.GlassSurface)
-                        .border(1.5.dp, KawahariPalette.AmberAlert, RoundedCornerShape(12.dp))
+                        .border(1.dp, KawahariPalette.AmberAlert, RoundedCornerShape(8.dp))
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(6.dp)
                             .clip(CircleShape)
                             .background(KawahariPalette.AmberAlert),
                     )
@@ -373,8 +373,8 @@ fun LiveRideScreen(
                         text = "RECALCULATING ROUTE…",
                         fontFamily = KawahariFonts.Display,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        letterSpacing = 0.8.sp,
+                        fontSize = 11.sp,
+                        letterSpacing = 0.9.sp,
                         color = KawahariPalette.AmberAlert,
                     )
                 }
@@ -386,12 +386,12 @@ fun LiveRideScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(12.dp))
                         .background(if (imminent) KawahariPalette.KawasakiDeep else KawahariPalette.GlassSurface)
                         .border(
-                            1.5.dp,
-                            if (imminent) KawahariPalette.KawasakiBright else KawahariPalette.KawasakiGreen,
-                            RoundedCornerShape(18.dp),
+                            1.dp,
+                            if (imminent) KawahariPalette.KawasakiBright else KawahariPalette.HairlineBorder,
+                            RoundedCornerShape(12.dp),
                         )
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -421,10 +421,9 @@ fun LiveRideScreen(
                             if (isWalking) {
                                 Row(
                                     modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(if (imminent) Color(0x33FFFFFF) else KawahariPalette.KawasakiTint)
-                                        .border(1.dp, if (imminent) Color(0x66FFFFFF) else KawahariPalette.KawasakiGreen, CircleShape)
-                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(if (imminent) Color(0x28FFFFFF) else KawahariPalette.KawasakiTint)
+                                        .padding(horizontal = 6.dp, vertical = 3.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 ) {

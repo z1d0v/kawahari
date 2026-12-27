@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
@@ -84,9 +83,9 @@ internal fun PlacePreviewBottomCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(KawahariPalette.GlassSurface)
-            .border(1.dp, KawahariPalette.KawasakiGreen.copy(alpha = 0.7f), RoundedCornerShape(22.dp))
+            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -435,49 +434,15 @@ internal fun InlineRegionDownloadCard(
                     progress = { animatedFraction },
                     color = KawahariPalette.KawasakiBright,
                     trackColor = KawahariPalette.ElevatedSlate,
-                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                    modifier = Modifier.fillMaxWidth().height(3.dp),
                 )
             } else {
                 LinearProgressIndicator(
                     color = KawahariPalette.KawasakiBright,
                     trackColor = KawahariPalette.ElevatedSlate,
-                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(CircleShape),
+                    modifier = Modifier.fillMaxWidth().height(3.dp),
                 )
             }
         }
-    }
-}
-
-@Composable
-internal fun CompactTogglePill(
-    label: String,
-    active: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val haptic = LocalHapticFeedback.current
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (active) KawahariPalette.KawasakiTint else KawahariPalette.VoidBlack)
-            .border(
-                1.dp,
-                if (active) KawahariPalette.KawasakiGreen else KawahariPalette.HairlineBorder,
-                RoundedCornerShape(10.dp),
-            )
-            .clickable {
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onClick()
-            }
-            .padding(vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            fontFamily = KawahariFonts.Display,
-            fontSize = 11.sp,
-            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-            color = if (active) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
-        )
     }
 }

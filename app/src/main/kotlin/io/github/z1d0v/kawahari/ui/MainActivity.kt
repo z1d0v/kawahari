@@ -15,7 +15,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,16 +23,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -50,7 +51,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -371,23 +371,26 @@ private fun KawahariRoot(
         containerColor = KawahariPalette.VoidBlack,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KawahariPalette.VoidBlack)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 7.dp),
+                    .background(KawahariPalette.CarbonSurface)
+                    .navigationBarsPadding(),
             ) {
+                HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(KawahariPalette.CarbonSurface)
-                        .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(18.dp))
-                        .padding(5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     tabs.forEachIndexed { idx, tab ->
+                        if (idx > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(20.dp)
+                                    .background(KawahariPalette.HairlineBorder),
+                            )
+                        }
                         val active = selectedTab == idx
                         val showBikeDot = idx == 1 && linkStatus != LinkStatus.DISCONNECTED
                         val bikeDotColor = if (linkStatus == LinkStatus.CONNECTED) {
@@ -395,49 +398,56 @@ private fun KawahariRoot(
                         } else {
                             KawahariPalette.AmberAlert
                         }
-                        Row(
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(if (active) KawahariPalette.KawasakiTint else Color.Transparent)
-                                .border(
-                                    width = if (active) 1.dp else 0.dp,
-                                    color = if (active) KawahariPalette.KawasakiGreen else Color.Transparent,
-                                    shape = RoundedCornerShape(13.dp),
-                                )
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     selectedTab = idx
-                                }
-                                .padding(vertical = 9.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
+                                },
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Box {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = tab.label,
-                                    tint = if (active) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
-                                    modifier = Modifier.size(19.dp),
+                            // Razor-thin 2dp Kawasaki Green trellis indicator along top edge of active tab
+                            if (active) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .width(52.dp)
+                                        .height(2.dp)
+                                        .background(KawahariPalette.KawasakiBright),
                                 )
-                                if (showBikeDot) {
-                                    Box(
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(bikeDotColor),
-                                    )
-                                }
                             }
-                            Text(
-                                text = "  ${tab.label.uppercase()}",
-                                fontFamily = KawahariFonts.Display,
-                                fontSize = 11.sp,
-                                letterSpacing = 1.0.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                color = if (active) KawahariPalette.KawasakiBright else KawahariPalette.TextSecondary,
-                            )
+                            Row(
+                                modifier = Modifier.padding(vertical = 13.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = tab.label,
+                                        tint = if (active) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    if (showBikeDot) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(bikeDotColor),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = "  ${tab.label.uppercase()}",
+                                    fontFamily = KawahariFonts.Display,
+                                    fontSize = 11.sp,
+                                    letterSpacing = 1.2.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) KawahariPalette.TextPrimary else KawahariPalette.TextMuted,
+                                )
+                            }
                         }
                     }
                 }

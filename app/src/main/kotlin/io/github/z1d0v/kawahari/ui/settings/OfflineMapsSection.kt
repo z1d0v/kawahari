@@ -58,6 +58,8 @@ import io.github.z1d0v.kawahari.ui.theme.KawahariPalette
 import io.github.z1d0v.kawahari.ui.theme.MachinedCard
 import io.github.z1d0v.kawahari.ui.theme.SectionLabel
 import io.github.z1d0v.kawahari.ui.theme.StatusPill
+import io.github.z1d0v.kawahari.ui.theme.TelemetryCheckItem
+import io.github.z1d0v.kawahari.ui.theme.TelemetryCheckStrip
 import java.util.Locale
 
 @Composable
@@ -110,12 +112,12 @@ internal fun ColumnScope.OfflineMapsSection(
         }
         Row(
             modifier = Modifier
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(8.dp))
                 .background(if (showPackServerDrawer) KawahariPalette.KawasakiTint else KawahariPalette.CarbonSurface)
                 .border(
                     1.dp,
                     if (showPackServerDrawer) KawahariPalette.KawasakiGreen else KawahariPalette.HairlineBorder,
-                    CircleShape,
+                    RoundedCornerShape(8.dp),
                 )
                 .clickable {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -377,19 +379,21 @@ internal fun YouAreHereHeroCard(
             }
         }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ReadinessBadge("Curvy Route", detectedStatus.hasRouting, Modifier.weight(1f))
-            ReadinessBadge("Offline Map", detectedStatus.hasOfflineMap, Modifier.weight(1f))
-            ReadinessBadge("Search", detectedStatus.hasSearchDb, Modifier.weight(1f))
-            ReadinessBadge("Cameras", detectedStatus.hasHazardsDb, Modifier.weight(1f))
-        }
+        TelemetryCheckStrip(
+            items = listOf(
+                TelemetryCheckItem("Routing", detectedStatus.hasRouting),
+                TelemetryCheckItem("Map", detectedStatus.hasOfflineMap),
+                TelemetryCheckItem("Search", detectedStatus.hasSearchDb),
+                TelemetryCheckItem("Cameras", detectedStatus.hasHazardsDb),
+            ),
+        )
 
         if (isThisDownloading) {
             LinearProgressIndicator(
                 progress = { if (progress.totalBytes > 0) progress.fraction else 0.35f },
                 color = KawahariPalette.KawasakiBright,
                 trackColor = KawahariPalette.VoidBlack,
-                modifier = Modifier.fillMaxWidth().clip(CircleShape),
+                modifier = Modifier.fillMaxWidth().height(3.dp),
             )
         }
 
@@ -401,7 +405,7 @@ internal fun YouAreHereHeroCard(
                     containerColor = KawahariPalette.KawasakiBright,
                     contentColor = Color.Black,
                 ),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().height(46.dp),
             ) {
                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -458,16 +462,16 @@ internal fun RegionListRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(if (isSelected) KawahariPalette.ElevatedSlate else KawahariPalette.VoidBlack.copy(alpha = 0.65f))
             .border(
                 1.dp,
                 when {
                     isSelected -> KawahariPalette.KawasakiBright
-                    status.isInstalled -> KawahariPalette.KawasakiGreen.copy(alpha = 0.65f)
+                    status.isInstalled -> KawahariPalette.KawasakiGreen.copy(alpha = 0.55f)
                     else -> KawahariPalette.HairlineBorder
                 },
-                RoundedCornerShape(12.dp),
+                RoundedCornerShape(8.dp),
             )
             .clickable { onSelect() }
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -555,9 +559,9 @@ internal fun RegionListRow(
                     enabled = !downloading,
                     modifier = Modifier
                         .size(34.dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(KawahariPalette.KawasakiTint)
-                        .border(1.dp, KawahariPalette.KawasakiGreen, CircleShape),
+                        .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(8.dp)),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Download,
@@ -574,7 +578,7 @@ internal fun RegionListRow(
                 progress = { if (progress.totalBytes > 0) progress.fraction else 0.35f },
                 color = KawahariPalette.KawasakiBright,
                 trackColor = KawahariPalette.ElevatedSlate,
-                modifier = Modifier.fillMaxWidth().clip(CircleShape),
+                modifier = Modifier.fillMaxWidth().height(3.dp),
             )
         }
     }
@@ -609,13 +613,13 @@ internal fun DownloadBanner(progress: DownloadProgress) {
                     progress = { progress.fraction },
                     color = KawahariPalette.KawasakiBright,
                     trackColor = KawahariPalette.VoidBlack,
-                    modifier = Modifier.fillMaxWidth().clip(CircleShape),
+                    modifier = Modifier.fillMaxWidth().height(3.dp),
                 )
             } else {
                 LinearProgressIndicator(
                     color = KawahariPalette.KawasakiBright,
                     trackColor = KawahariPalette.VoidBlack,
-                    modifier = Modifier.fillMaxWidth().clip(CircleShape),
+                    modifier = Modifier.fillMaxWidth().height(3.dp),
                 )
             }
         } else if (progress.error != null) {
@@ -652,44 +656,17 @@ internal fun StorageMeterCard(usedBytes: Long, freeBytes: Long) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(6.dp)
-                .clip(CircleShape)
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
                 .background(KawahariPalette.VoidBlack),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(fraction = usedFraction.coerceAtLeast(if (usedBytes > 0L) 0.03f else 0f))
-                    .height(6.dp)
-                    .clip(CircleShape)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
                     .background(KawahariPalette.KawasakiBright),
             )
         }
-    }
-}
-
-@Composable
-internal fun ReadinessBadge(
-    label: String,
-    ok: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (ok) KawahariPalette.KawasakiTint else KawahariPalette.VoidBlack)
-            .border(
-                1.dp,
-                if (ok) KawahariPalette.KawasakiGreen else KawahariPalette.HairlineBorder,
-                RoundedCornerShape(8.dp),
-            )
-            .padding(vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (ok) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
-        )
     }
 }

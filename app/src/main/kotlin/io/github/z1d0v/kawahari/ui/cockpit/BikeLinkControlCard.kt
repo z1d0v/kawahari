@@ -35,6 +35,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -45,6 +48,8 @@ import io.github.z1d0v.kawahari.ui.theme.KawahariFonts
 import io.github.z1d0v.kawahari.ui.theme.KawahariPalette
 import io.github.z1d0v.kawahari.ui.theme.MachinedCard
 import io.github.z1d0v.kawahari.ui.theme.SectionLabel
+import io.github.z1d0v.kawahari.ui.theme.TelemetryCheckItem
+import io.github.z1d0v.kawahari.ui.theme.TelemetryCheckStrip
 
 @Composable
 internal fun BikeLinkControlCard(
@@ -94,41 +99,42 @@ internal fun BikeLinkControlCard(
             }
         }
 
-        // Live 4-check Pre-Flight Bar (tappable shortcuts to Android Bluetooth / Wi-Fi settings)
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PreflightPill(
-                label = if (preflight.bluetoothEnabled) "BT ON" else "BT OFF",
-                ok = preflight.bluetoothEnabled,
-                onClick = if (!preflight.bluetoothEnabled) onOpenBluetoothSettings else null,
-                modifier = Modifier.weight(1f),
-            )
-            PreflightPill(
-                label = when {
-                    !preflight.hasBikePermissions -> "ALLOW BT"
-                    preflight.pairedBikeName != null -> "PAIRED"
-                    else -> "PAIR BIKE"
-                },
-                ok = preflight.pairedBikeName != null,
-                onClick = if (preflight.hasBikePermissions && preflight.pairedBikeName == null) onOpenBluetoothSettings else null,
-                modifier = Modifier.weight(1f),
-            )
-            PreflightPill(
-                label = when {
-                    !preflight.wifiEnabled -> "WI-FI OFF"
-                    preflight.wifiNetworkConnected -> "WI-FI AP!"
-                    else -> "WI-FI OK"
-                },
-                ok = preflight.wifiEnabled && !preflight.wifiNetworkConnected,
-                onClick = if (!preflight.wifiEnabled || preflight.wifiNetworkConnected) onOpenWifiSettings else null,
-                modifier = Modifier.weight(1f),
-            )
-            PreflightPill(
-                label = if (!preflight.hotspotOn) "AP OFF" else "AP ON!",
-                ok = !preflight.hotspotOn,
-                onClick = null,
-                modifier = Modifier.weight(1f),
-            )
-        }
+        // Quiet 4-check TFT Pre-Flight Telemetry Strip (only turns amber when action is needed)
+        TelemetryCheckStrip(
+            items = listOf(
+                TelemetryCheckItem(
+                    label = if (preflight.bluetoothEnabled) "BT" else "BT OFF",
+                    ok = preflight.bluetoothEnabled,
+                    warnWhenFalse = true,
+                    onClick = if (!preflight.bluetoothEnabled) onOpenBluetoothSettings else null,
+                ),
+                TelemetryCheckItem(
+                    label = when {
+                        !preflight.hasBikePermissions -> "PERMS"
+                        preflight.pairedBikeName != null -> "PAIRED"
+                        else -> "PAIR"
+                    },
+                    ok = preflight.pairedBikeName != null,
+                    warnWhenFalse = true,
+                    onClick = if (preflight.hasBikePermissions && preflight.pairedBikeName == null) onOpenBluetoothSettings else null,
+                ),
+                TelemetryCheckItem(
+                    label = when {
+                        !preflight.wifiEnabled -> "WI-FI OFF"
+                        preflight.wifiNetworkConnected -> "WI-FI AP!"
+                        else -> "WI-FI"
+                    },
+                    ok = preflight.wifiEnabled && !preflight.wifiNetworkConnected,
+                    warnWhenFalse = true,
+                    onClick = if (!preflight.wifiEnabled || preflight.wifiNetworkConnected) onOpenWifiSettings else null,
+                ),
+                TelemetryCheckItem(
+                    label = if (!preflight.hotspotOn) "AP OFF" else "AP ON!",
+                    ok = !preflight.hotspotOn,
+                    warnWhenFalse = true,
+                ),
+            ),
+        )
 
         // Warn when phone is connected to a home/garage Wi-Fi AP (blocks H2 SX Wi-Fi Direct group join!)
         if (preflight.wifiNetworkConnected && linkStatus != LinkStatus.CONNECTED) {
@@ -293,12 +299,21 @@ internal fun BikeLinkControlCard(
             }
         }
 
-        // Live 3-step Handshake Progress Strip whenever armed or connected
+        // Flush 3-segment Handshake Progress Strip whenever armed or connected
         if (bikeArmed) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                HandshakeStepPill("1. BT Link", active = stepIndex == 1, done = stepIndex > 1, modifier = Modifier.weight(1f))
-                HandshakeStepPill("2. Wi-Fi P2P", active = stepIndex == 2, done = stepIndex > 2, modifier = Modifier.weight(1f))
-                HandshakeStepPill("3. TFT Live", active = stepIndex == 3, done = stepIndex >= 4, modifier = Modifier.weight(1f))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(KawahariPalette.VoidBlack)
+                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HandshakeStepCell("1. BT Link", active = stepIndex == 1, done = stepIndex > 1, modifier = Modifier.weight(1f))
+                Box(Modifier.width(1.dp).height(18.dp).background(KawahariPalette.HairlineBorder))
+                HandshakeStepCell("2. Wi-Fi P2P", active = stepIndex == 2, done = stepIndex > 2, modifier = Modifier.weight(1f))
+                Box(Modifier.width(1.dp).height(18.dp).background(KawahariPalette.HairlineBorder))
+                HandshakeStepCell("3. TFT Live", active = stepIndex == 3, done = stepIndex >= 4, modifier = Modifier.weight(1f))
             }
         }
 
@@ -309,8 +324,8 @@ internal fun BikeLinkControlCard(
                     containerColor = if (bikeArmed) KawahariPalette.AmberAlert else KawahariPalette.KawasakiBright,
                     contentColor = Color.Black,
                 ),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(1.45f).height(52.dp),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1.45f).height(50.dp),
             ) {
                 Icon(
                     imageVector = if (bikeArmed) Icons.Rounded.Stop else Icons.AutoMirrored.Rounded.BluetoothSearching,
@@ -328,8 +343,8 @@ internal fun BikeLinkControlCard(
 
             OutlinedButton(
                 onClick = onToggleLockRun,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.weight(0.9f).height(52.dp),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(0.9f).height(50.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Lock,
@@ -423,49 +438,17 @@ internal fun BikeLinkControlCard(
 }
 
 @Composable
-private fun PreflightPill(
-    label: String,
-    ok: Boolean,
-    onClick: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (ok) KawahariPalette.KawasakiTint else KawahariPalette.VoidBlack)
-            .border(
-                1.dp,
-                if (ok) KawahariPalette.KawasakiGreen else KawahariPalette.AmberAlert.copy(alpha = 0.65f),
-                RoundedCornerShape(8.dp),
-            )
-            .then(clickMod)
-            .padding(vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            fontFamily = KawahariFonts.Display,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.5.sp,
-            color = if (ok) KawahariPalette.KawasakiBright else KawahariPalette.AmberAlert,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun HandshakeStepPill(
+private fun HandshakeStepCell(
     label: String,
     active: Boolean,
     done: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val borderColor = when {
-        done -> KawahariPalette.KawasakiBright
-        active -> KawahariPalette.AmberAlert
-        else -> KawahariPalette.HairlineBorder
+    val activeColors = KawahariPalette.current
+    val accentColor = when {
+        done -> activeColors.kawasakiBright
+        active -> activeColors.amberAlert
+        else -> Color.Transparent
     }
     val textColor = when {
         done -> KawahariPalette.KawasakiBright
@@ -474,10 +457,19 @@ private fun HandshakeStepPill(
     }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (done) KawahariPalette.KawasakiTint else KawahariPalette.VoidBlack)
-            .border(1.dp, borderColor, RoundedCornerShape(8.dp))
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .background(if (done) KawahariPalette.KawasakiTint.copy(alpha = 0.5f) else Color.Transparent)
+            .drawWithContent {
+                drawContent()
+                if (done || active) {
+                    val barH = 2.dp.toPx()
+                    drawRect(
+                        color = accentColor,
+                        topLeft = Offset(0f, size.height - barH),
+                        size = Size(size.width, barH),
+                    )
+                }
+            }
+            .padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {

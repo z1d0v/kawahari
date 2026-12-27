@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -408,10 +407,10 @@ fun InteractiveRouteMap(
             AnimatedVisibility(visible = isRotated) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(KawahariPalette.GlassSurface)
-                        .border(1.2.dp, KawahariPalette.AmberAlert, CircleShape)
+                        .border(1.dp, KawahariPalette.AmberAlert.copy(alpha = 0.75f), RoundedCornerShape(10.dp))
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             mapRef?.let { m ->
@@ -431,16 +430,16 @@ fun InteractiveRouteMap(
                         imageVector = Icons.Rounded.Explore,
                         contentDescription = "Reset north up",
                         tint = KawahariPalette.AmberAlert,
-                        modifier = Modifier.size(22.dp).rotate(-mapBearing),
+                        modifier = Modifier.size(20.dp).rotate(-mapBearing),
                     )
                 }
             }
             // Compact machined +/- zoom rocker (glove-friendly!)
             Column(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(KawahariPalette.GlassSurface)
-                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(14.dp)),
+                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(10.dp)),
             ) {
                 Box(
                     modifier = Modifier
@@ -536,17 +535,17 @@ private fun MapFloatingControlButton(
 ) {
     Box(
         modifier = Modifier
-            .size(44.dp)
-            .clip(CircleShape)
+            .size(42.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(KawahariPalette.GlassSurface)
             .border(
-                1.2.dp,
-                if (highlighted) KawahariPalette.RouteCyan else KawahariPalette.HairlineBorder,
-                CircleShape,
+                1.dp,
+                if (highlighted) KawahariPalette.RouteCyan.copy(alpha = 0.8f) else KawahariPalette.HairlineBorder,
+                RoundedCornerShape(10.dp),
             )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(21.dp))
+        Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(20.dp))
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -66,6 +67,8 @@ import io.github.z1d0v.kawahari.ui.theme.MachinedCard
 import io.github.z1d0v.kawahari.ui.theme.SectionLabel
 import io.github.z1d0v.kawahari.ui.theme.SegmentedPillRow
 import io.github.z1d0v.kawahari.ui.theme.StatusPill
+import io.github.z1d0v.kawahari.ui.theme.TelemetryCheckItem
+import io.github.z1d0v.kawahari.ui.theme.TelemetryCheckStrip
 import kotlinx.coroutines.launch
 
 @Composable
@@ -162,9 +165,9 @@ fun SettingsAndMapsScreen(
                 },
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(CircleShape)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(KawahariPalette.CarbonSurface)
-                    .border(1.dp, KawahariPalette.HairlineBorder, CircleShape),
+                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(10.dp)),
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -201,20 +204,24 @@ fun SettingsAndMapsScreen(
             )
 
             SectionLabel("Route Line Color")
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RouteLineColor.entries.forEach { colorOpt ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(KawahariPalette.VoidBlack)
+                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RouteLineColor.entries.forEachIndexed { idx, colorOpt ->
+                    if (idx > 0) {
+                        Box(Modifier.width(1.dp).height(18.dp).background(KawahariPalette.HairlineBorder))
+                    }
                     val selected = prefs.routeLineColor == colorOpt
                     val swatch = if (colorOpt == RouteLineColor.BLUE) KawahariPalette.RouteCyan else KawahariPalette.KawasakiBright
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) KawahariPalette.KawasakiTint else KawahariPalette.VoidBlack)
-                            .border(
-                                1.dp,
-                                if (selected) swatch else KawahariPalette.HairlineBorder,
-                                RoundedCornerShape(10.dp),
-                            )
+                            .background(if (selected) KawahariPalette.ElevatedSlate else Color.Transparent)
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 controller.updatePreferences { it.copy(routeLineColor = colorOpt) }
@@ -225,7 +232,7 @@ fun SettingsAndMapsScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(10.dp)
+                                .size(8.dp)
                                 .clip(CircleShape)
                                 .background(swatch),
                         )
@@ -328,12 +335,14 @@ fun SettingsAndMapsScreen(
                     dotColor = if (navPermsOk) KawahariPalette.KawasakiBright else KawahariPalette.AmberAlert,
                 )
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ReadinessBadge("GPS", hasFineLoc, Modifier.weight(1f))
-                ReadinessBadge("Notify", hasNotif, Modifier.weight(1f))
-                ReadinessBadge("BT Dash", hasBt, Modifier.weight(1f))
-                ReadinessBadge("Wi-Fi P2P", hasWifiNearby, Modifier.weight(1f))
-            }
+            TelemetryCheckStrip(
+                items = listOf(
+                    TelemetryCheckItem("GPS", hasFineLoc, warnWhenFalse = true),
+                    TelemetryCheckItem("Notify", hasNotif, warnWhenFalse = false),
+                    TelemetryCheckItem("BT Dash", hasBt, warnWhenFalse = false),
+                    TelemetryCheckItem("Wi-Fi P2P", hasWifiNearby, warnWhenFalse = false),
+                ),
+            )
             if (!navPermsOk) {
                 Button(
                     onClick = onRequestPermissions,
@@ -341,7 +350,7 @@ fun SettingsAndMapsScreen(
                         containerColor = KawahariPalette.KawasakiGreen,
                         contentColor = Color.Black,
                     ),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Grant Navigation Permissions", fontFamily = KawahariFonts.Display, fontWeight = FontWeight.Bold)
@@ -349,7 +358,7 @@ fun SettingsAndMapsScreen(
             } else if (!bikePermsOk) {
                 OutlinedButton(
                     onClick = onRequestBikePermissions,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(

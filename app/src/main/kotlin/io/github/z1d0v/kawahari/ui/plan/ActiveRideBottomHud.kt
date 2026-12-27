@@ -26,6 +26,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -74,13 +77,22 @@ internal fun ActiveRideBottomHudCard(
         else -> "${route.profile.label} • Active route"
     }
 
+    val activeColors = KawahariPalette.current
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(KawahariPalette.GlassSurface)
-            .border(1.2.dp, KawahariPalette.RouteCyan.copy(alpha = 0.75f), RoundedCornerShape(22.dp))
+            .drawWithContent {
+                drawContent()
+                drawRect(
+                    color = activeColors.kawasakiBright,
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, 2.dp.toPx()),
+                )
+            }
+            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -110,9 +122,9 @@ internal fun ActiveRideBottomHudCard(
             }
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(KawahariPalette.Redline.copy(alpha = 0.16f))
-                    .border(1.dp, KawahariPalette.Redline.copy(alpha = 0.6f), RoundedCornerShape(9.dp))
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(KawahariPalette.Redline.copy(alpha = 0.14f))
+                    .border(1.dp, KawahariPalette.Redline.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onEndRide()
@@ -130,11 +142,21 @@ internal fun ActiveRideBottomHudCard(
             }
         }
 
-        // Core ride telemetry pills: ETA | TIME LEFT | DISTANCE
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RideKpiPill(label = "ETA", value = etaText, accent = KawahariPalette.KawasakiBright, modifier = Modifier.weight(1f))
-            RideKpiPill(label = "TIME LEFT", value = timeLeftText, accent = KawahariPalette.TextPrimary, modifier = Modifier.weight(1f))
-            RideKpiPill(label = "DISTANCE", value = remKmText, accent = KawahariPalette.RouteCyan, modifier = Modifier.weight(1f))
+        // Unified 3-column H2 SX TFT telemetry bar: ETA | TIME LEFT | DISTANCE
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(KawahariPalette.VoidBlack.copy(alpha = 0.72f))
+                .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp))
+                .padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RideKpiCell(label = "ETA", value = etaText, accent = KawahariPalette.KawasakiBright, modifier = Modifier.weight(1f))
+            Box(Modifier.width(1.dp).height(26.dp).background(KawahariPalette.HairlineBorder))
+            RideKpiCell(label = "TIME LEFT", value = timeLeftText, accent = KawahariPalette.TextPrimary, modifier = Modifier.weight(1f))
+            Box(Modifier.width(1.dp).height(26.dp).background(KawahariPalette.HairlineBorder))
+            RideKpiCell(label = "DISTANCE", value = remKmText, accent = KawahariPalette.RouteCyan, modifier = Modifier.weight(1f))
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -144,7 +166,7 @@ internal fun ActiveRideBottomHudCard(
                     onOpenLiveRide()
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = KawahariPalette.KawasakiBright, contentColor = Color.Black),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.weight(1.4f).height(42.dp),
             ) {
                 Icon(
@@ -167,9 +189,9 @@ internal fun ActiveRideBottomHudCard(
                         modifier = Modifier
                             .weight(0.9f)
                             .height(42.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(KawahariPalette.KawasakiTint)
-                            .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(12.dp))
+                            .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(10.dp))
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onParkAndWalkFinal()
@@ -194,12 +216,12 @@ internal fun ActiveRideBottomHudCard(
                         modifier = Modifier
                             .weight(0.85f)
                             .height(42.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(if (bikeConnected) KawahariPalette.KawasakiTint else KawahariPalette.CarbonSurface)
                             .border(
                                 1.dp,
                                 if (bikeConnected) KawahariPalette.KawasakiGreen else KawahariPalette.HairlineBorder,
-                                RoundedCornerShape(12.dp),
+                                RoundedCornerShape(10.dp),
                             )
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -223,18 +245,14 @@ internal fun ActiveRideBottomHudCard(
 }
 
 @Composable
-private fun RideKpiPill(
+private fun RideKpiCell(
     label: String,
     value: String,
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(KawahariPalette.VoidBlack.copy(alpha = 0.65f))
-            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
-            .padding(horizontal = 8.dp, vertical = 7.dp),
+        modifier = modifier.padding(horizontal = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(

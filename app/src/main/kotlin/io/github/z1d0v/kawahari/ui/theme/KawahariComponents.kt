@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,7 +31,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -120,7 +123,8 @@ fun KawahariLogoMark(
 }
 
 /**
- * Machined dark surface with top-edge specular sheen and crisp hairline border.
+ * Machined H2 SX instrument card: tight 10dp alloy corners, 1px top-lit specular border,
+ * and a razor-thin 2dp Kawasaki Green trellis bar along the top edge when highlighted.
  */
 @Composable
 fun MachinedCard(
@@ -129,9 +133,10 @@ fun MachinedCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val activeColors = KawahariPalette.current
+    val shape = RoundedCornerShape(10.dp)
     val borderBrush = if (highlighted) {
         Brush.verticalGradient(
-            listOf(activeColors.kawasakiBright.copy(alpha = 0.85f), activeColors.kawasakiDeep.copy(alpha = 0.5f)),
+            listOf(activeColors.kawasakiGreen.copy(alpha = 0.7f), activeColors.hairlineBorder),
         )
     } else {
         Brush.verticalGradient(
@@ -139,7 +144,7 @@ fun MachinedCard(
         )
     }
     val bgBrush = if (highlighted) {
-        Brush.verticalGradient(listOf(activeColors.highlightTop, activeColors.highlightBottom))
+        Brush.verticalGradient(listOf(activeColors.highlightTop, activeColors.carbonSurface))
     } else {
         Brush.verticalGradient(listOf(activeColors.cardTop, activeColors.carbonSurface))
     }
@@ -147,9 +152,19 @@ fun MachinedCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(shape)
             .background(bgBrush)
-            .border(1.dp, borderBrush, RoundedCornerShape(18.dp))
+            .drawWithContent {
+                drawContent()
+                if (highlighted) {
+                    drawRect(
+                        color = activeColors.kawasakiBright,
+                        topLeft = Offset.Zero,
+                        size = Size(size.width, 2.dp.toPx()),
+                    )
+                }
+            }
+            .border(1.dp, borderBrush, shape)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content,
@@ -168,6 +183,10 @@ fun SectionLabel(text: String) {
     )
 }
 
+/**
+ * Quiet H2 SX glass-cockpit status readout: single 6dp semantic dot + crisp tracked label.
+ * No capsule shell, no decorative border.
+ */
 @Composable
 fun StatusPill(
     label: String,
@@ -178,7 +197,7 @@ fun StatusPill(
     val pulseAlpha = if (pulsing) {
         val inf = rememberInfiniteTransition(label = "status-pulse")
         val a by inf.animateFloat(
-            initialValue = 0.25f,
+            initialValue = 0.30f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "dot-alpha",
@@ -187,31 +206,31 @@ fun StatusPill(
     } else 1f
 
     Row(
-        modifier = modifier
-            .clip(CircleShape)
-            .background(KawahariPalette.ElevatedSlate)
-            .border(1.dp, dotColor.copy(alpha = 0.45f), CircleShape)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+        modifier = modifier.padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(8.dp)
+                .size(6.dp)
                 .clip(CircleShape)
                 .background(dotColor.copy(alpha = pulseAlpha)),
         )
         Spacer(Modifier.width(6.dp))
         Text(
             text = label,
-            fontFamily = KawahariFonts.Display,
-            fontSize = 11.sp,
+            fontFamily = KawahariFonts.Mono,
+            fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 0.8.sp,
-            color = KawahariPalette.TextPrimary,
+            letterSpacing = 0.9.sp,
+            color = if (dotColor == KawahariPalette.TextMuted) KawahariPalette.TextMuted else KawahariPalette.TextPrimary,
         )
     }
 }
 
+/**
+ * Billet switchgear segmented selector: tight 8dp track, concentric 5dp active detent,
+ * and a razor 2dp Kawasaki Green bottom indicator bar.
+ */
 @Composable
 fun <T> SegmentedPillRow(
     items: List<T>,
@@ -221,30 +240,34 @@ fun <T> SegmentedPillRow(
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
+    val activeColors = KawahariPalette.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(KawahariPalette.VoidBlack)
-            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
+            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp))
             .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         items.forEach { item ->
             val active = item == selected
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(
-                        if (active) Brush.verticalGradient(listOf(Color(0xFF138F46), KawahariPalette.KawasakiDeep))
-                        else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)),
-                    )
-                    .border(
-                        width = if (active) 1.dp else 0.dp,
-                        color = if (active) KawahariPalette.KawasakiBright.copy(alpha = 0.75f) else Color.Transparent,
-                        shape = RoundedCornerShape(9.dp),
-                    )
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (active) KawahariPalette.ElevatedSlate else Color.Transparent)
+                    .drawWithContent {
+                        drawContent()
+                        if (active) {
+                            val barH = 2.dp.toPx()
+                            drawRect(
+                                color = activeColors.kawasakiBright,
+                                topLeft = Offset(0f, size.height - barH),
+                                size = Size(size.width, barH),
+                            )
+                        }
+                    }
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelect(item)
@@ -257,7 +280,82 @@ fun <T> SegmentedPillRow(
                     fontFamily = KawahariFonts.Display,
                     fontSize = 12.sp,
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    color = if (active) Color.White else KawahariPalette.TextSecondary,
+                    color = if (active) KawahariPalette.TextPrimary else KawahariPalette.TextMuted,
+                )
+            }
+        }
+    }
+}
+
+data class TelemetryCheckItem(
+    val label: String,
+    val ok: Boolean,
+    val warnWhenFalse: Boolean = false,
+    val onClick: (() -> Unit)? = null,
+)
+
+/**
+ * Flush hairline-divided cockpit telemetry strip (replaces noisy boxed pre-flight/readiness pills).
+ * Color appears only as a 6dp semantic dot — or a subtle amber wash when an item genuinely needs action.
+ */
+@Composable
+fun TelemetryCheckStrip(
+    items: List<TelemetryCheckItem>,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(KawahariPalette.VoidBlack)
+            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items.forEachIndexed { idx, item ->
+            if (idx > 0) {
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(18.dp)
+                        .background(KawahariPalette.HairlineBorder),
+                )
+            }
+            val isWarn = !item.ok && item.warnWhenFalse
+            val dotColor = when {
+                item.ok -> KawahariPalette.KawasakiBright
+                isWarn -> KawahariPalette.AmberAlert
+                else -> KawahariPalette.TextMuted.copy(alpha = 0.5f)
+            }
+            val textColor = when {
+                item.ok -> KawahariPalette.TextPrimary
+                isWarn -> KawahariPalette.AmberAlert
+                else -> KawahariPalette.TextMuted
+            }
+            val clickMod = if (item.onClick != null) Modifier.clickable(onClick = item.onClick) else Modifier
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .background(if (isWarn) KawahariPalette.AmberAlert.copy(alpha = 0.11f) else Color.Transparent)
+                    .then(clickMod)
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .clip(CircleShape)
+                        .background(dotColor),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = item.label,
+                    fontFamily = KawahariFonts.Display,
+                    fontSize = 10.sp,
+                    fontWeight = if (isWarn || item.ok) FontWeight.SemiBold else FontWeight.Medium,
+                    letterSpacing = 0.4.sp,
+                    color = textColor,
+                    maxLines = 1,
                 )
             }
         }

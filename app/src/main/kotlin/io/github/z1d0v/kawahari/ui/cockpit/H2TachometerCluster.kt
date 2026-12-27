@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,16 +62,16 @@ internal fun BloomingShiftLedStrip(rpm: Int) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(9.dp)
-                            .clip(CircleShape)
-                            .background(activeColor.copy(alpha = 0.35f)),
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(activeColor.copy(alpha = 0.30f)),
                     )
                 }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(4.dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(1.dp))
                         .background(if (lit) activeColor else Color(0xFF1D2730)),
                 )
             }
@@ -189,9 +188,9 @@ internal fun H2TachometerCluster(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(KawahariPalette.VoidBlack)
-                .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
+                .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp))
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,

@@ -88,7 +88,7 @@ internal fun ManageFavoriteDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = KawahariPalette.CarbonSurface,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(12.dp),
         title = {
             Text(
                 text = slotLabel,
@@ -226,9 +226,9 @@ internal fun PlanLoopBuilderCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(10.dp))
             .background(KawahariPalette.GlassSurface)
-            .border(1.dp, KawahariPalette.KawasakiGreen.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(10.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -240,43 +240,55 @@ internal fun PlanLoopBuilderCard(
             SectionLabel("Curvy Round-Trip Loop")
             Text("CLOSE", fontFamily = KawahariFonts.Display, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextSecondary, modifier = Modifier.clickable(onClick = onClose))
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            distances.forEach { km ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(KawahariPalette.VoidBlack)
+                .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            distances.forEachIndexed { idx, km ->
+                if (idx > 0) Box(Modifier.width(1.dp).height(18.dp).background(KawahariPalette.HairlineBorder))
                 val active = loopDistKm == km
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (active) KawahariPalette.KawasakiTint else KawahariPalette.CarbonSurface)
-                        .border(1.dp, if (active) KawahariPalette.KawasakiBright else KawahariPalette.HairlineBorder, RoundedCornerShape(10.dp))
+                        .background(if (active) KawahariPalette.KawasakiTint else Color.Transparent)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             loopDistKm = km
                         }
-                        .padding(vertical = 7.dp),
+                        .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("$km km", fontFamily = KawahariFonts.Mono, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (active) KawahariPalette.KawasakiBright else KawahariPalette.TextPrimary)
+                    Text("$km km", fontFamily = KawahariFonts.Mono, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (active) KawahariPalette.KawasakiBright else KawahariPalette.TextSecondary)
                 }
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            directions.forEach { dir ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(KawahariPalette.VoidBlack)
+                .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            directions.forEachIndexed { idx, dir ->
+                if (idx > 0) Box(Modifier.width(1.dp).height(18.dp).background(KawahariPalette.HairlineBorder))
                 val active = loopDir == dir
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (active) KawahariPalette.KawasakiTint else KawahariPalette.CarbonSurface)
-                        .border(1.dp, if (active) KawahariPalette.RouteCyan else KawahariPalette.HairlineBorder, RoundedCornerShape(10.dp))
+                        .background(if (active) KawahariPalette.ElevatedSlate else Color.Transparent)
                         .clickable {
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             loopDir = dir
                         }
-                        .padding(vertical = 7.dp),
+                        .padding(vertical = 8.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(dir, fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (active) KawahariPalette.RouteCyan else KawahariPalette.TextPrimary)
+                    Text(dir, fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (active) KawahariPalette.RouteCyan else KawahariPalette.TextSecondary)
                 }
             }
         }
@@ -294,7 +306,7 @@ internal fun PlanLoopBuilderCard(
             },
             enabled = !routingBusy,
             colors = ButtonDefaults.buttonColors(containerColor = KawahariPalette.KawasakiBright, contentColor = Color.Black),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(10.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(Icons.Rounded.Loop, contentDescription = null, modifier = Modifier.size(16.dp))

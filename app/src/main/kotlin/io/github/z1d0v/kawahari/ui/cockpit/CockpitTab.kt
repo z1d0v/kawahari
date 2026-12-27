@@ -15,14 +15,10 @@ import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +33,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -375,9 +370,9 @@ fun CockpitTab(
                         },
                         modifier = Modifier
                             .size(38.dp)
-                            .clip(CircleShape)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(KawahariPalette.ElevatedSlate)
-                            .border(1.dp, KawahariPalette.HairlineBorder, CircleShape),
+                            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(10.dp)),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
@@ -389,176 +384,129 @@ fun CockpitTab(
                 }
             }
 
-            // 2. High-Frequency Quick Pills with subtle edge-fade scroll cues
-            val pillScroll = rememberScrollState()
-            Box(modifier = Modifier.fillMaxWidth()) {
+            // 2. Flush hairline-divided Kawasaki Switchgear Action Bar (replaces floating pill carousel)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(KawahariPalette.CarbonSurface)
+                    .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp)),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(pillScroll),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    // Audio Output quick status & switcher chip
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (showAudioCard) KawahariPalette.KawasakiTint else KawahariPalette.CarbonSurface)
-                            .border(
-                                1.dp,
-                                when {
-                                    audioStatus.isMuted -> KawahariPalette.AmberAlert
-                                    showAudioCard -> KawahariPalette.KawasakiBright
-                                    else -> KawahariPalette.HairlineBorder
-                                },
-                                CircleShape,
-                            )
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                showAudioCard = !showAudioCard
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = when {
-                                audioStatus.isMuted -> Icons.AutoMirrored.Rounded.VolumeOff
-                                audioStatus.isBluetoothActive -> Icons.Rounded.BluetoothAudio
-                                else -> Icons.AutoMirrored.Rounded.VolumeUp
-                            },
-                            contentDescription = null,
-                            tint = if (audioStatus.isMuted) KawahariPalette.AmberAlert else KawahariPalette.KawasakiBright,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "Audio: ${audioStatus.activeLabel}",
-                            fontFamily = KawahariFonts.Display,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = KawahariPalette.TextPrimary,
-                        )
-                    }
-
-                    // Telemetry ON/OFF quick pill
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (prefs.telemetryEnabled) KawahariPalette.KawasakiTint else KawahariPalette.CarbonSurface)
-                            .border(
-                                1.dp,
-                                if (prefs.telemetryEnabled) KawahariPalette.KawasakiGreen else KawahariPalette.HairlineBorder,
-                                CircleShape,
-                            )
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                controller.updatePreferences { it.copy(telemetryEnabled = !it.telemetryEnabled) }
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Speed,
-                            contentDescription = null,
-                            tint = if (prefs.telemetryEnabled) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = if (prefs.telemetryEnabled) "Telemetry ON" else "Telemetry OFF",
-                            fontFamily = KawahariFonts.Display,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (prefs.telemetryEnabled) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
-                        )
-                    }
-
-                    // Full-screen Phone Live Ride View pill (standalone / bar-mount mode)
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(KawahariPalette.KawasakiTint)
-                            .border(1.dp, KawahariPalette.KawasakiGreen, CircleShape)
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onOpenPhoneRideView()
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Navigation,
-                            contentDescription = null,
-                            tint = KawahariPalette.KawasakiBright,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Spacer(Modifier.width(5.dp))
-                        Text(
-                            text = "Phone Nav",
-                            fontFamily = KawahariFonts.Display,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = KawahariPalette.KawasakiBright,
-                        )
-                    }
-
-                    // Clear active route pill (only when a route is active)
-                    if (state.nav.activeRoute != null) {
-                        Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(KawahariPalette.CarbonSurface)
-                                .border(1.dp, KawahariPalette.HairlineBorder, CircleShape)
-                                .clickable {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    controller.clearActiveRoute()
-                                    if (state.linkStatus == LinkStatus.DISCONNECTED) {
-                                        runCatching { RideForegroundService.stop(context) }
-                                    }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = null, tint = KawahariPalette.TextSecondary, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("End Route", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KawahariPalette.TextSecondary)
+                        .weight(1f)
+                        .background(if (showAudioCard) KawahariPalette.KawasakiTint else Color.Transparent)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showAudioCard = !showAudioCard
                         }
-                    }
-                    Spacer(Modifier.width(12.dp))
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = when {
+                            audioStatus.isMuted -> Icons.AutoMirrored.Rounded.VolumeOff
+                            audioStatus.isBluetoothActive -> Icons.Rounded.BluetoothAudio
+                            else -> Icons.AutoMirrored.Rounded.VolumeUp
+                        },
+                        contentDescription = null,
+                        tint = if (audioStatus.isMuted) KawahariPalette.AmberAlert else KawahariPalette.KawasakiBright,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = audioStatus.activeLabel,
+                        fontFamily = KawahariFonts.Display,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = KawahariPalette.TextPrimary,
+                        maxLines = 1,
+                    )
                 }
 
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = pillScroll.canScrollBackward,
-                    enter = fadeIn(tween(180)),
-                    exit = fadeOut(tween(180)),
-                    modifier = Modifier.align(Alignment.CenterStart),
+                Box(Modifier.width(1.dp).height(20.dp).background(KawahariPalette.HairlineBorder))
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(if (prefs.telemetryEnabled) KawahariPalette.KawasakiTint.copy(alpha = 0.65f) else Color.Transparent)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            controller.updatePreferences { it.copy(telemetryEnabled = !it.telemetryEnabled) }
+                        }
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(20.dp)
-                            .height(34.dp)
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(KawahariPalette.VoidBlack.copy(alpha = 0.92f), Color.Transparent),
-                                ),
-                            ),
+                    Icon(
+                        imageVector = Icons.Rounded.Speed,
+                        contentDescription = null,
+                        tint = if (prefs.telemetryEnabled) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "Telemetry",
+                        fontFamily = KawahariFonts.Display,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (prefs.telemetryEnabled) KawahariPalette.TextPrimary else KawahariPalette.TextMuted,
+                        maxLines = 1,
                     )
                 }
-                androidx.compose.animation.AnimatedVisibility(
-                    visible = pillScroll.canScrollForward,
-                    enter = fadeIn(tween(180)),
-                    exit = fadeOut(tween(180)),
-                    modifier = Modifier.align(Alignment.CenterEnd),
+
+                Box(Modifier.width(1.dp).height(20.dp).background(KawahariPalette.HairlineBorder))
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenPhoneRideView()
+                        }
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(28.dp)
-                            .height(34.dp)
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(Color.Transparent, KawahariPalette.VoidBlack.copy(alpha = 0.95f)),
-                                ),
-                            ),
+                    Icon(
+                        imageVector = Icons.Rounded.Navigation,
+                        contentDescription = null,
+                        tint = KawahariPalette.KawasakiBright,
+                        modifier = Modifier.size(15.dp),
                     )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "Phone Nav",
+                        fontFamily = KawahariFonts.Display,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = KawahariPalette.TextPrimary,
+                        maxLines = 1,
+                    )
+                }
+
+                if (state.nav.activeRoute != null) {
+                    Box(Modifier.width(1.dp).height(20.dp).background(KawahariPalette.HairlineBorder))
+                    Row(
+                        modifier = Modifier
+                            .weight(0.75f)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                controller.clearActiveRoute()
+                                if (state.linkStatus == LinkStatus.DISCONNECTED) {
+                                    runCatching { RideForegroundService.stop(context) }
+                                }
+                            }
+                            .padding(horizontal = 6.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "End route", tint = KawahariPalette.Redline, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("End", fontFamily = KawahariFonts.Display, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KawahariPalette.Redline, maxLines = 1)
+                    }
                 }
             }
 
@@ -574,9 +522,9 @@ fun CockpitTab(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .background(KawahariPalette.AmberAlert.copy(alpha = 0.14f))
-                        .border(1.dp, KawahariPalette.AmberAlert, RoundedCornerShape(14.dp))
+                        .border(1.dp, KawahariPalette.AmberAlert, RoundedCornerShape(10.dp))
                         .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

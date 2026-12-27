@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.10.5] - 2026-12-27
+
+### Improved
+
+- **Ninja H2 SX SE machined de-pill redesign across the entire app:**
+  - **Quiet glass-cockpit status readouts (`KawahariComponents`):** stripped `CircleShape` capsule shells and glowing borders from `StatusPill` across Cockpit, Settings, Audio, and Offline Maps — status indicators now render as a single quiet `6dp` semantic dot plus crisp tracked monospace label.
+  - **Flush TFT bottom bar (`MainActivity`):** replaced the nested pill-inside-a-pill navigation bar with a flush full-width obsidian bar, `1dp` top hairline, and a razor-thin `2dp` Kawasaki Green trellis bar on the active tab (`PLAN | COCKPIT`).
+  - **Zero floating pill carousels (`PlanSearchOverlay`, `PlanSearchCards`, `CockpitTab`):** folded Search planning tools (`Loop`, `Saved`, `GPX`, `Park Bike`, `POIs`, `Audio`, `+ Via`) and 5 `Nearby` categories into flush hairline-divided command grids inside the Search panel; replaced Cockpit's horizontal pill strip with a single flush switchgear action bar.
+  - **Quiet TFT telemetry strips (`BikeLinkControlCard`, `SettingsScreen`, `OfflineMapsSection`, `RouteCommandSheet`, `ActiveRideBottomHud`):** introduced `TelemetryCheckStrip` (hairline-divided `● BT | ● PAIRED | ● WI-FI | ● AP` readout that only highlights amber on real issues), unified `ETA | TIME LEFT | DISTANCE` telemetry bar, flush route-option switch strip (`No Hwy | No Dirt | Speed Cams`), billet detent segmented tracks, and rectangular motorsport shift-up LED blocks (`H2TachometerCluster`).
+  - **Unified machined controls (`InteractiveRouteMap`, `LiveRideScreen`, `LiveRideHudOverlays`):** aligned all map controls, live navigation action keys, and settings buttons onto tight `8dp–12dp` machined alloy radii with zero decorative `CircleShape` bubbles.
+
 ## [0.10.4] - 2026-12-27
 
 ### Improved

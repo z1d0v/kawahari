@@ -41,6 +41,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -100,6 +103,7 @@ internal fun RouteCommandBottomSheet(
     modifier: Modifier = Modifier,
 ) {
     val haptic = LocalHapticFeedback.current
+    val activeColors = KawahariPalette.current
     val chosen = routingState.chosen
     val isWalkMode = routingState.travelMode == TravelMode.WALK
 
@@ -107,9 +111,9 @@ internal fun RouteCommandBottomSheet(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(KawahariPalette.GlassSurface)
-            .border(1.dp, Brush.verticalGradient(listOf(Color(0xFF33475A), KawahariPalette.HairlineBorder)), RoundedCornerShape(22.dp))
+            .border(1.dp, Brush.verticalGradient(listOf(activeColors.cardBorderTop, KawahariPalette.HairlineBorder)), RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -224,7 +228,7 @@ internal fun RouteCommandBottomSheet(
                     if (!isWalkMode && bikeConnected) onSendToDash(chosen) else onStartRide(chosen)
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = KawahariPalette.KawasakiBright, contentColor = Color.Black),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.fillMaxWidth().height(42.dp),
             ) {
                 Icon(
@@ -249,31 +253,34 @@ internal fun RouteCommandBottomSheet(
         // Expanded route sheet
         AnimatedVisibility(visible = !sheetCollapsed) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Sleek 2-mode Ride | Walk switcher (uses the exact same offline .rd5 region files!)
+                // Machined 2-mode Ride | Walk detent selector
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(8.dp))
                         .background(KawahariPalette.VoidBlack)
-                        .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
+                        .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp))
                         .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     TravelMode.entries.forEach { mode ->
                         val selected = routingState.travelMode == mode
                         Row(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(
-                                    if (selected) Brush.verticalGradient(listOf(Color(0xFF138F46), KawahariPalette.KawasakiDeep))
-                                    else Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent)),
-                                )
-                                .border(
-                                    width = if (selected) 1.dp else 0.dp,
-                                    color = if (selected) KawahariPalette.KawasakiBright.copy(alpha = 0.7f) else Color.Transparent,
-                                    shape = RoundedCornerShape(9.dp),
-                                )
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(if (selected) KawahariPalette.ElevatedSlate else Color.Transparent)
+                                .drawWithContent {
+                                    drawContent()
+                                    if (selected) {
+                                        val barH = 2.dp.toPx()
+                                        drawRect(
+                                            color = activeColors.kawasakiBright,
+                                            topLeft = Offset(0f, size.height - barH),
+                                            size = Size(size.width, barH),
+                                        )
+                                    }
+                                }
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSwitchTravelMode(mode)
@@ -285,8 +292,8 @@ internal fun RouteCommandBottomSheet(
                             Icon(
                                 imageVector = if (mode == TravelMode.RIDE) Icons.Rounded.TwoWheeler else Icons.AutoMirrored.Rounded.DirectionsWalk,
                                 contentDescription = mode.label,
-                                tint = if (selected) Color.White else KawahariPalette.TextSecondary,
-                                modifier = Modifier.size(16.dp),
+                                tint = if (selected) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
+                                modifier = Modifier.size(15.dp),
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
@@ -295,7 +302,7 @@ internal fun RouteCommandBottomSheet(
                                 fontSize = 11.sp,
                                 letterSpacing = 0.9.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) Color.White else KawahariPalette.TextSecondary,
+                                color = if (selected) KawahariPalette.TextPrimary else KawahariPalette.TextMuted,
                             )
                         }
                     }
@@ -342,7 +349,7 @@ internal fun RouteCommandBottomSheet(
                         LinearProgressIndicator(
                             color = KawahariPalette.KawasakiBright,
                             trackColor = KawahariPalette.ElevatedSlate,
-                            modifier = Modifier.weight(1f).clip(CircleShape),
+                            modifier = Modifier.weight(1f).height(2.dp),
                         )
                         if (routingState.busy && chosen == null) {
                             Text(
@@ -416,15 +423,22 @@ internal fun RouteCommandBottomSheet(
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        if (active) Brush.verticalGradient(listOf(Color(0xFF148E45), KawahariPalette.KawasakiDeep))
-                                        else Brush.verticalGradient(listOf(KawahariPalette.ElevatedSlate, KawahariPalette.CarbonSurface)),
-                                    )
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (active) KawahariPalette.ElevatedSlate else KawahariPalette.VoidBlack)
+                                    .drawWithContent {
+                                        drawContent()
+                                        if (active) {
+                                            drawRect(
+                                                color = activeColors.kawasakiBright,
+                                                topLeft = Offset.Zero,
+                                                size = Size(size.width, 2.dp.toPx()),
+                                            )
+                                        }
+                                    }
                                     .border(
-                                        width = if (active) 1.5.dp else 1.dp,
-                                        color = if (active) KawahariPalette.KawasakiBright else KawahariPalette.HairlineBorder,
-                                        shape = RoundedCornerShape(14.dp),
+                                        width = 1.dp,
+                                        color = if (active) KawahariPalette.KawasakiGreen else KawahariPalette.HairlineBorder,
+                                        shape = RoundedCornerShape(8.dp),
                                     )
                                     .clickable(enabled = !isComputing) {
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -438,7 +452,7 @@ internal fun RouteCommandBottomSheet(
                                     fontFamily = KawahariFonts.Display,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 10.sp,
-                                    color = if (active) Color(0xFFD8FFCA) else KawahariPalette.TextSecondary,
+                                    color = if (active) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -458,7 +472,7 @@ internal fun RouteCommandBottomSheet(
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 21.sp,
                                                 fontFeatureSettings = "tnum",
-                                                color = if (active) Color.White else KawahariPalette.TextPrimary,
+                                                color = KawahariPalette.TextPrimary,
                                             ),
                                         )
                                         Text(
@@ -467,7 +481,7 @@ internal fun RouteCommandBottomSheet(
                                                 fontFamily = KawahariFonts.Mono,
                                                 fontSize = 10.sp,
                                                 fontFeatureSettings = "tnum",
-                                                color = if (active) Color(0xFFE7FFE0) else KawahariPalette.TextMuted,
+                                                color = if (active) KawahariPalette.TextSecondary else KawahariPalette.TextMuted,
                                             ),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -487,16 +501,59 @@ internal fun RouteCommandBottomSheet(
                     }
                 }
 
-                if (isWalkMode) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CompactTogglePill("No Stairs", avoidStairs, Modifier.weight(1f), onToggleAvoidStairs)
-                        CompactTogglePill("Pocket Haptics", walkPocketHaptics, Modifier.weight(1f), onToggleWalkHaptics)
-                    }
+                // Flush hairline-divided route option switches (zero floating toggle pills)
+                val switchItems = if (isWalkMode) {
+                    listOf(
+                        Triple("No Stairs", avoidStairs, onToggleAvoidStairs),
+                        Triple("Pocket Haptics", walkPocketHaptics, onToggleWalkHaptics),
+                    )
                 } else {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CompactTogglePill("No Hwy", avoidMotorways, Modifier.weight(1f), onToggleAvoidMotorways)
-                        CompactTogglePill("No Dirt", avoidUnpaved, Modifier.weight(1f), onToggleAvoidUnpaved)
-                        CompactTogglePill("Speed Cams", camerasEnabled, Modifier.weight(1f), onToggleCameras)
+                    listOf(
+                        Triple("No Hwy", avoidMotorways, onToggleAvoidMotorways),
+                        Triple("No Dirt", avoidUnpaved, onToggleAvoidUnpaved),
+                        Triple("Speed Cams", camerasEnabled, onToggleCameras),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(KawahariPalette.VoidBlack)
+                        .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(8.dp)),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    switchItems.forEachIndexed { idx, (label, active, onClick) ->
+                        if (idx > 0) {
+                            Box(Modifier.width(1.dp).height(18.dp).background(KawahariPalette.HairlineBorder))
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(if (active) KawahariPalette.KawasakiTint else Color.Transparent)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onClick()
+                                }
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(if (active) KawahariPalette.KawasakiBright else KawahariPalette.TextMuted.copy(alpha = 0.45f)),
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = label,
+                                fontFamily = KawahariFonts.Display,
+                                fontSize = 11.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) KawahariPalette.TextPrimary else KawahariPalette.TextMuted,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
 
@@ -513,7 +570,7 @@ internal fun RouteCommandBottomSheet(
                             disabledContainerColor = KawahariPalette.ElevatedSlate,
                             disabledContentColor = KawahariPalette.TextMuted,
                         ),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth().height(46.dp),
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, contentDescription = null, modifier = Modifier.size(19.dp))
@@ -544,7 +601,7 @@ internal fun RouteCommandBottomSheet(
                                 disabledContainerColor = KawahariPalette.ElevatedSlate,
                                 disabledContentColor = KawahariPalette.TextMuted,
                             ),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier.weight(1.65f).height(46.dp),
                         ) {
                             Icon(if (bikeConnected) Icons.Rounded.Speed else Icons.Rounded.Navigation, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -567,9 +624,9 @@ internal fun RouteCommandBottomSheet(
                             modifier = Modifier
                                 .weight(0.72f)
                                 .height(46.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(KawahariPalette.CarbonSurface)
-                                .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(14.dp))
+                                .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(10.dp))
                                 .clickable(enabled = chosen != null) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     chosen?.let { bm -> if (bikeConnected) onStartRide(bm) else onSendToDash(bm) }

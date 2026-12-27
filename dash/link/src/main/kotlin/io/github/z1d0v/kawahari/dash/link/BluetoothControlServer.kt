@@ -5,7 +5,11 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import java.io.BufferedReader
 import java.io.BufferedWriter
 import java.io.IOException
@@ -13,6 +17,7 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
 import java.util.UUID
+import java.util.concurrent.Executors
 
 /**
  * Layer 1 of the Kawasaki H2 SX mySPIN 2.0.9 direct stack:
@@ -50,11 +55,37 @@ class BluetoothControlServer(
     private var writer: BufferedWriter? = null
 
     private var workerThread: Thread? = null
+    private var btStateReceiverRegistered = false
+    private val sleepLock = Object()
+    private val txExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "kawahari-dash-bt-tx").apply { isDaemon = true }
+    }
+
+    private val btStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+            if (state == BluetoothAdapter.STATE_ON) {
+                synchronized(sleepLock) { sleepLock.notifyAll() }
+            }
+        }
+    }
 
     @Synchronized
     fun start() {
         if (running) return
         running = true
+        if (!btStateReceiverRegistered) {
+            runCatching {
+                val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    appContext.registerReceiver(btStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+                } else {
+                    appContext.registerReceiver(btStateReceiver, filter)
+                }
+                btStateReceiverRegistered = true
+            }
+        }
         workerThread = Thread(::loop, "kawahari-dash-bt").apply {
             isDaemon = true
             start()
@@ -64,6 +95,11 @@ class BluetoothControlServer(
     @Synchronized
     fun stop() {
         running = false
+        if (btStateReceiverRegistered) {
+            runCatching { appContext.unregisterReceiver(btStateReceiver) }
+            btStateReceiverRegistered = false
+        }
+        synchronized(sleepLock) { sleepLock.notifyAll() }
         closeActiveSocket()
         runCatching { serverSocket?.close() }
         serverSocket = null
@@ -71,16 +107,18 @@ class BluetoothControlServer(
         workerThread = null
     }
 
-    /** Sends one UTF-8 JSON line terminated by '\n' to the dash. Safe from any thread. */
+    /** Sends one UTF-8 JSON line terminated by '\n' to the dash asynchronously so Main Thread never stalls. */
     fun send(line: String) {
-        val w = writer ?: return
-        synchronized(this) {
-            try {
-                w.write(line)
-                w.write('\n'.code)
-                w.flush()
-            } catch (_: IOException) {
-                closeActiveSocket()
+        txExecutor.execute {
+            val w = writer ?: return@execute
+            synchronized(this) {
+                try {
+                    w.write(line)
+                    w.write('\n'.code)
+                    w.flush()
+                } catch (_: IOException) {
+                    closeActiveSocket()
+                }
             }
         }
     }
@@ -100,8 +138,11 @@ class BluetoothControlServer(
         }
 
         while (running) {
-            if (!adapter.isEnabled) {
-                listener.onUnavailable("Bluetooth is OFF")
+            val btReady = runCatching {
+                adapter.isEnabled && adapter.state == BluetoothAdapter.STATE_ON
+            }.getOrDefault(false)
+            if (!btReady) {
+                listener.onUnavailable("Bluetooth is OFF — turn BT ON to link automatically")
                 if (!sleepInterruptibly(3_000L)) return
                 continue
             }
@@ -130,9 +171,9 @@ class BluetoothControlServer(
             } catch (e: SecurityException) {
                 if (running) listener.onUnavailable("Missing Bluetooth permission (${e.message ?: "BLUETOOTH_CONNECT"})")
                 if (!sleepInterruptibly(3_000L)) return
-            } catch (e: IOException) {
+            } catch (e: Exception) {
                 if (running && !accepted) {
-                    listener.onUnavailable("BT RFCOMM listen failed: ${e.message ?: "IO error"}")
+                    listener.onUnavailable("BT RFCOMM listen retry: ${e.message ?: e.javaClass.simpleName}")
                 }
             } finally {
                 closeActiveSocket()
@@ -155,7 +196,9 @@ class BluetoothControlServer(
 
     private fun sleepInterruptibly(ms: Long): Boolean {
         return try {
-            Thread.sleep(ms)
+            synchronized(sleepLock) {
+                if (running) sleepLock.wait(ms)
+            }
             running
         } catch (_: InterruptedException) {
             false

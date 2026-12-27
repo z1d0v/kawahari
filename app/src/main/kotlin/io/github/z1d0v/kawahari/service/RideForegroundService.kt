@@ -40,37 +40,70 @@ class RideForegroundService : Service() {
         }
 
         val autoConnectBike = intent?.getBooleanExtra(EXTRA_AUTO_CONNECT_BIKE, false) == true
+        val fromBackground = intent?.getBooleanExtra(EXTRA_FROM_BACKGROUND, false) == true
         val notification = buildNotification(autoConnectBike)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val hasLoc = hasPerm(Manifest.permission.ACCESS_FINE_LOCATION) ||
-                hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION)
-            val hasConnDevice = hasPerm(Manifest.permission.BLUETOOTH_CONNECT) ||
-                hasPerm(Manifest.permission.NEARBY_WIFI_DEVICES)
-            var fgsType = 0
-            if (hasLoc) fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
-            if (autoConnectBike && hasConnDevice) {
-                fgsType = fgsType or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            }
-            if (fgsType == 0 && hasConnDevice) {
-                fgsType = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-            }
-            if (fgsType != 0) {
-                startForeground(NOTIFICATION_ID, notification, fgsType)
-            } else {
-                startForeground(NOTIFICATION_ID, notification)
-            }
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+        if (!promoteToForegroundSafely(notification, autoConnectBike, fromBackground)) {
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         acquireWakeLock()
         val controller = (application as KawahariApplication).container.rideController
         controller.setServiceActive(true)
         if (autoConnectBike) {
-            controller.startDirectBikeLink()
+            // Never reset an already-active BT/P2P handshake when woken by ACL_CONNECTED or CDM!
+            controller.startDirectBikeLink(forceRestart = !fromBackground)
         }
 
         return START_STICKY
+    }
+
+    /**
+     * Android 14/15+ (targetSdk 35) strictly forbids starting a `location` foreground service from
+     * a background BroadcastReceiver / CompanionDeviceService unless ACCESS_BACKGROUND_LOCATION is
+     * granted, whereas `connectedDevice` IS explicitly exempt on Bluetooth ACL / CDM wake.
+     * Uses a defensive fallback chain so `startForeground` can never crash the app.
+     */
+    private fun promoteToForegroundSafely(
+        notification: Notification,
+        autoConnectBike: Boolean,
+        fromBackground: Boolean,
+    ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return runCatching {
+                startForeground(NOTIFICATION_ID, notification)
+                true
+            }.getOrDefault(false)
+        }
+
+        val hasLoc = hasPerm(Manifest.permission.ACCESS_FINE_LOCATION) ||
+            hasPerm(Manifest.permission.ACCESS_COARSE_LOCATION)
+        val hasBgLoc = hasPerm(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        val hasConnDevice = hasPerm(Manifest.permission.BLUETOOTH_CONNECT) ||
+            hasPerm(Manifest.permission.NEARBY_WIFI_DEVICES)
+
+        val allowLocationFgs = hasLoc && (!fromBackground || hasBgLoc)
+        val candidates = buildList {
+            var combined = 0
+            if (allowLocationFgs) combined = combined or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            if (autoConnectBike && hasConnDevice) combined = combined or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            if (combined != 0) add(combined)
+            if (hasConnDevice && combined != ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE) {
+                add(ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            }
+            if (allowLocationFgs && combined != ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION) {
+                add(ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            }
+        }
+
+        for (type in candidates) {
+            val ok = runCatching {
+                startForeground(NOTIFICATION_ID, notification, type)
+                true
+            }.getOrDefault(false)
+            if (ok) return true
+        }
+        return false
     }
 
     private fun hasPerm(p: String): Boolean =
@@ -154,11 +187,17 @@ class RideForegroundService : Service() {
         const val ACTION_START = "io.github.z1d0v.kawahari.START_RIDE"
         const val ACTION_STOP = "io.github.z1d0v.kawahari.STOP_RIDE"
         const val EXTRA_AUTO_CONNECT_BIKE = "auto_connect_bike"
+        const val EXTRA_FROM_BACKGROUND = "from_background"
 
-        fun start(context: Context, autoConnectBike: Boolean = false) {
+        fun start(
+            context: Context,
+            autoConnectBike: Boolean = false,
+            fromBackground: Boolean = false,
+        ) {
             val intent = Intent(context, RideForegroundService::class.java)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_AUTO_CONNECT_BIKE, autoConnectBike)
+                .putExtra(EXTRA_FROM_BACKGROUND, fromBackground)
             context.startForegroundService(intent)
         }
 

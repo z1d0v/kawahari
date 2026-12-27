@@ -468,7 +468,7 @@ class RideController(
         return true
     }
 
-    fun startDirectBikeLink() = dashLink.startDirectBikeListener()
+    fun startDirectBikeLink(forceRestart: Boolean = false) = dashLink.startDirectBikeListener(forceRestart)
 
     fun connectFakeDash(host: String, port: Int = 7195) = dashLink.connectTcp(host, port)
 

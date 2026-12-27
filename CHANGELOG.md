@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.10.2] - 2026-12-27
+
+### Added
+
+- **Locked-phone & closed-app ignition auto-wake (`BikeCompanionService`, `BikeCompanionHelper`):** integrated Android's official `CompanionDeviceManager` (`CDM`) + `CompanionDeviceService` presence observation (the exact OS mechanism used by official Kawasaki SPIN), with a 1-tap **Auto-connect on ignition** toggle in Cockpit so Android automatically wakes Kawahari and connects to the H2 SX when ignition turns ON — even with the phone locked in a pocket and Kawahari closed.
+- **Cute Chibi Ninja TFT pointer (`MiniH2SxIcon`):** simplified the top-down TFT map cursor to a crisp, charming 5-shape rounded Kawasaki Lime teardrop fairing with a glossy curved dark visor, white specular gleam, twin LED headlight dots, red tail LED, and bright white sticker halo for maximum clarity under JPEG compression.
+- **Persistent dash diagnostics & 1-tap Copy Log:** mirrored `DirectBikeLinkClient` handshake/FPS diagnostics to Android `logcat` (`Kawahari/Dash`) and `filesDir/dash-connection.log`, and added a **COPY** button right on the Cockpit Connection Log header.
+
+### Fixed
+
+- **Android 14/15 background Bluetooth wake crash (`RideForegroundService`, `BikeConnectionReceiver`):** fixed a `SecurityException` when turning Bluetooth ON while Kawahari was in the background by starting background-woken bike links strictly with `FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE` (unless `ACCESS_BACKGROUND_LOCATION` is granted) inside a crash-proof fallback chain.
+- **First-attempt bike handshake reset (`DirectBikeLinkClient`, `BluetoothControlServer`):** made `startDirectBikeListener(forceRestart = false)` idempotent so `ACTION_ACL_CONNECTED` arriving 100 ms into a bike link never tears down the live RFCOMM/Wi-Fi P2P session, added instant `BluetoothAdapter.ACTION_STATE_CHANGED` wake when BT flips OFF → ON, and moved BT RFCOMM writes off the main thread.
+- **Background `libEGL` & main-thread frame-drop storm (`MapLibreOffscreenLayer`):** deferred `VirtualDisplay` creation until streaming or Cockpit preview is active, tore it down cleanly when idle, and scoped the locked-screen `CleanMapSnapshotter` watchdog strictly to active connected bike sessions without overlapping EGL teardowns.
+
 ## [0.10.1] - 2026-12-26
 
 ### Fixed
@@ -169,6 +183,7 @@ Initial public pre-1.0 release of **Kawahari (川針)** — an offline-first And
 - **Read-only bike invariant:** write opcodes (`0x00060000`, `0x000D0000`, `0x01000000`) are absent by construction and enforced on every CI run by `ReadOnlySafetyTest`.
 - **Zero VIN storage:** hardware identity parsing extracts only the dash part number; VINs are never stored, cached, or logged.
 
+[0.10.2]: https://github.com/z1d0v/kawahari/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/z1d0v/kawahari/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/z1d0v/kawahari/compare/v0.9.9...v0.10.0
 [0.9.9]: https://github.com/z1d0v/kawahari/compare/v0.9.8...v0.9.9

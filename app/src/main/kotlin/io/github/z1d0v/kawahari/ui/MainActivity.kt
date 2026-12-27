@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,6 +61,7 @@ import io.github.z1d0v.kawahari.KawahariApplication
 import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.nav.data.GpxCodec
 import io.github.z1d0v.kawahari.nav.data.SharedDestinationParser
+import io.github.z1d0v.kawahari.service.BikeCompanionHelper
 import io.github.z1d0v.kawahari.service.RideForegroundService
 import io.github.z1d0v.kawahari.ui.cockpit.CockpitTab
 import io.github.z1d0v.kawahari.ui.navigation.LiveRideScreen
@@ -72,6 +74,23 @@ import io.github.z1d0v.kawahari.ui.theme.KawahariTheme
 class MainActivity : ComponentActivity() {
 
     private var pendingAutoConnectBike = false
+    private val autoWakeRefreshNonce = mutableIntStateOf(0)
+
+    private val companionAssociationLauncher = registerForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        val container = (application as KawahariApplication).container
+        if (result.resultCode == RESULT_OK) {
+            val active = BikeCompanionHelper.ensureObservingPresence(this)
+            container.dashLink.logDiagnostic(
+                if (active) "Auto-wake ON: Android will wake Kawahari on ignition even when locked/closed"
+                else "Bike associated with CompanionDeviceManager",
+            )
+        } else {
+            container.dashLink.logDiagnostic("Auto-wake association cancelled")
+        }
+        autoWakeRefreshNonce.intValue++
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -126,8 +145,10 @@ class MainActivity : ComponentActivity() {
             KawahariTheme(appThemeMode = prefs.appThemeMode) {
                 KawahariRoot(
                     container = container,
+                    autoWakeNonce = autoWakeRefreshNonce.intValue,
                     onRequestPermissions = { requestNavigationPermissions() },
                     onRequestBikePermissions = { autoConnect -> requestBikeLinkPermissions(autoConnect) },
+                    onEnableAutoWake = { startCompanionAssociation() },
                 )
             }
         }
@@ -209,6 +230,27 @@ class MainActivity : ComponentActivity() {
         }
         permissionLauncher.launch(perms.toTypedArray())
     }
+
+    private fun startCompanionAssociation() {
+        val container = (application as KawahariApplication).container
+        BikeCompanionHelper.requestAssociation(
+            context = this,
+            onIntentSender = { sender ->
+                runCatching {
+                    companionAssociationLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                }.onFailure { err ->
+                    container.dashLink.logDiagnostic("Auto-wake dialog error: ${err.message}")
+                }
+            },
+            onAlreadyAssociated = {
+                container.dashLink.logDiagnostic("Auto-wake ON: Android observes H2 SX ignition even when locked/closed")
+                autoWakeRefreshNonce.intValue++
+            },
+            onFailure = { reason ->
+                container.dashLink.logDiagnostic("Auto-wake unavailable: $reason")
+            },
+        )
+    }
 }
 
 private data class NavTabItem(val label: String, val icon: ImageVector)
@@ -216,8 +258,10 @@ private data class NavTabItem(val label: String, val icon: ImageVector)
 @Composable
 private fun KawahariRoot(
     container: AppContainer,
+    autoWakeNonce: Int,
     onRequestPermissions: () -> Unit,
     onRequestBikePermissions: (autoConnectAfter: Boolean) -> Unit,
+    onEnableAutoWake: () -> Unit,
 ) {
     // Map-first workflow (Waze / CoMaps style): 0 = Plan (Map), 1 = Cockpit (Live Bike Dash).
     // Offline Maps & Bike Setup live cleanly inside the Settings modal opened via the top-right gear icon.
@@ -410,12 +454,14 @@ private fun KawahariRoot(
                 )
                 else -> CockpitTab(
                     container = container,
+                    autoWakeNonce = autoWakeNonce,
                     onOpenSettings = {
                         focusedMapRegionId = null
                         showSettings = true
                     },
                     onOpenPhoneRideView = { showPhoneLiveRide = true },
                     onRequestBikePermissions = { onRequestBikePermissions(true) },
+                    onEnableAutoWake = onEnableAutoWake,
                 )
             }
         }

@@ -5,7 +5,9 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import io.github.z1d0v.kawahari.core.model.BikeProfileInfo
+import java.io.File
 import io.github.z1d0v.kawahari.core.model.BikeTelemetry
 import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.core.model.RawKeyEvent
@@ -264,9 +266,19 @@ class DirectBikeLinkClient(
 
     /**
      * Starts the full 3-layer H2 SX direct-mode listener (BT RFCOMM v3 -> Wi-Fi Direct -> UDP 8158 -> TCP 2.0.9).
+     * Idempotent by default (`forceRestart = false`) so background Bluetooth ACL_CONNECTED / CDM wake
+     * events NEVER tear down an active RFCOMM/P2P handshake or live TFT session.
      */
-    fun startDirectBikeListener() {
+    fun startDirectBikeListener(forceRestart: Boolean = false) {
         mainHandler.post {
+            if (directStarted && !forceRestart) {
+                appendDiag("Direct link already armed (${_linkStatus.value}) — keeping active session")
+                // Ensure subsystems stay alive without resetting an in-progress handshake
+                p2pJoiner.start()
+                udpFinder.start()
+                btServer.start()
+                return@post
+            }
             stopAllLocked()
             directStarted = true
             _linkStatus.value = LinkStatus.LISTENING_BT
@@ -350,12 +362,22 @@ class DirectBikeLinkClient(
     private fun appendDiag(line: String) {
         val ts = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
         val entry = "$ts  $line"
-        synchronized(this) {
-            _diagnosticLog.value = (_diagnosticLog.value + entry).takeLast(50)
+        Log.i(LOG_TAG, line)
+        val snapshot = synchronized(this) {
+            val next = (_diagnosticLog.value + entry).takeLast(120)
+            _diagnosticLog.value = next
+            next
+        }
+        scope.launch {
+            runCatching {
+                File(appContext.filesDir, "dash-connection.log")
+                    .writeText(snapshot.joinToString("\n"))
+            }
         }
     }
 
     companion object {
+        private const val LOG_TAG = "Kawahari/Dash"
         private const val INIT_TIMEOUT_MS = 20_000L
         private const val WLAN_TIMEOUT_MS = 20_000L
     }

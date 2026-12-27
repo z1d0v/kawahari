@@ -18,7 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
@@ -50,9 +52,13 @@ internal fun BikeLinkControlCard(
     linkDetail: String,
     serviceRunning: Boolean,
     preflight: BikePreflightState,
+    autoWakeSupported: Boolean,
+    autoWakeEnabled: Boolean,
     diagLog: List<String>,
     showLog: Boolean,
     onToggleLog: () -> Unit,
+    onCopyLog: () -> Unit,
+    onEnableAutoWake: () -> Unit,
     onOpenBluetoothSettings: () -> Unit,
     onOpenWifiSettings: () -> Unit,
     onOpenSpinAppSettings: () -> Unit,
@@ -190,6 +196,63 @@ internal fun BikeLinkControlCard(
             }
         }
 
+        // Official Android CompanionDeviceManager auto-wake (connects even when phone is locked & app closed!)
+        if (autoWakeSupported && preflight.hasBikePermissions && preflight.pairedBikeName != null) {
+            if (!autoWakeEnabled) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(KawahariPalette.KawasakiTint)
+                        .border(1.dp, KawahariPalette.KawasakiGreen, RoundedCornerShape(10.dp))
+                        .clickable(onClick = onEnableAutoWake)
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.Bolt, contentDescription = null, tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(16.dp))
+                        Text(
+                            text = "Auto-connect on ignition while phone is locked & app closed",
+                            fontSize = 11.sp,
+                            color = KawahariPalette.TextPrimary,
+                        )
+                    }
+                    Text(
+                        text = "ENABLE ›",
+                        fontFamily = KawahariFonts.Display,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = KawahariPalette.KawasakiBright,
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(KawahariPalette.VoidBlack.copy(alpha = 0.55f))
+                        .border(1.dp, KawahariPalette.KawasakiGreen.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(Icons.Rounded.Bolt, contentDescription = null, tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(14.dp))
+                    Text(
+                        text = "AUTO-WAKE ON · connects on ignition even when locked & closed",
+                        fontFamily = KawahariFonts.Display,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 10.sp,
+                        color = KawahariPalette.KawasakiBright,
+                    )
+                }
+            }
+        }
+
         // Live 3-step Handshake Progress Strip whenever armed or connected
         if (bikeArmed) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -264,12 +327,36 @@ internal fun BikeLinkControlCard(
                     letterSpacing = 1.0.sp,
                     color = KawahariPalette.TextSecondary,
                 )
-                Icon(
-                    imageVector = if (showLog) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (showLog) "Hide log" else "Show log",
-                    tint = KawahariPalette.TextMuted,
-                    modifier = Modifier.size(16.dp),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(KawahariPalette.VoidBlack)
+                            .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(6.dp))
+                            .clickable(onClick = onCopyLog)
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy log", tint = KawahariPalette.TextSecondary, modifier = Modifier.size(11.dp))
+                        Text(
+                            text = "COPY",
+                            fontFamily = KawahariFonts.Display,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                            color = KawahariPalette.TextSecondary,
+                        )
+                    }
+                    Icon(
+                        imageVector = if (showLog) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (showLog) "Hide log" else "Show log",
+                        tint = KawahariPalette.TextMuted,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
             AnimatedVisibility(visible = showLog) {
                 Column(

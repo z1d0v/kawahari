@@ -22,6 +22,7 @@ import io.github.z1d0v.kawahari.nav.data.SqliteFtsGeocoder
 import io.github.z1d0v.kawahari.nav.data.SqliteHazardRepository
 import io.github.z1d0v.kawahari.nav.engine.GuidanceEngine
 import io.github.z1d0v.kawahari.nav.engine.InputController
+import io.github.z1d0v.kawahari.service.BikeCompanionHelper
 import io.github.z1d0v.kawahari.service.CompassHeadingSource
 import io.github.z1d0v.kawahari.service.GnssLocationSource
 import io.github.z1d0v.kawahari.service.PlacesStore
@@ -107,6 +108,9 @@ class AppContainer(app: Application) {
     )
 
     init {
+        // Re-arm Android CompanionDeviceManager presence observation (if already associated)
+        // so the OS wakes Kawahari automatically on ignition even when phone is locked & app closed.
+        BikeCompanionHelper.ensureObservingPresence(app)
         // Warm up the in-RAM index holder (populated lazily if a custom place index is loaded)
         framePipeline = DashFramePipeline(
             renderer = DashCanvasRenderer(mapLayer = mapLibreLayer, context = app),

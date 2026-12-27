@@ -24,7 +24,13 @@ class BikeConnectionReceiver : BroadcastReceiver() {
         }
         val name = runCatching { device?.name }.getOrNull()
         if (KawasakiDeviceMatcher.isKawasakiDashName(name)) {
-            runCatching { RideForegroundService.start(context, autoConnectBike = true) }
+            runCatching {
+                RideForegroundService.start(
+                    context = context,
+                    autoConnectBike = true,
+                    fromBackground = true,
+                )
+            }
         }
     }
 }

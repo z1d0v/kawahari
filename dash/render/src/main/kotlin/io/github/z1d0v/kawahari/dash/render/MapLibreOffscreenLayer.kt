@@ -13,11 +13,13 @@ import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.util.Log
 import android.view.Display
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import io.github.z1d0v.kawahari.core.model.DashChromeMode
 import io.github.z1d0v.kawahari.core.model.GeoPoint
+import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.core.model.ResolvedTheme
 import io.github.z1d0v.kawahari.core.model.RideState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -172,16 +174,17 @@ class MapLibreOffscreenLayer(
         streamingActive = active
         mainHandler.post {
             if (active) {
-                startGlideLoopIfNeeded()
-                lastRideState?.let { state ->
-                    if (backend == MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY && vdMapLibreMap == null) {
+                if (backend == MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY) {
+                    if (virtualDisplay == null) {
                         startVirtualDisplay(viewportHeight)
-                    } else if (backend == MapRendererBackend.MAPLIBRE_SNAPSHOTTER) {
-                        triggerSnapshotIfDue(state, force = true)
                     }
+                    startGlideLoopIfNeeded()
+                } else if (backend == MapRendererBackend.MAPLIBRE_SNAPSHOTTER) {
+                    lastRideState?.let { triggerSnapshotIfDue(it, force = true) }
                 }
             } else {
                 stopGlideLoop()
+                teardownEngines()
             }
         }
     }
@@ -225,15 +228,24 @@ class MapLibreOffscreenLayer(
             try {
                 MapLibre.getInstance(appContext)
                 if (newBackend == MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY) {
-                    startVirtualDisplay(viewportHeight)
-                    if (streamingActive) startGlideLoopIfNeeded()
+                    _stats.value = MapBackendStats(
+                        backend = MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY,
+                        pmTilesLoaded = validTiles != null,
+                        statusNote = if (validTiles != null) "GPU ready (${validTiles.name})" else "GPU ready (Online OSM)",
+                    )
+                    if (streamingActive) {
+                        startVirtualDisplay(viewportHeight)
+                        startGlideLoopIfNeeded()
+                    }
                 } else {
                     _stats.value = MapBackendStats(
                         backend = MapRendererBackend.MAPLIBRE_SNAPSHOTTER,
                         pmTilesLoaded = validTiles != null,
                         statusNote = if (validTiles != null) "Snapshot (${validTiles.name})" else "Snapshot (Online OSM)",
                     )
-                    lastRideState?.let { triggerSnapshotIfDue(it, force = true) }
+                    if (streamingActive) {
+                        lastRideState?.let { triggerSnapshotIfDue(it, force = true) }
+                    }
                 }
             } catch (t: Throwable) {
                 _stats.value = MapBackendStats(
@@ -263,30 +275,36 @@ class MapLibreOffscreenLayer(
         if (desiredHeight != viewportHeight) {
             viewportHeight = desiredHeight
             projectedRiderY = desiredHeight * RIDER_Y_FRACTION
-            if (activeBackend == MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY) {
+            if (streamingActive && activeBackend == MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY) {
                 mainHandler.post {
+                    if (!streamingActive) return@post
                     teardownEngines()
                     startVirtualDisplay(desiredHeight)
                 }
             }
         }
 
-        when (activeBackend) {
-            MapRendererBackend.MAPLIBRE_SNAPSHOTTER -> triggerSnapshotIfDue(state, force = false)
-            MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY -> {
-                if (!glideRunning) {
-                    mainHandler.post { startGlideLoopIfNeeded() }
+        if (streamingActive) {
+            when (activeBackend) {
+                MapRendererBackend.MAPLIBRE_SNAPSHOTTER -> triggerSnapshotIfDue(state, force = false)
+                MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY -> {
+                    if (!glideRunning) {
+                        mainHandler.post { if (streamingActive) startGlideLoopIfNeeded() }
+                    }
+                    // Locked-screen watchdog: ONLY while actively connected to the H2 SX dash,
+                    // if the OS suspends VirtualDisplay rendering (>2.5 s without a GPU frame),
+                    // fire a throttled CleanMapSnapshotter frame so pocket navigation never freezes.
+                    if (state.linkStatus == LinkStatus.CONNECTED && vdStartedAtNs > 0L) {
+                        val nowNs = System.nanoTime()
+                        val sinceStart = nowNs - vdStartedAtNs
+                        val sinceLastFrame = if (lastVdFrameNs > 0L) nowNs - lastVdFrameNs else sinceStart
+                        if (sinceStart > 2_500_000_000L && sinceLastFrame > VD_WATCHDOG_NS) {
+                            triggerSnapshotIfDue(state, force = false)
+                        }
+                    }
                 }
-                // Locked-screen watchdog: if VirtualDisplay hasn't delivered an ImageReader frame in >1.6s,
-                // keep the TFT live using a single offscreen Snapshotter frame until VirtualDisplay resumes.
-                val nowNs = System.nanoTime()
-                val sinceStart = nowNs - vdStartedAtNs
-                val sinceLastFrame = if (lastVdFrameNs > 0L) nowNs - lastVdFrameNs else sinceStart
-                if (sinceStart > 2_000_000_000L && sinceLastFrame > VD_WATCHDOG_NS) {
-                    triggerSnapshotIfDue(state, force = false)
-                }
+                MapRendererBackend.MOCK_GRID -> Unit
             }
-            MapRendererBackend.MOCK_GRID -> Unit
         }
 
         val frame = latestFrame.get()
@@ -474,6 +492,7 @@ class MapLibreOffscreenLayer(
                     c.drawBitmap(scratch, Rect(0, 0, width, height), Rect(0, 0, width, height), null)
                 }
 
+                val isFirstVdFrame = (lastVdFrameNs == 0L)
                 lastVdFrameNs = System.nanoTime()
                 latestFrame.set(
                     RenderedMapFrame(
@@ -484,6 +503,9 @@ class MapLibreOffscreenLayer(
                 )
                 val renderMs = (lastVdFrameNs - startNs) / 1_000_000f
                 val srcTag = pmTilesFile?.name ?: "Online OSM"
+                if (isFirstVdFrame) {
+                    Log.i("Kawahari/Dash", "VirtualDisplay GPU live (${width}x$height, $srcTag, ${"%.1f".format(renderMs)} ms)")
+                }
                 recordMapFrame(MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY, renderMs, "GPU ${targetMapFps}fps ($srcTag)")
                 onMapFrameReady()
             } finally {
@@ -591,11 +613,15 @@ class MapLibreOffscreenLayer(
     // ---- MapSnapshotter Fallback & Locked-Screen Watchdog ----
 
     private fun triggerSnapshotIfDue(state: RideState, force: Boolean) {
+        if (!streamingActive) return
         val tiles = pmTilesFile
         val routeId = state.nav.activeRoute?.id
         val routeChanged = routeId != lastSnapshotRouteId
-        val snapFps = if (backend == MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY) 2 else targetMapFps.coerceIn(1, 5)
-        val minIntervalNs = 1_000_000_000L / snapFps
+        val minIntervalNs = if (backend == MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY) {
+            WATCHDOG_SNAP_INTERVAL_NS
+        } else {
+            1_000_000_000L / targetMapFps.coerceIn(1, 5)
+        }
         val now = System.nanoTime()
         if (!force && !routeChanged && (now - lastRequestNs) < minIntervalNs) return
         if (!snapshotInFlight.compareAndSet(false, true)) return
@@ -654,7 +680,10 @@ class MapLibreOffscreenLayer(
                     builder
                 }
 
-                snapshotter?.cancel()
+                if (!streamingActive) {
+                    snapshotInFlight.set(false)
+                    return@post
+                }
                 val options = MapSnapshotter.Options(DashSpec.WIDTH, height)
                     .withStyleBuilder(styleBuilder)
                     .withCameraPosition(cam)
@@ -878,7 +907,8 @@ class MapLibreOffscreenLayer(
     companion object {
         internal const val RIDER_Y_FRACTION = 0.76f
         internal const val TOP_PADDING_FRACTION = 0.52 // (1 + 0.52) / 2 = 0.76
-        private const val VD_WATCHDOG_NS = 1_600_000_000L
+        private const val VD_WATCHDOG_NS = 2_500_000_000L
+        private const val WATCHDOG_SNAP_INTERVAL_NS = 1_500_000_000L
         private const val ONLINE_ROUTE_SOURCE_ID = "kawahari-dash-route"
         private const val ONLINE_ROUTE_CASING_LAYER_ID = "kawahari-dash-route-casing"
         private const val ONLINE_ROUTE_LINE_LAYER_ID = "kawahari-dash-route-line"

@@ -1,8 +1,12 @@
 package io.github.z1d0v.kawahari.ui.cockpit
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -81,6 +85,7 @@ import io.github.z1d0v.kawahari.core.model.DashThemeMode
 import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.dash.link.BikePreflightInspector
 import io.github.z1d0v.kawahari.dash.link.BikePreflightState
+import io.github.z1d0v.kawahari.service.BikeCompanionHelper
 import io.github.z1d0v.kawahari.service.RideForegroundService
 import io.github.z1d0v.kawahari.ui.common.AudioOutputQuickCard
 import io.github.z1d0v.kawahari.ui.common.RideSummaryCard
@@ -96,9 +101,11 @@ import java.util.Locale
 @Composable
 fun CockpitTab(
     container: AppContainer,
+    autoWakeNonce: Int = 0,
     onOpenSettings: () -> Unit,
     onOpenPhoneRideView: () -> Unit,
     onRequestBikePermissions: () -> Unit = {},
+    onEnableAutoWake: () -> Unit = {},
 ) {
     val controller = container.rideController
     val context = LocalContext.current
@@ -140,7 +147,18 @@ fun CockpitTab(
     val preflight: BikePreflightState = remember(state.linkStatus, radioRefreshTick) {
         BikePreflightInspector.inspect(context, hotspotOn = controller.dashLink.isHotspotWarningActive())
     }
+    val autoWakeSupported = remember { BikeCompanionHelper.isSupported() }
+    val autoWakeEnabled = remember(radioRefreshTick, autoWakeNonce) {
+        BikeCompanionHelper.isAutoWakeEnabled(context)
+    }
     val hotspotOn = preflight.hotspotOn
+
+    fun copyDiagLog() {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText("Kawahari Connection Log", diagLog.joinToString("\n")))
+        Toast.makeText(context, "Connection log copied", Toast.LENGTH_SHORT).show()
+    }
 
     val hasLiveBike = state.bike.timestampMs > 0L
     val isSearching = state.linkStatus in setOf(
@@ -459,9 +477,16 @@ fun CockpitTab(
                     linkDetail = linkDetail,
                     serviceRunning = serviceRunning,
                     preflight = preflight,
+                    autoWakeSupported = autoWakeSupported,
+                    autoWakeEnabled = autoWakeEnabled,
                     diagLog = diagLog,
                     showLog = showLinkLog,
                     onToggleLog = { showLinkLog = !showLinkLog },
+                    onCopyLog = ::copyDiagLog,
+                    onEnableAutoWake = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onEnableAutoWake()
+                    },
                     onOpenBluetoothSettings = {
                         runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
                     },
@@ -572,9 +597,16 @@ fun CockpitTab(
                     linkDetail = linkDetail,
                     serviceRunning = serviceRunning,
                     preflight = preflight,
+                    autoWakeSupported = autoWakeSupported,
+                    autoWakeEnabled = autoWakeEnabled,
                     diagLog = diagLog,
                     showLog = showLinkLog,
                     onToggleLog = { showLinkLog = !showLinkLog },
+                    onCopyLog = ::copyDiagLog,
+                    onEnableAutoWake = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onEnableAutoWake()
+                    },
                     onOpenBluetoothSettings = {
                         runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
                     },

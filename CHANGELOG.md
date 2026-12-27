@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.10.6] - 2026-12-27
+
+### Improved
+
+- **Removed single-edge accent bars across cards, tabs, and controls (`KawahariComponents`, `MainActivity`, `RouteCommandSheet`, `ActiveRideBottomHud`, `BikeLinkControlCard`):** replaced all 2dp top/bottom colored stripes with pure surface elevation steps, ink contrast, and uniform 1dp specular hairline borders.
+
 ## [0.10.5] - 2026-12-27
 
 ### Improved

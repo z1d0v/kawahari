@@ -41,9 +41,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -270,17 +267,11 @@ internal fun RouteCommandBottomSheet(
                                 .weight(1f)
                                 .clip(RoundedCornerShape(5.dp))
                                 .background(if (selected) KawahariPalette.ElevatedSlate else Color.Transparent)
-                                .drawWithContent {
-                                    drawContent()
-                                    if (selected) {
-                                        val barH = 2.dp.toPx()
-                                        drawRect(
-                                            color = activeColors.kawasakiBright,
-                                            topLeft = Offset(0f, size.height - barH),
-                                            size = Size(size.width, barH),
-                                        )
-                                    }
-                                }
+                                .border(
+                                    width = if (selected) 1.dp else 0.dp,
+                                    color = if (selected) activeColors.cardBorderTop else Color.Transparent,
+                                    shape = RoundedCornerShape(5.dp),
+                                )
                                 .clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSwitchTravelMode(mode)
@@ -425,16 +416,6 @@ internal fun RouteCommandBottomSheet(
                                     .weight(1f)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(if (active) KawahariPalette.ElevatedSlate else KawahariPalette.VoidBlack)
-                                    .drawWithContent {
-                                        drawContent()
-                                        if (active) {
-                                            drawRect(
-                                                color = activeColors.kawasakiBright,
-                                                topLeft = Offset.Zero,
-                                                size = Size(size.width, 2.dp.toPx()),
-                                            )
-                                        }
-                                    }
                                     .border(
                                         width = 1.dp,
                                         color = if (active) KawahariPalette.KawasakiGreen else KawahariPalette.HairlineBorder,

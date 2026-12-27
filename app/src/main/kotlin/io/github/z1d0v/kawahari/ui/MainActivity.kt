@@ -407,16 +407,6 @@ private fun KawahariRoot(
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            // Razor-thin 2dp Kawasaki Green trellis indicator along top edge of active tab
-                            if (active) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.TopCenter)
-                                        .width(52.dp)
-                                        .height(2.dp)
-                                        .background(KawahariPalette.KawasakiBright),
-                                )
-                            }
                             Row(
                                 modifier = Modifier.padding(vertical = 13.dp),
                                 horizontalArrangement = Arrangement.Center,

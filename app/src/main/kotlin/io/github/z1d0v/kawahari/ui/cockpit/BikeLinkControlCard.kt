@@ -35,9 +35,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -444,10 +441,9 @@ private fun HandshakeStepCell(
     done: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val activeColors = KawahariPalette.current
-    val accentColor = when {
-        done -> activeColors.kawasakiBright
-        active -> activeColors.amberAlert
+    val bgColor = when {
+        done -> KawahariPalette.KawasakiTint.copy(alpha = 0.45f)
+        active -> KawahariPalette.AmberAlert.copy(alpha = 0.11f)
         else -> Color.Transparent
     }
     val textColor = when {
@@ -457,18 +453,7 @@ private fun HandshakeStepCell(
     }
     Row(
         modifier = modifier
-            .background(if (done) KawahariPalette.KawasakiTint.copy(alpha = 0.5f) else Color.Transparent)
-            .drawWithContent {
-                drawContent()
-                if (done || active) {
-                    val barH = 2.dp.toPx()
-                    drawRect(
-                        color = accentColor,
-                        topLeft = Offset(0f, size.height - barH),
-                        size = Size(size.width, barH),
-                    )
-                }
-            }
+            .background(bgColor)
             .padding(horizontal = 6.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,

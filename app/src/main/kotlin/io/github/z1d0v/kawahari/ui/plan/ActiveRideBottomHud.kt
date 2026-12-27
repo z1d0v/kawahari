@@ -26,9 +26,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -77,21 +74,12 @@ internal fun ActiveRideBottomHudCard(
         else -> "${route.profile.label} • Active route"
     }
 
-    val activeColors = KawahariPalette.current
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(KawahariPalette.GlassSurface)
-            .drawWithContent {
-                drawContent()
-                drawRect(
-                    color = activeColors.kawasakiBright,
-                    topLeft = Offset.Zero,
-                    size = Size(size.width, 2.dp.toPx()),
-                )
-            }
             .border(1.dp, KawahariPalette.HairlineBorder, RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),

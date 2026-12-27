@@ -31,9 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -123,8 +121,7 @@ fun KawahariLogoMark(
 }
 
 /**
- * Machined H2 SX instrument card: tight 10dp alloy corners, 1px top-lit specular border,
- * and a razor-thin 2dp Kawasaki Green trellis bar along the top edge when highlighted.
+ * Machined H2 SX instrument card: tight 10dp alloy corners and a uniform 1dp top-lit specular border.
  */
 @Composable
 fun MachinedCard(
@@ -136,7 +133,7 @@ fun MachinedCard(
     val shape = RoundedCornerShape(10.dp)
     val borderBrush = if (highlighted) {
         Brush.verticalGradient(
-            listOf(activeColors.kawasakiGreen.copy(alpha = 0.7f), activeColors.hairlineBorder),
+            listOf(activeColors.kawasakiGreen.copy(alpha = 0.65f), activeColors.hairlineBorder),
         )
     } else {
         Brush.verticalGradient(
@@ -154,16 +151,6 @@ fun MachinedCard(
             .fillMaxWidth()
             .clip(shape)
             .background(bgBrush)
-            .drawWithContent {
-                drawContent()
-                if (highlighted) {
-                    drawRect(
-                        color = activeColors.kawasakiBright,
-                        topLeft = Offset.Zero,
-                        size = Size(size.width, 2.dp.toPx()),
-                    )
-                }
-            }
             .border(1.dp, borderBrush, shape)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -228,8 +215,7 @@ fun StatusPill(
 }
 
 /**
- * Billet switchgear segmented selector: tight 8dp track, concentric 5dp active detent,
- * and a razor 2dp Kawasaki Green bottom indicator bar.
+ * Billet switchgear segmented selector: inset 8dp track with a cleanly lifted concentric 5dp detent.
  */
 @Composable
 fun <T> SegmentedPillRow(
@@ -257,17 +243,11 @@ fun <T> SegmentedPillRow(
                     .weight(1f)
                     .clip(RoundedCornerShape(5.dp))
                     .background(if (active) KawahariPalette.ElevatedSlate else Color.Transparent)
-                    .drawWithContent {
-                        drawContent()
-                        if (active) {
-                            val barH = 2.dp.toPx()
-                            drawRect(
-                                color = activeColors.kawasakiBright,
-                                topLeft = Offset(0f, size.height - barH),
-                                size = Size(size.width, barH),
-                            )
-                        }
-                    }
+                    .border(
+                        width = if (active) 1.dp else 0.dp,
+                        color = if (active) activeColors.cardBorderTop else Color.Transparent,
+                        shape = RoundedCornerShape(5.dp),
+                    )
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelect(item)

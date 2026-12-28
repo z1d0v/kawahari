@@ -30,6 +30,8 @@ object OfflineStyleLoader {
         theme: ResolvedTheme,
         pmTilesFile: File?,
         routeGeometry: List<GeoPoint> = emptyList(),
+        routeLineHex: String? = null,
+        routeCasingHex: String? = null,
     ): String {
         val assetName = when (theme) {
             ResolvedTheme.NIGHT -> "styles/kawahari-night.json"
@@ -37,8 +39,26 @@ object OfflineStyleLoader {
             ResolvedTheme.SUN_HIGH_CONTRAST -> "styles/kawahari-sun.json"
         }
         val template = context.assets.open(assetName).bufferedReader().use { it.readText() }
-        var json = if (pmTilesFile != null) {
-            template.replace("__PMTILES_PATH__", pmTilesFile.absolutePath)
+        return transformStyleJson(
+            template = template,
+            theme = theme,
+            pmTilesPath = pmTilesFile?.absolutePath,
+            routeGeometry = routeGeometry,
+            routeLineHex = routeLineHex,
+            routeCasingHex = routeCasingHex,
+        )
+    }
+
+    internal fun transformStyleJson(
+        template: String,
+        theme: ResolvedTheme,
+        pmTilesPath: String?,
+        routeGeometry: List<GeoPoint> = emptyList(),
+        routeLineHex: String? = null,
+        routeCasingHex: String? = null,
+    ): String {
+        var json = if (pmTilesPath != null) {
+            template.replace("__PMTILES_PATH__", pmTilesPath)
         } else {
             injectOnlineVectorSourceAndLabels(template, theme)
         }
@@ -49,6 +69,17 @@ object OfflineStyleLoader {
                 """{ "type": "FeatureCollection", "features": [] }""",
                 geoJson,
             )
+        }
+        if (routeLineHex != null) {
+            json = json
+                .replace("\"line-color\": \"#1EA7FF\"", "\"line-color\": \"$routeLineHex\"")
+                .replace("\"line-color\": \"#2DB8FF\"", "\"line-color\": \"$routeLineHex\"")
+                .replace("\"line-color\": \"#00B4FF\"", "\"line-color\": \"$routeLineHex\"")
+        }
+        if (routeCasingHex != null) {
+            json = json
+                .replace("\"line-color\": \"#061E3A\"", "\"line-color\": \"$routeCasingHex\"")
+                .replace("\"line-color\": \"#041528\"", "\"line-color\": \"$routeCasingHex\"")
         }
         return json
     }
@@ -68,7 +99,7 @@ object OfflineStyleLoader {
       "minzoom": 13,
       "layout": {
         "symbol-placement": "line",
-        "text-field": "{name:latin}",
+        "text-field": ["coalesce", ["get", "name:latin"], ["get", "name"]],
         "text-font": ["Noto Sans Bold"],
         "text-size": ["interpolate", ["linear"], ["zoom"], 13, 12, 16, 15],
         "text-rotation-alignment": "map"
@@ -86,7 +117,7 @@ object OfflineStyleLoader {
       "source-layer": "place",
       "filter": ["in", "class", "city", "town", "village", "suburb", "neighbourhood"],
       "layout": {
-        "text-field": "{name:latin}",
+        "text-field": ["coalesce", ["get", "name:latin"], ["get", "name"]],
         "text-font": ["Noto Sans Bold"],
         "text-size": ["interpolate", ["linear"], ["zoom"], 8, 13, 15, 17],
         "text-max-width": 8

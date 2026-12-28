@@ -3,6 +3,7 @@ package io.github.z1d0v.kawahari.nav.engine
 import io.github.z1d0v.kawahari.core.model.DashThemeMode
 import io.github.z1d0v.kawahari.core.model.ResolvedTheme
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import kotlin.math.asin
 import kotlin.math.cos
@@ -22,13 +23,17 @@ object SolarThemeResolver {
         latDeg: Double?,
         lonDeg: Double?,
         utcEpochMs: Long,
+        fallbackZone: ZoneId = ZoneId.systemDefault(),
     ): ResolvedTheme = when (mode) {
         DashThemeMode.DAY -> ResolvedTheme.DAY
         DashThemeMode.NIGHT -> ResolvedTheme.NIGHT
         DashThemeMode.SUN_HIGH_CONTRAST -> ResolvedTheme.SUN_HIGH_CONTRAST
         DashThemeMode.AUTO_SOLAR -> {
             if (latDeg == null || lonDeg == null) {
-                ResolvedTheme.NIGHT
+                // Before the first GPS lock arrives (e.g. cold CDM wake in a garage),
+                // use the phone's local wall clock so midday rides start in Day, not Night.
+                val localHour = Instant.ofEpochMilli(utcEpochMs).atZone(fallbackZone).hour
+                if (localHour in 7..19) ResolvedTheme.DAY else ResolvedTheme.NIGHT
             } else {
                 val elevation = solarElevationDegrees(latDeg, lonDeg, utcEpochMs)
                 if (elevation >= DAY_ELEVATION_THRESHOLD_DEG) ResolvedTheme.DAY else ResolvedTheme.NIGHT

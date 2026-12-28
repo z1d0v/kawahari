@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.9] - 2026-12-28
+
+### Fixed
+
+- **Blank dark TFT dashboard map & stuck theme switching (`MapLibreOffscreenLayer`):** fixed a Kotlin property-shadowing bug inside `OffscreenMapPresentation.onCreate` where unqualified `width`/`height` inside `View.apply` resolved to `View.getWidth()`/`getHeight()` (`0`), laying out the offscreen `MapView` at `0×0 px`. Fixing the layout dimensions restores native hardware-accelerated `60 fps` `VirtualDisplay` GPU rendering (~5 ms/frame), instant `Day` / `Night` / `Sun` style switching even while parked or locked, and live route rendering without relying on the slow snapshotter fallback.
+- **Pre-style frame poisoning & stationary watchdog (`MapLibreOffscreenLayer`):** wait for MapLibre GL to finish loading the active style and rendering its first real frame before publishing `ImageReader` buffers or updating the watchdog timer, trigger immediate camera/style repaints on theme switches, skip redundant GPU camera writes when parked, and track theme changes in the snapshotter fallback.
+- **Auto-Solar theme before GPS lock (`SolarThemeResolver`):** fall back to the phone's local wall-clock hour (`07:00–19:59` Day, `20:00–06:59` Night) until the first GPS fix arrives so daytime garage startups no longer open in Night mode.
+- **Cockpit preview background lifecycle (`CockpitTab`):** tie `setPreviewVisible` to `ON_START`/`ON_STOP` so the offscreen `VirtualDisplay` stops cleanly when Kawahari is backgrounded and not connected to the bike.
+
+### Improved
+
+- **Street & place label fallback (`OfflineStyleLoader`):** switched online OpenFreeMap road/place labels to `["coalesce", ["get", "name:latin"], ["get", "name"]]` and unified route-color patching cleanly across live GPU and snapshotter renders.
+
 ## [0.10.8] - 2026-12-27
 
 ### Added

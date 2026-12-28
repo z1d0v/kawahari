@@ -5,10 +5,14 @@ import io.github.z1d0v.kawahari.core.model.DashScreen
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.core.model.MenuState
 import io.github.z1d0v.kawahari.core.model.NavState
+import io.github.z1d0v.kawahari.core.model.ResolvedTheme
 import io.github.z1d0v.kawahari.core.model.RideState
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class MapGeoJsonTest {
 
@@ -89,5 +93,49 @@ class MapGeoJsonTest {
             menu = MenuState(screen = DashScreen.QUICK_ACTIONS),
         )
         assertEquals(DashSpec.JPEG_QUALITY_MENU, DashFramePipeline.selectJpegQuality(menuScreen))
+    }
+
+    @Test
+    fun bundledDashStyleTemplatesProduceValidOnlineAndOfflineJson() {
+        val styleFiles = mapOf(
+            ResolvedTheme.DAY to "kawahari-day.json",
+            ResolvedTheme.NIGHT to "kawahari-night.json",
+            ResolvedTheme.SUN_HIGH_CONTRAST to "kawahari-sun.json",
+        )
+        val sampleRoute = listOf(GeoPoint(47.3769, 8.5417), GeoPoint(47.3810, 8.5480))
+        val assetsDir = File("src/main/assets/styles")
+
+        for ((theme, fileName) in styleFiles) {
+            val template = File(assetsDir, fileName).readText()
+
+            // Online mode: OpenFreeMap TileJSON + Noto Sans Bold glyphs + coalesce street/place labels
+            val onlineJson = OfflineStyleLoader.transformStyleJson(
+                template = template,
+                theme = theme,
+                pmTilesPath = null,
+                routeGeometry = sampleRoute,
+                routeLineHex = "#34D844",
+                routeCasingHex = "#082910",
+            )
+            assertFalse("Unreplaced placeholder in $fileName", onlineJson.contains("__PMTILES_PATH__"))
+            val onlineRoot = JSONObject(onlineJson)
+            assertEquals("https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf", onlineRoot.getString("glyphs"))
+            val onlineUrl = onlineRoot.getJSONObject("sources").getJSONObject("openmaptiles").getString("url")
+            assertEquals("https://tiles.openfreemap.org/planet", onlineUrl)
+            assertTrue("Expected custom route color in $fileName", onlineJson.contains("#34D844"))
+            assertTrue("Expected road-label layer in $fileName", onlineJson.contains("\"id\": \"road-label\""))
+            assertTrue("Expected coalesce label expression in $fileName", onlineJson.contains("\"coalesce\""))
+
+            // Offline PMTiles mode: preserves pmtiles://file:// scheme cleanly
+            val offlineJson = OfflineStyleLoader.transformStyleJson(
+                template = template,
+                theme = theme,
+                pmTilesPath = "/data/packs/sample/map.pmtiles",
+                routeGeometry = sampleRoute,
+            )
+            val offlineRoot = JSONObject(offlineJson)
+            val offlineUrl = offlineRoot.getJSONObject("sources").getJSONObject("openmaptiles").getString("url")
+            assertEquals("pmtiles://file:///data/packs/sample/map.pmtiles", offlineUrl)
+        }
     }
 }

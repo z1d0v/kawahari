@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
+import java.time.ZoneOffset
 
 class SolarThemeResolverTest {
 
@@ -32,6 +33,20 @@ class SolarThemeResolverTest {
         assertEquals(
             ResolvedTheme.NIGHT,
             SolarThemeResolver.resolve(DashThemeMode.AUTO_SOLAR, refLat, refLon, midnightUtc),
+        )
+    }
+
+    @Test
+    fun `missing gps falls back to local wall clock`() {
+        val middayUtc = Instant.parse("2026-12-28T12:27:00Z").toEpochMilli()
+        val lateNightUtc = Instant.parse("2026-12-28T23:30:00Z").toEpochMilli()
+        assertEquals(
+            ResolvedTheme.DAY,
+            SolarThemeResolver.resolve(DashThemeMode.AUTO_SOLAR, null, null, middayUtc, ZoneOffset.UTC),
+        )
+        assertEquals(
+            ResolvedTheme.NIGHT,
+            SolarThemeResolver.resolve(DashThemeMode.AUTO_SOLAR, null, null, lateNightUtc, ZoneOffset.UTC),
         )
     }
 

@@ -105,9 +105,19 @@ fun CockpitTab(
     val lifecycleOwner = LocalLifecycleOwner.current
     val haptic = LocalHapticFeedback.current
 
-    DisposableEffect(controller.framePipeline) {
-        controller.framePipeline.setPreviewVisible(true)
+    DisposableEffect(controller.framePipeline, lifecycleOwner) {
+        val started = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        controller.framePipeline.setPreviewVisible(started)
+        val previewObserver = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> controller.framePipeline.setPreviewVisible(true)
+                Lifecycle.Event.ON_STOP -> controller.framePipeline.setPreviewVisible(false)
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(previewObserver)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(previewObserver)
             controller.framePipeline.setPreviewVisible(false)
         }
     }

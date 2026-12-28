@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.ImageReader
@@ -127,6 +128,12 @@ class MapLibreOffscreenLayer(
     private var vdStartedAtNs: Long = 0L
 
     @Volatile
+    private var vdStyleReady: Boolean = false
+
+    @Volatile
+    private var vdMapRenderedFrames: Int = 0
+
+    @Volatile
     private var projectedRiderX: Float = DashSpec.WIDTH * 0.50f
 
     @Volatile
@@ -137,6 +144,7 @@ class MapLibreOffscreenLayer(
     private var lastAppliedRouteKey: String? = null
     private var lastAppliedLineHex: String = routeLineHex
     private var lastSnapshotRouteId: String? = null
+    private var lastSnapshotTheme: ResolvedTheme? = null
     private var lastRequestNs: Long = 0L
     private var mapFpsWindowStartNs: Long = System.nanoTime()
     private var mapFpsFrames: Int = 0
@@ -147,6 +155,11 @@ class MapLibreOffscreenLayer(
     private var glideLon: Double = Double.NaN
     private var glideBearing: Double = 0.0
     private var glideZoom: Double = 16.0
+    private var lastCameraLat: Double = Double.NaN
+    private var lastCameraLon: Double = Double.NaN
+    private var lastCameraBearing: Double = Double.NaN
+    private var lastCameraZoom: Double = Double.NaN
+    private var cameraNeedsForceSync: Boolean = true
     private var lastGpsFixMs: Long = 0L
     private var lastGpsFixPoint: GeoPoint? = null
     private var lastGlideTickNs: Long = 0L
@@ -291,9 +304,8 @@ class MapLibreOffscreenLayer(
                         mainHandler.post { if (streamingActive) startGlideLoopIfNeeded() }
                     }
                     // Locked-screen watchdog: ONLY while actively connected to the H2 SX dash,
-                    // if VirtualDisplay never produced a frame OR the bike is moving while GPU frames
-                    // stalled (>2.5 s), fire a throttled CleanMapSnapshotter frame. When parked stationary,
-                    // MapLibre intentionally skips redundant redraws so no fallback is needed.
+                    // if VirtualDisplay never produced a styled MapLibre frame OR the bike is moving
+                    // while GPU frames stalled (>2.5 s), fire a throttled CleanMapSnapshotter frame.
                     if (state.linkStatus == LinkStatus.CONNECTED && vdStartedAtNs > 0L) {
                         val nowNs = System.nanoTime()
                         val sinceStart = nowNs - vdStartedAtNs
@@ -301,10 +313,15 @@ class MapLibreOffscreenLayer(
                         val loc = resolveRiderLocation(state)
                         val bikeMoving = effectiveSpeedKmh(state, loc) >= 3 ||
                             (lastVdFramePoint != null && lastVdFramePoint!!.distanceMetersTo(loc) > 3.0)
-                        val needsRescue = (lastVdFrameNs == 0L && sinceStart > 2_500_000_000L) ||
+                        val vdNeverRendered = vdMapRenderedFrames == 0
+                        val themeStaleOnFallback = vdNeverRendered &&
+                            lastSnapshotTheme != null &&
+                            state.resolvedTheme != lastSnapshotTheme
+                        val needsRescue = (vdNeverRendered && sinceStart > 2_500_000_000L) ||
+                            themeStaleOnFallback ||
                             (bikeMoving && sinceLastFrame > VD_WATCHDOG_NS)
                         if (needsRescue) {
-                            triggerSnapshotIfDue(state, force = false)
+                            triggerSnapshotIfDue(state, force = themeStaleOnFallback)
                         }
                     }
                 }
@@ -437,21 +454,36 @@ class MapLibreOffscreenLayer(
             glideZoom += (targetZoom - glideZoom) * zoomAlpha
         }
 
-        val cam = buildPaddedCamera(
-            lat = glideLat,
-            lon = glideLon,
-            bearing = glideBearing,
-            zoom = glideZoom,
-            height = viewportHeight,
-        )
-        map.moveCamera(CameraUpdateFactory.newCameraPosition(cam))
+        val camChanged = cameraNeedsForceSync ||
+            lastCameraLat.isNaN() ||
+            abs(glideLat - lastCameraLat) > 1e-7 ||
+            abs(glideLon - lastCameraLon) > 1e-7 ||
+            abs(glideBearing - lastCameraBearing) > 0.05 ||
+            abs(glideZoom - lastCameraZoom) > 0.005
 
-        // Project the exact eased rider coordinate to screen pixels so the mini H2 SX stays locked on the route!
-        runCatching {
-            val pt = map.projection.toScreenLocation(LatLng(glideLat, glideLon))
-            if (pt.x.isFinite() && pt.y.isFinite() && pt.x > 0f && pt.y > 0f) {
-                projectedRiderX = pt.x
-                projectedRiderY = pt.y
+        if (camChanged) {
+            cameraNeedsForceSync = false
+            lastCameraLat = glideLat
+            lastCameraLon = glideLon
+            lastCameraBearing = glideBearing
+            lastCameraZoom = glideZoom
+
+            val cam = buildPaddedCamera(
+                lat = glideLat,
+                lon = glideLon,
+                bearing = glideBearing,
+                zoom = glideZoom,
+                height = viewportHeight,
+            )
+            map.moveCamera(CameraUpdateFactory.newCameraPosition(cam))
+
+            // Project the exact eased rider coordinate to screen pixels so the mini H2 SX stays locked on the route!
+            runCatching {
+                val pt = map.projection.toScreenLocation(LatLng(glideLat, glideLon))
+                if (pt.x.isFinite() && pt.y.isFinite() && pt.x > 0f && pt.y > 0f) {
+                    projectedRiderX = pt.x
+                    projectedRiderY = pt.y
+                }
             }
         }
     }
@@ -464,6 +496,9 @@ class MapLibreOffscreenLayer(
         imageReader = reader
         vdStartedAtNs = System.nanoTime()
         lastVdFrameNs = 0L
+        vdStyleReady = false
+        vdMapRenderedFrames = 0
+        cameraNeedsForceSync = true
 
         val dm = appContext.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         val vd = dm.createVirtualDisplay(
@@ -480,6 +515,11 @@ class MapLibreOffscreenLayer(
             val startNs = System.nanoTime()
             val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
             try {
+                // Never publish or count blank pre-style window clears — wait until MapLibre GL
+                // has actually loaded the active Day/Night/Sun style and rendered a real frame.
+                if (!vdStyleReady || vdMapRenderedFrames == 0) {
+                    return@setOnImageAvailableListener
+                }
                 val plane = img.planes[0]
                 val pixelStride = plane.pixelStride
                 val rowStride = plane.rowStride
@@ -529,9 +569,10 @@ class MapLibreOffscreenLayer(
         val pres = OffscreenMapPresentation(
             context = displayCtx,
             display = vd.display,
-            width = width,
-            height = height,
+            targetWidth = width,
+            targetHeight = height,
             maxFps = targetMapFps,
+            initialTheme = state.resolvedTheme,
             initialCamera = buildCameraPosition(state, height),
             onMapReady = { map ->
                 vdMapLibreMap = map
@@ -542,24 +583,49 @@ class MapLibreOffscreenLayer(
                     statusNote = if (pmTilesFile != null) "GPU Offline (${pmTilesFile!!.name})" else "GPU Online OSM",
                 )
             },
+            onMapRenderedFrame = {
+                if (vdStyleReady) {
+                    vdMapRenderedFrames++
+                }
+            },
+            onMapLoadFailed = { err ->
+                Log.w("Kawahari/Dash", "Dash MapView load warning: $err")
+            },
         )
         presentation = pres
         pres.show()
     }
 
     private fun applyStyleToMapView(map: MapLibreMap, state: RideState, tiles: File?) {
+        val targetTheme = state.resolvedTheme
+        lastLoadedTheme = targetTheme
+        lastLoadedPmTilesPath = tiles?.absolutePath
+        lastAppliedRouteKey = null
+        vdStyleReady = false
+        vdMapRenderedFrames = 0
+        cameraNeedsForceSync = true
+
         val routeGeom = buildDashRouteGeometry(state)
+        val effectiveCasing = if (targetTheme == ResolvedTheme.SUN_HIGH_CONTRAST) "#000000" else routeCasingHex
         val styleJson = OfflineStyleLoader.buildDashStyleJson(
             context = appContext,
-            theme = state.resolvedTheme,
+            theme = targetTheme,
             pmTilesFile = tiles,
             routeGeometry = routeGeom,
+            routeLineHex = routeLineHex,
+            routeCasingHex = effectiveCasing,
         )
         val styleBuilder = Style.Builder().fromJson(styleJson)
 
         map.setStyle(styleBuilder) { style ->
+            vdStyleReady = true
             applyRouteColorsToStyle(style)
-            updateRouteSourceInPlace(style, lastRideState ?: state, force = true)
+            val latest = lastRideState ?: state
+            updateRouteSourceInPlace(style, latest, force = true)
+            cameraNeedsForceSync = true
+            stepVirtualDisplayCamera(latest)
+            map.triggerRepaint()
+            Log.i("Kawahari/Dash", "Dash map style loaded (${targetTheme.name}, ${tiles?.name ?: "Online OSM"})")
         }
     }
 
@@ -595,41 +661,39 @@ class MapLibreOffscreenLayer(
         val tiles = pmTilesFile
         val routeId = state.nav.activeRoute?.id
         val routeChanged = routeId != lastSnapshotRouteId
+        val themeChanged = state.resolvedTheme != lastSnapshotTheme
         val minIntervalNs = if (backend == MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY) {
             WATCHDOG_SNAP_INTERVAL_NS
         } else {
             1_000_000_000L / targetMapFps.coerceIn(1, 5)
         }
         val now = System.nanoTime()
-        if (!force && !routeChanged && (now - lastRequestNs) < minIntervalNs) return
+        if (!force && !routeChanged && !themeChanged && (now - lastRequestNs) < minIntervalNs) return
         if (!snapshotInFlight.compareAndSet(false, true)) return
         lastRequestNs = now
         lastSnapshotRouteId = routeId
+        val snapTheme = state.resolvedTheme
 
         val height = viewportHeight
         val riderLoc = resolveRiderLocation(state)
         val routeGeom = buildDashRouteGeometry(state, riderLoc)
         val cam = buildCameraPosition(state, height)
 
+        val lineHex = routeLineHex
+        val casingHex = if (snapTheme == ResolvedTheme.SUN_HIGH_CONTRAST) "#000000" else routeCasingHex
         val styleJson = OfflineStyleLoader.buildDashStyleJson(
             context = appContext,
-            theme = state.resolvedTheme,
+            theme = snapTheme,
             pmTilesFile = tiles,
             routeGeometry = routeGeom,
+            routeLineHex = lineHex,
+            routeCasingHex = casingHex,
         )
-        val lineHex = routeLineHex
-        val casingHex = if (state.resolvedTheme == ResolvedTheme.SUN_HIGH_CONTRAST) "#000000" else routeCasingHex
 
         mainHandler.post {
             val startNs = System.nanoTime()
             try {
-                val patchedJson = styleJson
-                    .replace("\"line-color\": \"#1EA7FF\"", "\"line-color\": \"$lineHex\"")
-                    .replace("\"line-color\": \"#2DB8FF\"", "\"line-color\": \"$lineHex\"")
-                    .replace("\"line-color\": \"#00B4FF\"", "\"line-color\": \"$lineHex\"")
-                    .replace("\"line-color\": \"#061E3A\"", "\"line-color\": \"$casingHex\"")
-                    .replace("\"line-color\": \"#041528\"", "\"line-color\": \"$casingHex\"")
-                val styleBuilder = Style.Builder().fromJson(patchedJson)
+                val styleBuilder = Style.Builder().fromJson(styleJson)
 
                 if (!streamingActive) {
                     snapshotInFlight.set(false)
@@ -650,17 +714,20 @@ class MapLibreOffscreenLayer(
                         }.getOrNull()
                         val rx = px?.x?.takeIf { it.isFinite() && it > 0f } ?: (DashSpec.WIDTH * 0.50f)
                         val ry = px?.y?.takeIf { it.isFinite() && it > 0f } ?: (height * RIDER_Y_FRACTION)
+                        lastSnapshotTheme = snapTheme
                         latestFrame.set(RenderedMapFrame(result.bitmap, rx, ry))
                         recordMapFrame(MapRendererBackend.MAPLIBRE_SNAPSHOTTER, renderMs, "Snapshotter OK")
                         snapshotInFlight.set(false)
                         onMapFrameReady()
                     },
                     { error ->
+                        Log.w("Kawahari/Dash", "Dash snapshot error: $error")
                         _stats.value = _stats.value.copy(statusNote = "Snapshot error: $error")
                         snapshotInFlight.set(false)
                     },
                 )
             } catch (t: Throwable) {
+                Log.w("Kawahari/Dash", "Dash snapshot exception: ${t.message}")
                 _stats.value = _stats.value.copy(statusNote = "Snapshot exception: ${t.message}")
                 snapshotInFlight.set(false)
             }
@@ -776,8 +843,16 @@ class MapLibreOffscreenLayer(
         snapshotter?.cancel()
         snapshotter = null
         snapshotInFlight.set(false)
+        lastSnapshotTheme = null
+        lastSnapshotRouteId = null
 
         vdMapLibreMap = null
+        vdStyleReady = false
+        vdMapRenderedFrames = 0
+        lastVdFrameNs = 0L
+        vdStartedAtNs = 0L
+        cameraNeedsForceSync = true
+        lastCameraLat = Double.NaN
         try {
             presentation?.dismiss()
         } catch (_: Exception) {
@@ -806,31 +881,47 @@ class MapLibreOffscreenLayer(
     private class OffscreenMapPresentation(
         context: Context,
         display: Display,
-        private val width: Int,
-        private val height: Int,
+        private val targetWidth: Int,
+        private val targetHeight: Int,
         private val maxFps: Int,
+        private val initialTheme: ResolvedTheme,
         private val initialCamera: CameraPosition,
         private val onMapReady: (MapLibreMap) -> Unit,
+        private val onMapRenderedFrame: () -> Unit,
+        private val onMapLoadFailed: (String) -> Unit,
     ) : Presentation(context, display) {
 
         private var mapView: MapView? = null
 
         override fun onCreate(savedInstanceState: android.os.Bundle?) {
             super.onCreate(savedInstanceState)
+            val initialBg = DashPalette.forTheme(initialTheme).mapBg
+            window?.setBackgroundDrawable(ColorDrawable(initialBg))
+
             val options = MapLibreMapOptions.createFromAttributes(context)
                 .textureMode(true)
+                .foregroundLoadColor(initialBg)
                 .logoEnabled(false)
                 .attributionEnabled(false)
                 .compassEnabled(false)
 
-            val mv = MapView(context, options).apply {
-                layoutParams = FrameLayout.LayoutParams(width, height)
-            }
-            val container = FrameLayout(context).apply {
-                layoutParams = ViewGroup.LayoutParams(width, height)
-                addView(mv)
-            }
+            // Explicitly use targetWidth/targetHeight (never unqualified width/height inside View.apply,
+            // which Kotlin resolves to View.getWidth()/getHeight() == 0!).
+            val mv = MapView(context, options)
+            mv.layoutParams = FrameLayout.LayoutParams(targetWidth, targetHeight)
+            mv.addOnDidFailLoadingMapListener { msg -> onMapLoadFailed(msg) }
+            mv.addOnDidFinishRenderingFrameListener(
+                MapView.OnDidFinishRenderingFrameListener { _, _, _ ->
+                    onMapRenderedFrame()
+                },
+            )
+
+            val container = FrameLayout(context)
+            container.layoutParams = ViewGroup.LayoutParams(targetWidth, targetHeight)
+            container.setBackgroundColor(initialBg)
+            container.addView(mv)
             setContentView(container)
+            window?.setLayout(targetWidth, targetHeight)
 
             mv.onCreate(null)
             mv.onStart()

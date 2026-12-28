@@ -287,12 +287,16 @@ class RideController(
             InputSideEffect.OpenFuelStops -> refreshFuelStopsAhead()
             is InputSideEffect.AddFuelStop -> addFuelStopAtIndex(fx.index)
             InputSideEffect.SkipNextWaypoint -> skipNextWaypoint()
+            InputSideEffect.EndRoute -> {
+                clearActiveRoute()
+                voiceGuidance.speak("Route cancelled")
+            }
             InputSideEffect.ToggleVoiceMuted -> toggleVoiceMuted()
             InputSideEffect.CycleDashTheme -> cycleThemeMode()
             null -> Unit
         }
         if (transition.dirtyFlags != DirtyFlags.NONE) {
-            framePipeline.submitState(transition.newState, transition.dirtyFlags, keyRxNs)
+            framePipeline.submitState(_state.value, transition.dirtyFlags, keyRxNs)
         }
     }
 
@@ -575,6 +579,9 @@ class RideController(
             current.nav.nearbyFuelStops
         }
 
+        // Clear expired temporary manual zoom override so HUD chip drops cleanly back to Auto-Zoom
+        val zoomExpired = current.mapZoomOffset != 0f && now >= current.mapZoomOverrideUntilMs
+
         updateState(DirtyFlags.MAP or DirtyFlags.HUD) {
             it.copy(
                 nav = update.navState.copy(
@@ -583,6 +590,8 @@ class RideController(
                 ),
                 menu = nextMenu,
                 resolvedTheme = resolvedTheme,
+                mapZoomOffset = if (zoomExpired) 0f else it.mapZoomOffset,
+                mapZoomOverrideUntilMs = if (zoomExpired) 0L else it.mapZoomOverrideUntilMs,
                 clockEpochMs = now,
             )
         }

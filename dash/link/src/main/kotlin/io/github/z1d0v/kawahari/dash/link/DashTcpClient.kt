@@ -642,6 +642,9 @@ class DashTcpClient : DashLinkClient {
             4 -> KeyAction.CLICK
             else -> return null
         }
+        if (action == KeyAction.RELEASE || action == KeyAction.CLICK || action == KeyAction.LONG_PRESS) {
+            onLog("Key <- code=$keyCode action=${action.name.lowercase()}")
+        }
         return RawKeyEvent(keyCode = keyCode, action = action, receivedAtNs = System.nanoTime())
     }
 

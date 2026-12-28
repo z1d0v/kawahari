@@ -1,7 +1,9 @@
 package io.github.z1d0v.kawahari.dash.link
 
+import io.github.z1d0v.kawahari.core.model.DashAction
 import io.github.z1d0v.kawahari.core.model.KeyAction
 import io.github.z1d0v.kawahari.core.model.LinkStatus
+import io.github.z1d0v.kawahari.core.model.RawKeyEvent
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -400,5 +402,23 @@ class MySpinWireProtocolTest {
         assertEquals("Off", DashProtocol.formatShiftLampRpm(0))
         val gs = intArrayOf(1, 2, 27, 12, 2026, 14, 26, 0, 1, 0, 0, 21)
         assertEquals("2026-12-27 14:26", DashProtocol.formatDashClock(gs))
+    }
+
+    @Test
+    fun inputMapperFiresOnceOnReleaseOrClickAndDebouncesDoubleEvents() {
+        val mapper = InputMapper()
+        // PRESS and LONG_PRESS are ignored
+        assertEquals(null, mapper.map(RawKeyEvent(30, KeyAction.PRESS, 1_000_000_000L)))
+        assertEquals(null, mapper.map(RawKeyEvent(30, KeyAction.LONG_PRESS, 1_050_000_000L)))
+
+        // RELEASE fires UP once; an immediate CLICK 5 ms later for the same tap is debounced
+        assertEquals(DashAction.UP, mapper.map(RawKeyEvent(30, KeyAction.RELEASE, 1_100_000_000L)))
+        assertEquals(null, mapper.map(RawKeyEvent(30, KeyAction.CLICK, 1_105_000_000L)))
+
+        // After debounce window, next tap fires cleanly; all 4 H2 SX codes map accurately
+        assertEquals(DashAction.DOWN, mapper.map(RawKeyEvent(31, KeyAction.RELEASE, 1_110_000_000L)))
+        assertEquals(DashAction.OK, mapper.map(RawKeyEvent(12, KeyAction.RELEASE, 1_120_000_000L)))
+        assertEquals(DashAction.BACK, mapper.map(RawKeyEvent(14, KeyAction.RELEASE, 1_130_000_000L)))
+        assertEquals(DashAction.UP, mapper.map(RawKeyEvent(30, KeyAction.RELEASE, 1_300_000_000L)))
     }
 }

@@ -433,10 +433,7 @@ class MapLibreOffscreenLayer(
             targetLoc
         }
 
-        val targetZoom = OfflineStyleLoader.autoZoomFor(
-            speedKmh = effectiveSpeedKmh(state, targetLoc),
-            distanceToTurnMeters = state.nav.currentManeuver?.distanceMeters,
-        )
+        val targetZoom = resolveTargetZoom(state, targetLoc, nowMs)
         val targetBearing = targetLoc.bearingDeg.toDouble()
 
         if (glideLat.isNaN() || GeoPoint(glideLat, glideLon).distanceMetersTo(extrapLoc) > 250.0) {
@@ -447,7 +444,9 @@ class MapLibreOffscreenLayer(
         } else {
             val posAlpha = 1.0 - exp(-dtFrameSec * 8.5)
             val brgAlpha = 1.0 - exp(-dtFrameSec * 6.5)
-            val zoomAlpha = 1.0 - exp(-dtFrameSec * 4.5)
+            val manualZoomActive = state.mapZoomOffset != 0f && nowMs < state.mapZoomOverrideUntilMs
+            val zoomRate = if (manualZoomActive) 10.0 else 4.5
+            val zoomAlpha = 1.0 - exp(-dtFrameSec * zoomRate)
             glideLat += (extrapLoc.lat - glideLat) * posAlpha
             glideLon += (extrapLoc.lon - glideLon) * posAlpha
             glideBearing = lerpAngleDeg(glideBearing, targetBearing, alpha = brgAlpha)
@@ -764,12 +763,22 @@ class MapLibreOffscreenLayer(
         }
     }
 
-    private fun buildCameraPosition(state: RideState, height: Int): CameraPosition {
-        val loc = resolveRiderLocation(state)
-        val zoom = OfflineStyleLoader.autoZoomFor(
+    private fun resolveTargetZoom(state: RideState, loc: GeoPoint, nowMs: Long = System.currentTimeMillis()): Double {
+        val baseAuto = OfflineStyleLoader.autoZoomFor(
             speedKmh = effectiveSpeedKmh(state, loc),
             distanceToTurnMeters = state.nav.currentManeuver?.distanceMeters,
         )
+        val offset = if (state.mapZoomOffset != 0f && nowMs < state.mapZoomOverrideUntilMs) {
+            state.mapZoomOffset.toDouble()
+        } else {
+            0.0
+        }
+        return (baseAuto + offset).coerceIn(10.5, 18.5)
+    }
+
+    private fun buildCameraPosition(state: RideState, height: Int): CameraPosition {
+        val loc = resolveRiderLocation(state)
+        val zoom = resolveTargetZoom(state, loc)
         return buildPaddedCamera(
             lat = loc.lat,
             lon = loc.lon,

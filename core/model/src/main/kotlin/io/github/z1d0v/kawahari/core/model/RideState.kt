@@ -20,5 +20,7 @@ data class RideState(
     val chromeMode: DashChromeMode = DashChromeMode.VIEWPORT_NO_CHROME,
     val showTelemetry: Boolean = true,
     val voiceMuted: Boolean = false,
+    val mapZoomOffset: Float = 0f,
+    val mapZoomOverrideUntilMs: Long = 0L,
     val clockEpochMs: Long = 0L,
 )

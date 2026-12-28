@@ -20,6 +20,7 @@ sealed interface InputSideEffect {
     data object OpenFuelStops : InputSideEffect
     data class AddFuelStop(val index: Int) : InputSideEffect
     data object SkipNextWaypoint : InputSideEffect
+    data object EndRoute : InputSideEffect
     data object ToggleVoiceMuted : InputSideEffect
     data object CycleDashTheme : InputSideEffect
 }
@@ -31,10 +32,17 @@ data class InputTransition(
 )
 
 /**
- * Pure handlebar input state machine.
- * Matches Kawasaki H2 SX menu ergonomics: non-wrapping lists, shallow screens,
- * instant state flips (no animation frames), 1-click Quick Actions / Fuel Pit-Stops during guidance,
- * and double-Back debouncing.
+ * Pure handlebar input state machine for the Kawasaki Ninja H2 SX SE.
+ *
+ * Glove-first layout (works 100% with UP / DOWN / SELECT, plus BACK as instant escape):
+ *  - On the map ([DashScreen.GUIDANCE]):
+ *      UP     -> Zoom in (+0.75 level, temporary 20 s auto-zoom override)
+ *      DOWN   -> Zoom out (-0.75 level, temporary 20 s auto-zoom override)
+ *      SELECT -> Dismiss active hazard alert, otherwise open Quick Menu
+ *      BACK   -> Reset to Auto-Zoom if manually zoomed, else repeat last voice cue
+ *  - Inside menus:
+ *      UP / DOWN move highlight (non-wrapping); SELECT activates; BACK (or final "Back to map"
+ *      row) returns immediately to the map.
  */
 class InputController(
     private val backDebounceMs: Long = 350L,
@@ -52,7 +60,7 @@ class InputController(
         return when (state.menu.screen) {
             DashScreen.READY -> handleReady(state, action)
             DashScreen.QUICK_LOOP -> handleQuickLoop(state, action)
-            DashScreen.GUIDANCE -> handleGuidance(state, action)
+            DashScreen.GUIDANCE -> handleGuidance(state, action, nowMs)
             DashScreen.QUICK_ACTIONS -> handleQuickActions(state, action)
             DashScreen.FUEL_STOPS -> handleFuelStops(state, action)
             DashScreen.ARRIVAL -> handleArrival(state, action)
@@ -94,7 +102,10 @@ class InputController(
                     DirtyFlags.MENU,
                 )
             }
-            DashAction.BACK -> InputTransition(state.copy(menu = menu), DirtyFlags.NONE)
+            DashAction.BACK -> InputTransition(
+                state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0)),
+                DirtyFlags.ALL,
+            )
         }
     }
 
@@ -129,52 +140,81 @@ class InputController(
                 val next = (menu.focusedIndex + 1).coerceAtMost(maxIdx)
                 InputTransition(state.copy(menu = menu.copy(focusedIndex = next)), if (next != menu.focusedIndex) DirtyFlags.MENU else DirtyFlags.NONE)
             }
-            DashAction.OK -> if (row == QuickLoopRow.START) {
-                InputTransition(
+            DashAction.OK -> when (row) {
+                QuickLoopRow.START -> InputTransition(
                     state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0, editingRow = false)),
                     DirtyFlags.ALL,
                     InputSideEffect.StartQuickLoop,
                 )
-            } else {
-                InputTransition(state.copy(menu = menu.copy(editingRow = true)), DirtyFlags.MENU)
+                QuickLoopRow.BACK -> InputTransition(
+                    state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0, editingRow = false)),
+                    DirtyFlags.ALL,
+                )
+                else -> InputTransition(state.copy(menu = menu.copy(editingRow = true)), DirtyFlags.MENU)
             }
             DashAction.BACK -> InputTransition(
-                state.copy(menu = menu.copy(screen = DashScreen.READY, focusedIndex = ReadyMenuItem.QUICK_LOOP.ordinal, editingRow = false)),
-                DirtyFlags.MENU,
+                state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0, editingRow = false)),
+                DirtyFlags.ALL,
             )
         }
     }
 
-    private fun handleGuidance(state: RideState, action: DashAction): InputTransition = when (action) {
-        DashAction.OK -> {
-            val alert = state.nav.activeAlert
-            if (alert != null && !alert.dismissed) {
+    private fun handleGuidance(state: RideState, action: DashAction, nowMs: Long): InputTransition {
+        val currentOffset = if (nowMs < state.mapZoomOverrideUntilMs) state.mapZoomOffset else 0f
+        return when (action) {
+            DashAction.UP -> {
+                val nextOffset = (currentOffset + ZOOM_STEP).coerceIn(MIN_ZOOM_OFFSET, MAX_ZOOM_OFFSET)
                 InputTransition(
-                    state.copy(nav = state.nav.copy(activeAlert = alert.copy(dismissed = true))),
-                    DirtyFlags.HUD,
+                    state.copy(
+                        mapZoomOffset = nextOffset,
+                        mapZoomOverrideUntilMs = nowMs + ZOOM_OVERRIDE_HOLD_MS,
+                        clockEpochMs = nowMs,
+                    ),
+                    DirtyFlags.MAP or DirtyFlags.HUD,
                 )
-            } else {
-                InputTransition(state, DirtyFlags.NONE, InputSideEffect.RepeatLastVoiceCue)
+            }
+            DashAction.DOWN -> {
+                val nextOffset = (currentOffset - ZOOM_STEP).coerceIn(MIN_ZOOM_OFFSET, MAX_ZOOM_OFFSET)
+                InputTransition(
+                    state.copy(
+                        mapZoomOffset = nextOffset,
+                        mapZoomOverrideUntilMs = nowMs + ZOOM_OVERRIDE_HOLD_MS,
+                        clockEpochMs = nowMs,
+                    ),
+                    DirtyFlags.MAP or DirtyFlags.HUD,
+                )
+            }
+            DashAction.OK -> {
+                val alert = state.nav.activeAlert
+                if (alert != null && !alert.dismissed) {
+                    InputTransition(
+                        state.copy(nav = state.nav.copy(activeAlert = alert.copy(dismissed = true))),
+                        DirtyFlags.HUD,
+                    )
+                } else {
+                    InputTransition(
+                        state.copy(menu = state.menu.copy(screen = DashScreen.QUICK_ACTIONS, focusedIndex = 0)),
+                        DirtyFlags.MENU,
+                    )
+                }
+            }
+            DashAction.BACK -> {
+                if (currentOffset != 0f) {
+                    InputTransition(
+                        state.copy(mapZoomOffset = 0f, mapZoomOverrideUntilMs = 0L, clockEpochMs = nowMs),
+                        DirtyFlags.MAP or DirtyFlags.HUD,
+                    )
+                } else {
+                    InputTransition(state, DirtyFlags.NONE, InputSideEffect.RepeatLastVoiceCue)
+                }
             }
         }
-        DashAction.UP -> InputTransition(
-            state.copy(menu = state.menu.copy(screen = DashScreen.QUICK_ACTIONS, focusedIndex = 0)),
-            DirtyFlags.MENU,
-        )
-        DashAction.DOWN -> InputTransition(
-            state.copy(menu = state.menu.copy(screen = DashScreen.FUEL_STOPS, focusedIndex = 0)),
-            DirtyFlags.MENU,
-            InputSideEffect.OpenFuelStops,
-        )
-        DashAction.BACK -> InputTransition(
-            state.copy(menu = state.menu.copy(screen = DashScreen.READY, focusedIndex = 0, autoResumeCountdownSec = null)),
-            DirtyFlags.MENU,
-        )
     }
 
     private fun handleQuickActions(state: RideState, action: DashAction): InputTransition {
         val menu = state.menu
-        val maxIdx = QuickActionItem.entries.lastIndex
+        val visibleItems = QuickActionItem.visibleFor(state)
+        val maxIdx = visibleItems.lastIndex.coerceAtLeast(0)
         return when (action) {
             DashAction.UP -> {
                 val next = (menu.focusedIndex - 1).coerceAtLeast(0)
@@ -184,31 +224,49 @@ class InputController(
                 val next = (menu.focusedIndex + 1).coerceAtMost(maxIdx)
                 InputTransition(state.copy(menu = menu.copy(focusedIndex = next)), if (next != menu.focusedIndex) DirtyFlags.MENU else DirtyFlags.NONE)
             }
-            DashAction.OK -> when (QuickActionItem.entries[menu.focusedIndex.coerceIn(0, maxIdx)]) {
-                QuickActionItem.DETOUR_2KM -> InputTransition(
-                    state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0)),
-                    DirtyFlags.ALL,
-                    InputSideEffect.Detour2Km,
-                )
-                QuickActionItem.NEXT_FUEL -> InputTransition(
-                    state.copy(menu = menu.copy(screen = DashScreen.FUEL_STOPS, focusedIndex = 0)),
-                    DirtyFlags.MENU,
-                    InputSideEffect.OpenFuelStops,
-                )
-                QuickActionItem.SKIP_WAYPOINT -> InputTransition(
-                    state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0)),
-                    DirtyFlags.ALL,
-                    InputSideEffect.SkipNextWaypoint,
+            DashAction.OK -> when (visibleItems[menu.focusedIndex.coerceIn(0, maxIdx)]) {
+                QuickActionItem.CYCLE_THEME -> InputTransition(
+                    state,
+                    DirtyFlags.MENU or DirtyFlags.THEME,
+                    InputSideEffect.CycleDashTheme,
                 )
                 QuickActionItem.TOGGLE_VOICE -> InputTransition(
                     state,
                     DirtyFlags.MENU,
                     InputSideEffect.ToggleVoiceMuted,
                 )
-                QuickActionItem.CYCLE_THEME -> InputTransition(
-                    state,
-                    DirtyFlags.MENU or DirtyFlags.THEME,
-                    InputSideEffect.CycleDashTheme,
+                QuickActionItem.NEXT_FUEL -> InputTransition(
+                    state.copy(menu = menu.copy(screen = DashScreen.FUEL_STOPS, focusedIndex = 0)),
+                    DirtyFlags.MENU,
+                    InputSideEffect.OpenFuelStops,
+                )
+                QuickActionItem.DETOUR_2KM -> InputTransition(
+                    state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0)),
+                    DirtyFlags.ALL,
+                    InputSideEffect.Detour2Km,
+                )
+                QuickActionItem.SKIP_WAYPOINT -> InputTransition(
+                    state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0)),
+                    DirtyFlags.ALL,
+                    InputSideEffect.SkipNextWaypoint,
+                )
+                QuickActionItem.END_ROUTE -> InputTransition(
+                    state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0)),
+                    DirtyFlags.ALL,
+                    InputSideEffect.EndRoute,
+                )
+                QuickActionItem.ROUTE_HOME -> InputTransition(
+                    state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0)),
+                    DirtyFlags.ALL,
+                    InputSideEffect.StartHomeRoute,
+                )
+                QuickActionItem.QUICK_LOOP -> InputTransition(
+                    state.copy(menu = menu.copy(screen = DashScreen.QUICK_LOOP, focusedIndex = 0, editingRow = false)),
+                    DirtyFlags.MENU,
+                )
+                QuickActionItem.BACK_TO_MAP -> InputTransition(
+                    state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0)),
+                    DirtyFlags.ALL,
                 )
             }
             DashAction.BACK -> InputTransition(
@@ -220,7 +278,9 @@ class InputController(
 
     private fun handleFuelStops(state: RideState, action: DashAction): InputTransition {
         val menu = state.menu
-        val maxIdx = (state.nav.nearbyFuelStops.size - 1).coerceAtLeast(0)
+        val stopsCount = state.nav.nearbyFuelStops.size.coerceAtMost(5)
+        // Last row is always "Back to map" so the rider can exit with SELECT alone
+        val maxIdx = stopsCount
         return when (action) {
             DashAction.UP -> {
                 val next = (menu.focusedIndex - 1).coerceAtLeast(0)
@@ -231,13 +291,13 @@ class InputController(
                 InputTransition(state.copy(menu = menu.copy(focusedIndex = next)), if (next != menu.focusedIndex) DirtyFlags.MENU else DirtyFlags.NONE)
             }
             DashAction.OK -> {
-                if (state.nav.nearbyFuelStops.isEmpty()) {
+                val idx = menu.focusedIndex.coerceIn(0, maxIdx)
+                if (stopsCount == 0 || idx >= stopsCount) {
                     InputTransition(
                         state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0)),
                         DirtyFlags.ALL,
                     )
                 } else {
-                    val idx = menu.focusedIndex.coerceIn(0, maxIdx)
                     InputTransition(
                         state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0)),
                         DirtyFlags.ALL,
@@ -266,13 +326,13 @@ class InputController(
             }
             DashAction.OK -> when (ArrivalMenuItem.entries[menu.focusedIndex.coerceIn(0, maxIdx)]) {
                 ArrivalMenuItem.SAVE_RIDE -> InputTransition(
-                    state.copy(menu = menu.copy(screen = DashScreen.READY, focusedIndex = 0)),
-                    DirtyFlags.MENU,
+                    state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0)),
+                    DirtyFlags.ALL,
                     InputSideEffect.SaveRide,
                 )
                 ArrivalMenuItem.PARK_HERE -> InputTransition(
-                    state.copy(menu = menu.copy(screen = DashScreen.READY, focusedIndex = 0)),
-                    DirtyFlags.MENU,
+                    state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0)),
+                    DirtyFlags.ALL,
                     InputSideEffect.SaveParkingLocation,
                 )
                 ArrivalMenuItem.HOME -> InputTransition(
@@ -280,10 +340,14 @@ class InputController(
                     DirtyFlags.ALL,
                     InputSideEffect.StartHomeRoute,
                 )
+                ArrivalMenuItem.BACK_TO_MAP -> InputTransition(
+                    state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0)),
+                    DirtyFlags.ALL,
+                )
             }
             DashAction.BACK -> InputTransition(
-                state.copy(menu = menu.copy(screen = DashScreen.READY, focusedIndex = 0)),
-                DirtyFlags.MENU,
+                state.copy(menu = menu.copy(screen = DashScreen.GUIDANCE, focusedIndex = 0)),
+                DirtyFlags.ALL,
             )
         }
     }
@@ -295,8 +359,9 @@ class InputController(
     ) = when (row) {
         QuickLoopRow.LENGTH -> cfg.copy(distanceKm = (cfg.distanceKm + delta * 20).coerceIn(40, 300))
         QuickLoopRow.CURVINESS -> {
-            val profiles = RouteProfile.entries
-            val next = (profiles.indexOf(cfg.profile) + delta).coerceIn(0, profiles.lastIndex)
+            val profiles = RouteProfile.entries.filter { !it.isWalking }
+            val idx = profiles.indexOf(cfg.profile).coerceAtLeast(0)
+            val next = (idx + delta).coerceIn(0, profiles.lastIndex)
             cfg.copy(profile = profiles[next])
         }
         QuickLoopRow.HEADING -> {
@@ -305,6 +370,13 @@ class InputController(
             cfg.copy(headingLabel = headings[next])
         }
         QuickLoopRow.AVOID -> cfg.copy(avoidMotorways = !cfg.avoidMotorways)
-        QuickLoopRow.START -> cfg
+        QuickLoopRow.START, QuickLoopRow.BACK -> cfg
+    }
+
+    companion object {
+        const val ZOOM_STEP = 0.75f
+        const val MIN_ZOOM_OFFSET = -3.75f
+        const val MAX_ZOOM_OFFSET = 2.25f
+        const val ZOOM_OVERRIDE_HOLD_MS = 20_000L
     }
 }

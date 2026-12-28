@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.10.10] - 2026-12-28
+
+### Improved
+
+- **Glove-first H2 SX handlebar controls (`InputController`, `MapLibreOffscreenLayer`, `DashCanvasRenderer`, `MenuState`, `RideController`):**
+  - **On the map:** `UP` zooms in and `DOWN` zooms out (`±0.75` levels with a compact `ZOOM ±N` HUD badge, smoothly returning to speed-based Auto-Zoom after 20 s); `SELECT` dismisses an active hazard alert or opens the **Quick Menu**; `BACK` snaps back to Auto-Zoom or repeats the last voice cue without leaving the map.
+  - **Context-aware Quick Menu (works with 3 keys alone):** `Map theme` (`Solar / Day / Night / Sun`), `Voice guidance`, `Next fuel`, `Detour +2 km` + `Skip waypoint` / `End route` (while navigating) or `Route home` + `Quick loop` (while free-riding), plus a dedicated `Back to map` row at the bottom of every menu so riders are never trapped even without a hardware `BACK` key.
+- **Clean switchgear decoding & key diagnostics (`InputMapper`, `DashTcpClient`):** fire strictly on `RELEASE`/`CLICK` (ignoring `PRESS` and firmware-owned `LONG_PRESS`) with 110 ms per-action bounce protection, support Bosch mySPIN focus-control fallback codes, and log raw key events to Cockpit's Connection Log.
+
 ## [0.10.9] - 2026-12-28
 
 ### Fixed

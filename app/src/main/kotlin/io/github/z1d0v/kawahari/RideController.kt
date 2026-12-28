@@ -5,6 +5,7 @@ import io.github.z1d0v.kawahari.core.model.BikeRidingSetup
 import io.github.z1d0v.kawahari.core.model.BikeTelemetry
 import io.github.z1d0v.kawahari.core.model.DashAction
 import io.github.z1d0v.kawahari.core.model.DashChromeMode
+import io.github.z1d0v.kawahari.core.model.DashFavorite
 import io.github.z1d0v.kawahari.core.model.DashScreen
 import io.github.z1d0v.kawahari.core.model.DashThemeMode
 import io.github.z1d0v.kawahari.core.model.DirtyFlags
@@ -210,6 +211,15 @@ class RideController(
                 }
             }
         }
+        // Keep TFT handlebar Favorites menu (Home, Work, starred places) live in RideState
+        scope.launch {
+            placesStore.memory.collect { mem ->
+                val dashFavs = buildDashFavorites(mem)
+                updateState(if (_state.value.menu.screen == DashScreen.FAVORITES || _state.value.menu.screen == DashScreen.QUICK_ACTIONS) DirtyFlags.MENU else DirtyFlags.NONE) {
+                    it.copy(nav = it.nav.copy(favoriteDestinations = dashFavs))
+                }
+            }
+        }
     }
 
     fun updatePreferences(transform: (RiderPreferences) -> RiderPreferences) {
@@ -276,7 +286,7 @@ class RideController(
         }
         when (val fx = transition.sideEffect) {
             InputSideEffect.RepeatLastVoiceCue -> voiceGuidance.repeatLast()
-            InputSideEffect.StartHomeRoute -> triggerHomeRoute()
+            is InputSideEffect.SelectFavorite -> triggerFavoriteRoute(fx.index)
             InputSideEffect.StartQuickLoop -> triggerQuickLoopFromMenu()
             InputSideEffect.SaveRide -> {
                 rideRecorder.finishAndSave(_state.value.nav.activeRoute?.title)
@@ -295,6 +305,7 @@ class RideController(
             InputSideEffect.CycleDashTheme -> cycleThemeMode()
             null -> Unit
         }
+        syncLauncherHomeState(_state.value)
         if (transition.dirtyFlags != DirtyFlags.NONE) {
             framePipeline.submitState(_state.value, transition.dirtyFlags, keyRxNs)
         }
@@ -318,28 +329,51 @@ class RideController(
         }
     }
 
-    private fun triggerHomeRoute() {
-        val home = placesStore.memory.value.home
-        if (home == null) {
-            voiceGuidance.speak("Home address not set")
+    private fun triggerFavoriteRoute(index: Int) {
+        val fav = _state.value.nav.favoriteDestinations.getOrNull(index)
+        if (fav == null) {
+            voiceGuidance.speak("No favorite selected")
             return
         }
         val origin = gnssLocation.location.value ?: _state.value.nav.currentLocation ?: return
         val prefsNow = _prefs.value
+        val profile = _state.value.nav.activeRoute?.profile?.takeIf { !it.isWalking } ?: RouteProfile.FASTEST
+        voiceGuidance.speak("Routing to ${fav.name}")
         scope.launch {
             runCatching {
                 val bm = offlineRouter.computeRoute(
                     origin = origin,
-                    destination = home.location,
+                    destination = fav.location,
                     options = RouteOptions(
-                        profile = RouteProfile.FASTEST,
+                        profile = profile,
                         avoidMotorways = prefsNow.avoidMotorways,
                         avoidUnpaved = prefsNow.avoidUnpaved,
                     ),
                 )
-                applyPlannedRoute(bm.route.copy(title = "Home"), persist = true)
+                applyPlannedRoute(bm.route.copy(title = fav.name), persist = true)
+            }.onFailure {
+                voiceGuidance.speak("Could not compute route to ${fav.name}")
             }
         }
+    }
+
+    private fun buildDashFavorites(mem: io.github.z1d0v.kawahari.service.PlacesMemory): List<DashFavorite> = buildList {
+        mem.home?.let { h ->
+            add(DashFavorite(id = "home", name = "Home", tag = h.subtitle.ifBlank { "Home" }, location = h.location))
+        }
+        mem.work?.let { w ->
+            add(DashFavorite(id = "work", name = "Work", tag = w.subtitle.ifBlank { "Work" }, location = w.location))
+        }
+        mem.favorites.forEach { f ->
+            add(DashFavorite(id = f.id, name = f.name, tag = f.subtitle.ifBlank { "Favorite" }, location = f.location))
+        }
+    }
+
+    private fun syncLauncherHomeState(state: RideState) {
+        val hasAlert = state.nav.activeAlert != null && !state.nav.activeAlert!!.dismissed
+        val hasManualZoom = state.mapZoomOffset != 0f && System.currentTimeMillis() < state.mapZoomOverrideUntilMs
+        val isHome = state.menu.screen == DashScreen.GUIDANCE && !hasAlert && !hasManualZoom
+        dashLink.setLauncherHomeShowing(isHome)
     }
 
     private fun addFuelStopAtIndex(index: Int) {
@@ -685,6 +719,7 @@ class RideController(
     private fun updateState(dirtyFlags: Int, transform: (RideState) -> RideState) {
         val next = transform(_state.value)
         _state.value = next
+        syncLauncherHomeState(next)
         if (dirtyFlags != DirtyFlags.NONE) {
             framePipeline.submitState(next, dirtyFlags)
         }
@@ -712,6 +747,7 @@ class RideController(
                 },
                 remainingDistanceMeters = savedPlan?.totalDistanceMeters ?: 0,
                 etaEpochMs = savedPlan?.let { now + it.estimatedDurationSec * 1000L },
+                favoriteDestinations = buildDashFavorites(placesStore.memory.value),
             ),
             menu = MenuState(screen = DashScreen.GUIDANCE, focusedIndex = 0),
             themeMode = DashThemeMode.AUTO_SOLAR,

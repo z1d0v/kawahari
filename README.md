@@ -27,7 +27,7 @@ Kawahari is built around three goals:
 | **Share Pins from Google Maps / Waze** | ✅ | ❌ | ✅ |
 | **Zero Ads, Zero Tracking, Open Source** | ✅ | ❌ | ❌ |
 
-> **Unofficial & ECU Read-Only Safe:** Kawahari is an independent open-source project, not affiliated with or endorsed by Kawasaki or Bosch. Powertrain, riding-mode, and KECS suspension write opcodes (`0x00060000`) **do not exist anywhere in the codebase** (enforced by CI unit tests), optional clock/date sync (`0x000D0000`) is off by default and strictly stationary + field-validated, and your bike's VIN is never stored, logged, or transmitted.
+> **Unofficial & ECU Read-Only Safe:** Kawahari is an independent open-source project, not affiliated with or endorsed by Kawasaki or Bosch. Powertrain, riding-mode, and KECS suspension write opcodes (`0x00060000`) **do not exist anywhere in the codebase** (enforced by CI unit tests), automatic clock/date sync (`0x000D0000`, toggleable in Settings) is strictly stationary + field-validated, and your bike's VIN is never stored, logged, or transmitted.
 
 ---
 
@@ -50,11 +50,11 @@ Kawahari is built around three goals:
 ## Features
 
 - **Locked-Pocket H2 SX Dash Mirroring:** Direct Bosch mySPIN `2.0.9` link (Bluetooth RFCOMM → Wi-Fi Direct → TCP) owned by a wake-locked foreground service with automatic Bluetooth ignition wake.
-- **Offline Curvy Motorcycle Routing:** Embedded BRouter engine with 3 motorcycle profiles (**Fastest**, **Curvy**, **Extra Curvy**), 80 km curvy loops, SRTM elevation & twistiness sparklines, and seamless cross-border European tile merging.
+- **Offline Curvy Motorcycle Routing:** Embedded BRouter engine with 3 motorcycle profiles (**Fastest**, **Curvy**, **Extra Curvy**), 80 km curvy loops, SRTM elevation & twistiness sparklines, and worldwide `5°×5°` `.rd5` offline sector downloads with seamless cross-border tile merging.
 - **Map-First Phone UI (Light / Dark / System):** Live GPS pointer, Center-on-Me, `+`/`−` zoom, auto-appearing compass, map-tap place preview cards, multilingual OpenStreetMap live + offline search (English & local names), Quick Categories (`Fuel`, `Viewpoints`, `Cafés`, `Parking`, `Food`), Home/Work/Favorites, Recent Picks, and toggleable business POIs.
 - **GPX, Share-to-Kawahari & Multi-Waypoint Shaping:** Import `.gpx` routes from Kurviger, Calimoto, or WhatsApp, share Google Maps / `geo:` pins straight into Kawahari, shape via-points on the map, and bookmark favorite rides.
 - **Rally Pace-Notes, Speed Cameras & Fuel Guardian:** Real-time hairpin & sharp-bend curve warnings on the TFT dash, directional OSM speed-camera alerts, H2 SX 19 L tank range monitoring, and 1-click handlebar pit-stop routing.
-- **Glove-Friendly Handlebar Controls & Helmet Intercom:** Left-bar quick actions (`Detour +2 km`, `Fuel along route`, `Skip waypoint`, `Voice mute`, `Dash theme`), live Bluetooth intercom audio output selector (`Auto` / `Helmet BT` / `Speaker` / `Muted`), and a 300 ms silent lead-in so Cardo/Sena never clips the first word.
+- **Glove-Friendly Handlebar Controls & Helmet Intercom:** `▲`/`▼` live map zoom on the `60 fps` TFT dash, `SELECT` Quick Menu (`Favorites` including Home & Work, `Next fuel`, `Detour +2 km` / `Quick loop`, `Skip waypoint`, `Map theme`, `Voice guidance`, `End route`) with wrap-around navigation and `↩` Back support, live Bluetooth intercom audio output selector (`Auto` / `Helmet BT` / `Speaker` / `Muted`), and a 300 ms silent lead-in so Cardo/Sena never clips the first word.
 - **Standalone Phone Live Ride View & High-Precision Ride Recorder:** Full-screen 3D heading-up phone navigation mode, plus optional auto-recording (`> 10 km/h`) with lean-angle/speed mini-map summaries, optional uncompressed CSV/GPX telemetry logs, and automatic 500 m home privacy trim on GPX export.
 - **Persisted Mode, Powertrain, KECS & Bike Info (Zero VIN):** Displays and retains the last synced Riding Mode (`Sport`/`Road`/`Rain`/`Rider`), Power, KTRC, KQS, KEBC, KECS electronic suspension/preload/damping, odometer, dash clock, shift lamp, TPMS tyre pressures, service reminders, battery voltage, coolant/boost temp, and ECU fault codes even when the bike is off — plus an optional stationary-only **Auto-Sync Bike Clock & Date** toggle.
 
@@ -85,7 +85,7 @@ adb install -r kawahari-*.apk
 
 ### Offline Map Packs (100% Zero-Signal Navigation)
 
-- **Quick In-App Routing:** Open **Settings → Offline Maps** and tap your GPS-detected country (or any European region) to download BRouter curvy routing tiles immediately.
+- **Quick In-App Routing:** Open **Settings → Offline Maps** and tap your GPS-detected country or any global region to download BRouter curvy routing tiles immediately.
 - **Full Pack (Offline Vector Map + 1M+ Places + Speed Cameras):** Build a matched pack on your PC with `tools/map-pipeline/build_pack.py` and push over USB or Wi-Fi:
 
 ```bash

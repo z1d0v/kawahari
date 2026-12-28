@@ -98,6 +98,13 @@ data class FuelStop(
     val detourMeters: Int,
 )
 
+data class DashFavorite(
+    val id: String,
+    val name: String,
+    val tag: String,
+    val location: GeoPoint,
+)
+
 data class RouteStep(
     val type: ManeuverType,
     val distanceFromStartMeters: Int,
@@ -126,6 +133,7 @@ data class NavState(
     val activeAlert: ActiveAlert? = null,
     val upcomingCurve: CurveWarning? = null,
     val nearbyFuelStops: List<FuelStop> = emptyList(),
+    val favoriteDestinations: List<DashFavorite> = emptyList(),
     val lowFuelAlertKm: Int? = null,
     val speedLimitKmh: Int? = null,
     val remainingDistanceMeters: Int = 0,

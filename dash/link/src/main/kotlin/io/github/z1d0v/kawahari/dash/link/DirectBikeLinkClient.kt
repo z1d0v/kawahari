@@ -324,6 +324,10 @@ class DirectBikeLinkClient(
         tcpClient.updateAutoSyncBikeClock(enabled) { msg -> appendDiag(msg) }
     }
 
+    fun setLauncherHomeShowing(isHome: Boolean) {
+        tcpClient.setLauncherHomeShowing(isHome)
+    }
+
     fun logDiagnostic(line: String) = appendDiag(line)
 
     private fun stopAllLocked() {

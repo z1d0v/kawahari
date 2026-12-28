@@ -79,6 +79,9 @@ class DashTcpClient : DashLinkClient {
     private var lastScreenId: Int = 0
 
     @Volatile
+    private var lastSentLauncherState: Int = -1
+
+    @Volatile
     private var autoSyncBikeClock: Boolean = true
 
     @Volatile
@@ -179,6 +182,7 @@ class DashTcpClient : DashLinkClient {
         dashInit = null
         compression = DashProtocol.COMPRESSION_JPEG
         lastScreenId = 0
+        lastSentLauncherState = -1
         oemStarted.set(false)
         clockSyncDoneThisSession.set(false)
         clockSyncInProgress.set(false)
@@ -408,11 +412,34 @@ class DashTcpClient : DashLinkClient {
         val localSec = (nowMs + TimeZone.getDefault().getOffset(nowMs)) / 1000L
         sendPacketLocked(out, DashProtocol.MSG_SERVER_CUSTOM_DATA, DashProtocol.encodeTimeCustomData(DashProtocol.TIME_UTC, utcSec))
         sendPacketLocked(out, DashProtocol.MSG_SERVER_CUSTOM_DATA, DashProtocol.encodeTimeCustomData(DashProtocol.TIME_LOCAL, localSec))
+        lastSentLauncherState = DashProtocol.LAUNCHER_VISIBLE_FIRST
         sendPacketLocked(
             out,
             DashProtocol.MSG_SERVER_STATE,
             DashProtocol.encodeServerState(DashProtocol.SERVER_STATE_LAUNCHER_APP, DashProtocol.LAUNCHER_VISIBLE_FIRST, 0),
         )
+    }
+
+    /**
+     * Tells the H2 SX dash whether Kawahari is currently showing its top-level map ("home") or a
+     * submenu / temporary overlay. On the home screen (`LAUNCHER_VISIBLE_FIRST = 1`), the bike's
+     * firmware intercepts the physical Back (`↩`) switch to exit SPIN back to the Kawasaki gauges;
+     * on sub-pages (`LAUNCHER_VISIBLE_OTHER = 2`), the bike forwards Back (`keyCode = 14`) to us.
+     */
+    fun setLauncherHomeShowing(isHome: Boolean) {
+        val target = if (isHome) DashProtocol.LAUNCHER_VISIBLE_FIRST else DashProtocol.LAUNCHER_VISIBLE_OTHER
+        if (target == lastSentLauncherState) return
+        val out = outputStream ?: return
+        lastSentLauncherState = target
+        scope.launch {
+            runCatching {
+                sendPacketLocked(
+                    out,
+                    DashProtocol.MSG_SERVER_STATE,
+                    DashProtocol.encodeServerState(DashProtocol.SERVER_STATE_LAUNCHER_APP, target, lastScreenId),
+                )
+            }
+        }
     }
 
     fun updateAutoSyncBikeClock(enabled: Boolean, onLog: (String) -> Unit = {}) {
@@ -641,9 +668,6 @@ class DashTcpClient : DashLinkClient {
             3 -> KeyAction.LONG_PRESS
             4 -> KeyAction.CLICK
             else -> return null
-        }
-        if (action == KeyAction.RELEASE || action == KeyAction.CLICK || action == KeyAction.LONG_PRESS) {
-            onLog("Key <- code=$keyCode action=${action.name.lowercase()}")
         }
         return RawKeyEvent(keyCode = keyCode, action = action, receivedAtNs = System.nanoTime())
     }

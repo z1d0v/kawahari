@@ -2,6 +2,7 @@ package io.github.z1d0v.kawahari.nav.engine
 
 import io.github.z1d0v.kawahari.core.model.ActiveAlert
 import io.github.z1d0v.kawahari.core.model.DashAction
+import io.github.z1d0v.kawahari.core.model.DashFavorite
 import io.github.z1d0v.kawahari.core.model.DashScreen
 import io.github.z1d0v.kawahari.core.model.DirtyFlags
 import io.github.z1d0v.kawahari.core.model.GeoPoint
@@ -19,18 +20,20 @@ import org.junit.Test
 class InputControllerTest {
 
     @Test
-    fun `ready menu does not wrap at top or bottom`() {
+    fun `menus rotate smoothly from first to last and last to first`() {
         val controller = InputController()
-        var state = RideState(menu = MenuState(screen = DashScreen.READY, focusedIndex = 0))
+        val state = RideState(menu = MenuState(screen = DashScreen.QUICK_ACTIONS, focusedIndex = 0))
+        val items = QuickActionItem.visibleFor(state)
 
-        val upAtTop = controller.onAction(state, DashAction.UP, 1000L)
-        assertEquals(0, upAtTop.newState.menu.focusedIndex)
-        assertEquals(DirtyFlags.NONE, upAtTop.dirtyFlags)
+        // UP from first item rotates straight to last ("Back to map")
+        val wrappedUp = controller.onAction(state, DashAction.UP, 1000L)
+        assertEquals(items.lastIndex, wrappedUp.newState.menu.focusedIndex)
+        assertEquals(DirtyFlags.MENU, wrappedUp.dirtyFlags)
 
-        repeat(10) { i ->
-            state = controller.onAction(state, DashAction.DOWN, 1100L + i * 100L).newState
-        }
-        assertEquals(3, state.menu.focusedIndex)
+        // DOWN from last item rotates back to first (0)
+        val wrappedDown = controller.onAction(wrappedUp.newState, DashAction.DOWN, 1100L)
+        assertEquals(0, wrappedDown.newState.menu.focusedIndex)
+        assertEquals(DirtyFlags.MENU, wrappedDown.dirtyFlags)
     }
 
     @Test
@@ -89,7 +92,38 @@ class InputControllerTest {
     }
 
     @Test
-    fun `quick menu adapts to active route vs free ride and always exits via select on last row`() {
+    fun `favorites menu lists home and starred places rotates and routes on select`() {
+        val controller = InputController()
+        val favs = listOf(
+            DashFavorite("home", "Home", "Home", GeoPoint(47.37, 8.54)),
+            DashFavorite("work", "Work", "Work", GeoPoint(47.39, 8.51)),
+            DashFavorite("fav-1", "Mountain Pass", "Scenic", GeoPoint(46.55, 8.34)),
+        )
+        val quickMenu = RideState(
+            menu = MenuState(screen = DashScreen.QUICK_ACTIONS, focusedIndex = 0),
+            nav = NavState(favoriteDestinations = favs),
+        )
+        assertEquals(QuickActionItem.FAVORITES, QuickActionItem.visibleFor(quickMenu).first())
+
+        // Selecting row 0 ("Favorites") opens DashScreen.FAVORITES
+        val openFavs = controller.onAction(quickMenu, DashAction.OK, 1000L)
+        assertEquals(DashScreen.FAVORITES, openFavs.newState.menu.screen)
+        assertEquals(0, openFavs.newState.menu.focusedIndex)
+
+        // UP from Home (0) wraps to "Back to map" (index 3)
+        val wrapToBack = controller.onAction(openFavs.newState, DashAction.UP, 1100L)
+        assertEquals(3, wrapToBack.newState.menu.focusedIndex)
+
+        // UP again highlights "Mountain Pass" (index 2); SELECT triggers SelectFavorite(2)
+        val onPass = controller.onAction(wrapToBack.newState, DashAction.UP, 1200L)
+        assertEquals(2, onPass.newState.menu.focusedIndex)
+        val routeToPass = controller.onAction(onPass.newState, DashAction.OK, 1300L)
+        assertEquals(DashScreen.GUIDANCE, routeToPass.newState.menu.screen)
+        assertEquals(InputSideEffect.SelectFavorite(2), routeToPass.sideEffect)
+    }
+
+    @Test
+    fun `quick menu works both while navigating and free riding and exits cleanly`() {
         val controller = InputController()
         val sampleRoute = PlannedRoute(
             id = "r1",
@@ -102,35 +136,40 @@ class InputControllerTest {
             estimatedDurationSec = 600,
         )
 
-        // Active route menu includes Detour + End route + Back to map
         val navState = RideState(
             menu = MenuState(screen = DashScreen.QUICK_ACTIONS, focusedIndex = 0),
             nav = NavState(activeRoute = sampleRoute),
         )
-        val navItems = QuickActionItem.visibleFor(navState)
-        assertTrue(QuickActionItem.CYCLE_THEME in navItems)
-        assertTrue(QuickActionItem.DETOUR_2KM in navItems)
-        assertTrue(QuickActionItem.END_ROUTE in navItems)
-        assertEquals(QuickActionItem.BACK_TO_MAP, navItems.last())
+        assertEquals(
+            listOf(
+                QuickActionItem.FAVORITES,
+                QuickActionItem.NEXT_FUEL,
+                QuickActionItem.DETOUR_2KM,
+                QuickActionItem.CYCLE_THEME,
+                QuickActionItem.TOGGLE_VOICE,
+                QuickActionItem.END_ROUTE,
+                QuickActionItem.BACK_TO_MAP,
+            ),
+            QuickActionItem.visibleFor(navState),
+        )
 
-        // Selecting theme stays in Quick Menu and fires CycleDashTheme
-        val themeClick = controller.onAction(navState, DashAction.OK, 1000L)
-        assertEquals(DashScreen.QUICK_ACTIONS, themeClick.newState.menu.screen)
-        assertEquals(InputSideEffect.CycleDashTheme, themeClick.sideEffect)
-
-        // Scrolling to bottom ("Back to map") and pressing SELECT returns cleanly to map
-        var s = navState
-        repeat(10) { i -> s = controller.onAction(s, DashAction.DOWN, 1200L + i * 50L).newState }
-        assertEquals(navItems.lastIndex, s.menu.focusedIndex)
-        val exited = controller.onAction(s, DashAction.OK, 2000L)
-        assertEquals(DashScreen.GUIDANCE, exited.newState.menu.screen)
-
-        // Free-ride menu offers Route home + Quick loop instead of Detour / End route
         val freeState = RideState(menu = MenuState(screen = DashScreen.QUICK_ACTIONS, focusedIndex = 0))
-        val freeItems = QuickActionItem.visibleFor(freeState)
-        assertTrue(QuickActionItem.ROUTE_HOME in freeItems)
-        assertTrue(QuickActionItem.QUICK_LOOP in freeItems)
-        assertEquals(QuickActionItem.BACK_TO_MAP, freeItems.last())
+        assertEquals(
+            listOf(
+                QuickActionItem.FAVORITES,
+                QuickActionItem.NEXT_FUEL,
+                QuickActionItem.QUICK_LOOP,
+                QuickActionItem.CYCLE_THEME,
+                QuickActionItem.TOGGLE_VOICE,
+                QuickActionItem.BACK_TO_MAP,
+            ),
+            QuickActionItem.visibleFor(freeState),
+        )
+
+        // 1 tap UP from row 0 wraps directly to "Back to map", then SELECT exits to map
+        val wrapped = controller.onAction(navState, DashAction.UP, 1000L)
+        val exited = controller.onAction(wrapped.newState, DashAction.OK, 1100L)
+        assertEquals(DashScreen.GUIDANCE, exited.newState.menu.screen)
     }
 
     @Test

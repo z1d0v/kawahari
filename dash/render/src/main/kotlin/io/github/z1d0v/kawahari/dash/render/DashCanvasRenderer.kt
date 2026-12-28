@@ -47,10 +47,14 @@ class DashCanvasRenderer(
         runCatching { Typeface.createFromAsset(it.assets, "fonts/barlow_condensed_semibold.ttf") }.getOrNull()
     } ?: Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
 
+    private val regularTypeface: Typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = boldTypeface }
     private val subTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = semiBoldTypeface }
+    private val menuTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = regularTypeface }
+    private val menuSubTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = regularTypeface }
 
     fun render(canvas: Canvas, state: RideState) {
         val palette = DashPalette.forTheme(state.resolvedTheme)
@@ -59,6 +63,7 @@ class DashCanvasRenderer(
             DashScreen.READY -> renderReadyMenu(canvas, state, palette)
             DashScreen.QUICK_LOOP -> renderQuickLoopMenu(canvas, state, palette)
             DashScreen.QUICK_ACTIONS -> renderQuickActionsMenu(canvas, state, palette)
+            DashScreen.FAVORITES -> renderFavoritesMenu(canvas, state, palette)
             DashScreen.FUEL_STOPS -> renderFuelStopsMenu(canvas, state, palette)
             DashScreen.ARRIVAL -> renderArrivalMenu(canvas, state, palette)
         }
@@ -544,7 +549,7 @@ class DashCanvasRenderer(
         val routeMeta = state.nav.activeRoute?.let { "${it.profile.label} • ${it.totalDistanceMeters / 1000} km" } ?: "No plan"
         val rows = listOf(
             routeTitle to routeMeta,
-            ReadyMenuItem.HOME.label to "Direct",
+            ReadyMenuItem.FAVORITES.label to favoritesSummary(state),
             ReadyMenuItem.QUICK_LOOP.label to "From here",
             ReadyMenuItem.FREE_RIDE.label to "No route",
         )
@@ -611,25 +616,34 @@ class DashCanvasRenderer(
         canvas.drawText(formatDistance(curve.distanceMeters), 702f, 69f, textPaint)
     }
 
+    private fun favoritesSummary(state: RideState): String {
+        val favs = state.nav.favoriteDestinations
+        if (favs.isEmpty()) return "None saved"
+        val hasHome = favs.any { it.id == "home" }
+        return if (hasHome && favs.size > 1) "Home & ${favs.size - 1} more"
+        else if (hasHome) "Home"
+        else "${favs.size} saved"
+    }
+
     private fun renderQuickActionsMenu(canvas: Canvas, state: RideState, palette: DashPalette) {
         val wpCount = state.nav.activeRoute?.waypoints?.size ?: 0
         val themeLabel = when (state.themeMode) {
-            DashThemeMode.AUTO_SOLAR -> "SOLAR"
-            DashThemeMode.DAY -> "DAY"
-            DashThemeMode.NIGHT -> "NIGHT"
-            DashThemeMode.SUN_HIGH_CONTRAST -> "SUN"
+            DashThemeMode.AUTO_SOLAR -> "Solar"
+            DashThemeMode.DAY -> "Day"
+            DashThemeMode.NIGHT -> "Night"
+            DashThemeMode.SUN_HIGH_CONTRAST -> "Sun"
         }
         val fuelMeta = if (state.bike.hasFuelReading) "~${state.bike.estimatedRangeKm} km range" else "Stations ahead"
         val items = QuickActionItem.visibleFor(state)
         val rows = items.map { item ->
             val right = when (item) {
+                QuickActionItem.FAVORITES -> favoritesSummary(state)
                 QuickActionItem.CYCLE_THEME -> themeLabel
-                QuickActionItem.TOGGLE_VOICE -> if (state.voiceMuted) "MUTED" else "ACTIVE"
+                QuickActionItem.TOGGLE_VOICE -> if (state.voiceMuted) "Muted" else "Active"
                 QuickActionItem.NEXT_FUEL -> fuelMeta
                 QuickActionItem.DETOUR_2KM -> "Avoid road ahead"
                 QuickActionItem.SKIP_WAYPOINT -> "${(wpCount - 1).coerceAtLeast(1)} via left"
                 QuickActionItem.END_ROUTE -> "Stop guidance"
-                QuickActionItem.ROUTE_HOME -> "Direct"
                 QuickActionItem.QUICK_LOOP -> "Curvy from here"
                 QuickActionItem.BACK_TO_MAP -> "Return"
             }
@@ -638,8 +652,34 @@ class DashCanvasRenderer(
         renderMenuTemplate(canvas, "Quick menu", "Handlebar", rows, state.menu.focusedIndex, editing = false, palette = palette)
     }
 
+    private fun renderFavoritesMenu(canvas: Canvas, state: RideState, palette: DashPalette) {
+        val favs = state.nav.favoriteDestinations
+        val rider = state.nav.currentLocation
+        val rows = if (favs.isEmpty()) {
+            listOf("No favorites saved on phone" to "Return to map")
+        } else {
+            favs.map { fav ->
+                val distMeta = rider?.let {
+                    val m = it.distanceMetersTo(fav.location).toInt()
+                    if (m >= 1000) String.format(Locale.US, "%.1f km", m / 1000f) else "$m m"
+                }
+                val right = distMeta ?: fav.tag.take(20)
+                fav.name.take(26) to right
+            } + ("Back to map" to "Return")
+        }
+        renderMenuTemplate(
+            canvas,
+            "Favorites",
+            if (favs.isEmpty()) "Save in Plan tab" else "Select destination",
+            rows,
+            state.menu.focusedIndex,
+            editing = false,
+            palette = palette,
+        )
+    }
+
     private fun renderFuelStopsMenu(canvas: Canvas, state: RideState, palette: DashPalette) {
-        val stops = state.nav.nearbyFuelStops.take(5)
+        val stops = state.nav.nearbyFuelStops
         val stopRows = if (stops.isEmpty()) {
             listOf("No fuel stations indexed ahead" to "Return to map")
         } else {
@@ -665,7 +705,7 @@ class DashCanvasRenderer(
         val rows = listOf(
             ArrivalMenuItem.SAVE_RIDE.label to "Store log",
             ArrivalMenuItem.PARK_HERE.label to "Drop pin",
-            ArrivalMenuItem.HOME.label to "Direct",
+            ArrivalMenuItem.FAVORITES.label to favoritesSummary(state),
             ArrivalMenuItem.BACK_TO_MAP.label to "Return",
         )
         renderMenuTemplate(canvas, "Arrived", state.nav.activeRoute?.title ?: "Ride complete", rows, state.menu.focusedIndex, editing = false, palette = palette)
@@ -683,29 +723,40 @@ class DashCanvasRenderer(
         fillPaint.color = palette.menuBg
         canvas.drawRect(0f, 0f, DashSpec.WIDTH.toFloat(), DashSpec.HEIGHT.toFloat(), fillPaint)
 
-        textPaint.color = DashSpec.COLOR_WHITE
-        textPaint.textAlign = Paint.Align.LEFT
-        textPaint.textSize = 32f
-        canvas.drawText(title, 24f, 36f, textPaint)
-
-        subTextPaint.color = DashSpec.COLOR_LIME
-        subTextPaint.textAlign = Paint.Align.RIGHT
-        subTextPaint.textSize = 21f
-        canvas.drawText(subtitle, DashSpec.WIDTH - 24f, 34f, subTextPaint)
-
-        val compact = rows.size >= 6
-        val rowHeight = when {
-            rows.size <= 4 -> 50f
-            rows.size == 5 -> 42f
-            else -> 36f
+        val safeFocused = if (rows.isEmpty()) 0 else focusedIndex.coerceIn(0, rows.lastIndex)
+        val maxVisible = 5
+        val windowStart = if (rows.size <= maxVisible) {
+            0
+        } else {
+            (safeFocused - maxVisible / 2).coerceIn(0, rows.size - maxVisible)
         }
-        val gap = if (compact) 5f else 8f
-        val leftSize = if (compact) 24f else 28f
-        val rightSize = if (compact) 21f else 24f
-        var y = if (compact) 46f else 52f
+        val visibleRows = rows.subList(windowStart, (windowStart + maxVisible).coerceAtMost(rows.size))
 
-        rows.forEachIndexed { idx, (leftLabel, rightLabel) ->
-            val focused = idx == focusedIndex
+        // Clean regular-weight header (no heavy bold clutter on menus)
+        menuTextPaint.color = DashSpec.COLOR_WHITE
+        menuTextPaint.textAlign = Paint.Align.LEFT
+        menuTextPaint.textSize = 28f
+        canvas.drawText(title, 24f, 34f, menuTextPaint)
+
+        val rightHeader = if (rows.size > maxVisible) {
+            "$subtitle  ·  ${safeFocused + 1}/${rows.size}"
+        } else {
+            subtitle
+        }
+        menuSubTextPaint.color = DashSpec.COLOR_LIME
+        menuSubTextPaint.textAlign = Paint.Align.RIGHT
+        menuSubTextPaint.textSize = 19f
+        canvas.drawText(rightHeader, DashSpec.WIDTH - 24f, 32f, menuSubTextPaint)
+
+        val rowHeight = if (visibleRows.size <= 4) 50f else 42f
+        val gap = if (visibleRows.size <= 4) 8f else 6f
+        val leftSize = if (visibleRows.size <= 4) 24f else 22f
+        val rightSize = if (visibleRows.size <= 4) 20f else 19f
+        var y = 48f
+
+        visibleRows.forEachIndexed { localIdx, (leftLabel, rightLabel) ->
+            val absIdx = windowStart + localIdx
+            val focused = absIdx == safeFocused
             rect.set(20f, y, DashSpec.WIDTH - 20f, y + rowHeight)
             fillPaint.color = when {
                 focused && editing -> DashSpec.COLOR_AMBER
@@ -719,30 +770,34 @@ class DashCanvasRenderer(
                 canvas.drawRoundRect(rect, 9f, 9f, strokePaint)
             }
 
-            textPaint.color = if (focused && editing) DashSpec.COLOR_BLACK else DashSpec.COLOR_WHITE
-            textPaint.textAlign = Paint.Align.LEFT
-            textPaint.textSize = leftSize
-            canvas.drawText(leftLabel, 38f, y + rowHeight * 0.69f, textPaint)
+            menuTextPaint.color = if (focused && editing) DashSpec.COLOR_BLACK else DashSpec.COLOR_WHITE
+            menuTextPaint.textAlign = Paint.Align.LEFT
+            menuTextPaint.textSize = leftSize
+            canvas.drawText(leftLabel, 38f, y + rowHeight * 0.67f, menuTextPaint)
 
-            subTextPaint.color = if (focused && editing) DashSpec.COLOR_BLACK else DashSpec.COLOR_WHITE
-            subTextPaint.textAlign = Paint.Align.RIGHT
-            subTextPaint.textSize = rightSize
-            canvas.drawText(rightLabel, DashSpec.WIDTH - 38f, y + rowHeight * 0.67f, subTextPaint)
+            menuSubTextPaint.color = when {
+                focused && editing -> DashSpec.COLOR_BLACK
+                focused -> DashSpec.COLOR_WHITE
+                else -> palette.cardSubtext
+            }
+            menuSubTextPaint.textAlign = Paint.Align.RIGHT
+            menuSubTextPaint.textSize = rightSize
+            canvas.drawText(rightLabel, DashSpec.WIDTH - 38f, y + rowHeight * 0.65f, menuSubTextPaint)
 
             y += rowHeight + gap
         }
 
-        val footerHeight = if (compact) 28f else 34f
+        val footerHeight = 30f
         fillPaint.color = DashSpec.COLOR_BLACK
         canvas.drawRect(0f, DashSpec.HEIGHT - footerHeight, DashSpec.WIDTH.toFloat(), DashSpec.HEIGHT.toFloat(), fillPaint)
-        subTextPaint.color = palette.cardSubtext
-        subTextPaint.textAlign = Paint.Align.CENTER
-        subTextPaint.textSize = if (compact) 18f else 20f
+        menuSubTextPaint.color = palette.cardSubtext
+        menuSubTextPaint.textAlign = Paint.Align.CENTER
+        menuSubTextPaint.textSize = 18f
         canvas.drawText(
-            "▲ / ▼ choose   •   SELECT confirm   •   BACK return",
+            "▲ / ▼ rotate   •   SELECT confirm   •   ↩ back",
             DashSpec.WIDTH / 2f,
-            DashSpec.HEIGHT - (if (compact) 8f else 10f),
-            subTextPaint,
+            DashSpec.HEIGHT - 9f,
+            menuSubTextPaint,
         )
     }
 

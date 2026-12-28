@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.0.0] - 2026-12-28
+
+First stable release of **Kawahari (川針)** — verified end-to-end on the 2024 Kawasaki Ninja H2 SX SE `864×320` TFT instrument dash and standalone phone Ride + Walk navigation.
+
+### Added
+
+- **Handlebar Favorites destination picker (`DashScreen.FAVORITES`, `InputController`, `RideController`, `DashCanvasRenderer`):** placed **Favorites** at the top of the Quick Menu (available both while navigating and free-riding), listing **Home**, **Work**, and all starred phone favorites with live distance so you can pick or switch your next destination directly from the bike.
+
+### Improved
+
+- **Muscle-memory Quick Menu order (`MenuState`, `InputController`):** structured around wrap-around symmetry and double-tap safety — **Destinations & Route** at the top (`Favorites` → `Next fuel` → `Detour +2 km` / `Quick loop` → `Skip waypoint`), **Cockpit controls** below (`Map theme` → `Voice guidance`), destructive `End route` safely tucked 2 taps `▲` from the top, and `Back to map` always 1 tap `▲` via wrap.
+- **Regular non-bold menu typography & 5-row scrolling window (`DashCanvasRenderer`):** switched all TFT menus to clean regular-weight sans-serif with a spacious 5-row sliding window and item counter (`2/7`) for longer Favorites and Quick Menu lists.
+- **Wrap-around menu rotation (`InputController`):** pressing `▲` on the first item rotates cleanly to the last item (`Back to map`) and `▼` on the last item wraps back to the first across every TFT menu.
+
+### Fixed
+
+- **Physical H2 SX Back button (`↩`) inside Kawahari submenus (`DashTcpClient`, `DirectBikeLinkClient`, `RideController`):** dynamically report `SERVER_STATE_LAUNCHER_APP = LAUNCHER_VISIBLE_OTHER (2)` whenever a Kawahari menu, alert, or manual zoom is active so the bike firmware forwards `↩` (`keyCode 14`) into Kawahari instead of exiting SPIN; returning to the plain map restores `LAUNCHER_VISIBLE_FIRST (1)` so `↩` still exits SPIN to the Kawasaki gauges cleanly.
+
 ## [0.10.10] - 2026-12-28
 
 ### Improved

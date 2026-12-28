@@ -5,43 +5,47 @@ enum class DashScreen {
     QUICK_LOOP,
     GUIDANCE,
     QUICK_ACTIONS,
+    FAVORITES,
     FUEL_STOPS,
     ARRIVAL,
 }
 
 enum class QuickActionItem(val label: String) {
-    CYCLE_THEME("Map theme"),
-    TOGGLE_VOICE("Voice guidance"),
+    FAVORITES("Favorites"),
     NEXT_FUEL("Next fuel"),
     DETOUR_2KM("Detour +2 km"),
-    SKIP_WAYPOINT("Skip waypoint"),
-    END_ROUTE("End route"),
-    ROUTE_HOME("Route home"),
     QUICK_LOOP("Quick loop"),
+    SKIP_WAYPOINT("Skip waypoint"),
+    CYCLE_THEME("Map theme"),
+    TOGGLE_VOICE("Voice guidance"),
+    END_ROUTE("End route"),
     BACK_TO_MAP("Back to map"),
     ;
 
     companion object {
         /**
-         * Context-aware, glove-friendly Quick Menu rows (max 6 rows so every row stays large
-         * and readable on the 864x320 TFT, with Back to Map always reachable via UP/DOWN/SELECT).
+         * Glove-first Quick Menu order designed around wrap-around handlebar rotation and
+         * double-tap safety: Destinations & Route at the top (Favorites -> Next fuel ->
+         * Detour/Quick loop), Cockpit controls below (Map theme -> Voice guidance), destructive
+         * End route safely tucked near the bottom, and Back to map always 1 tap UP via wrap.
          */
         fun visibleFor(state: RideState): List<QuickActionItem> {
             val active = state.nav.activeRoute
             return buildList {
-                add(CYCLE_THEME)
-                add(TOGGLE_VOICE)
+                add(FAVORITES)
                 add(NEXT_FUEL)
                 if (active != null) {
                     add(DETOUR_2KM)
                     if (active.waypoints.size > 1) {
                         add(SKIP_WAYPOINT)
-                    } else {
-                        add(END_ROUTE)
                     }
                 } else {
-                    add(ROUTE_HOME)
                     add(QUICK_LOOP)
+                }
+                add(CYCLE_THEME)
+                add(TOGGLE_VOICE)
+                if (active != null) {
+                    add(END_ROUTE)
                 }
                 add(BACK_TO_MAP)
             }
@@ -51,7 +55,7 @@ enum class QuickActionItem(val label: String) {
 
 enum class ReadyMenuItem(val label: String) {
     RESUME("Resume"),
-    HOME("Home"),
+    FAVORITES("Favorites"),
     QUICK_LOOP("Quick loop"),
     FREE_RIDE("Free ride"),
 }
@@ -68,7 +72,7 @@ enum class QuickLoopRow(val label: String) {
 enum class ArrivalMenuItem(val label: String) {
     SAVE_RIDE("Save ride"),
     PARK_HERE("Park here"),
-    HOME("Route home"),
+    FAVORITES("Favorites"),
     BACK_TO_MAP("Back to map"),
 }
 
@@ -112,6 +116,7 @@ data class MenuState(
         DashScreen.READY -> ReadyMenuItem.entries.size
         DashScreen.QUICK_LOOP -> QuickLoopRow.entries.size
         DashScreen.QUICK_ACTIONS -> QuickActionItem.entries.size
+        DashScreen.FAVORITES -> 4
         DashScreen.FUEL_STOPS -> 3
         DashScreen.ARRIVAL -> ArrivalMenuItem.entries.size
         DashScreen.GUIDANCE -> 0

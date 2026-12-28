@@ -34,5 +34,4 @@ data class RiderPreferences(
     val autoSyncBikeClock: Boolean = true,
     val unitSystem: UnitSystemPreference = UnitSystemPreference.AUTO_FROM_BIKE,
     val appLanguage: AppLanguage = AppLanguage.SYSTEM,
-    val safetyNoticeAccepted: Boolean = false,
 )

@@ -50,7 +50,6 @@ class PreferencesStore(context: Context) {
             UnitSystemPreference.valueOf(sp.getString("unitSystem", UnitSystemPreference.AUTO_FROM_BIKE.name)!!)
         }.getOrDefault(UnitSystemPreference.AUTO_FROM_BIKE),
         appLanguage = AppLanguage.fromTag(sp.getString("appLanguage", "")),
-        safetyNoticeAccepted = sp.getBoolean("safetyNoticeAccepted", false),
     )
 
     fun save(p: RiderPreferences) {
@@ -73,7 +72,6 @@ class PreferencesStore(context: Context) {
             .putBoolean("autoSyncBikeClock_v2", p.autoSyncBikeClock)
             .putString("unitSystem", p.unitSystem.name)
             .putString("appLanguage", p.appLanguage.tag)
-            .putBoolean("safetyNoticeAccepted", p.safetyNoticeAccepted)
             .apply()
     }
 

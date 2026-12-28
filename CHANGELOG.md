@@ -13,7 +13,7 @@ Worldwide readiness release: 8 languages, Metric & Imperial units with bike-clus
 - **Model-year (2022–2026), Base vs SE & regional resilience:** detects Base (mechanical suspension) vs SE (KECS Skyhook) trims and EU/UK, North America, and Japan specs without storing VIN, suppresses invalid TPMS values when sensors are absent, and documents predicted differences in [MODEL_COMPATIBILITY.md](docs/MODEL_COMPATIBILITY.md).
 - **Multi-OEM Android link resilience:** automatic Wi-Fi Direct discovery retries for Samsung OneUI, Xiaomi HyperOS, and OnePlus phones, plus one-tap battery optimization guidance in Cockpit and Settings.
 - **Self-hosted backend & store flavors:** added `foss` (GitHub / Obtainium) and `play` (Google Play) build flavors, configurable self-hosted Photon geocoding, SHA-256 verified CDN offline pack catalogs, turnkey Docker/Caddy backend deployment ([infra/](infra/)), and [PLAY_STORE_GUIDE.md](docs/PLAY_STORE_GUIDE.md).
-- **Riding safety notice & redacted diagnostics:** concise first-launch safety and non-affiliation notice, trademark-clean labeling, Privacy Policy link in About, and a one-tap redacted support report (zero VIN, zero GPS).
+- **About legal ledger & redacted diagnostics:** added trademark-clean labeling, Privacy Policy link, non-affiliation notice in **Settings → About**, and a one-tap redacted support report (zero VIN, zero GPS).
 
 ## [1.0.0] - 2026-12-28
 

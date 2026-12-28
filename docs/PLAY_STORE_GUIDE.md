@@ -39,9 +39,8 @@ Never use third-party trademarks (*Kawasaki*, *Ninja*, *H2 SX*, *SPIN*, *Bosch*)
 ### A. `ACCESS_BACKGROUND_LOCATION`
 - **Core feature justification:** Turn-by-turn motorcycle and walking navigation while the phone screen is turned off in a rider's jacket pocket (both for Bluetooth helmet voice guidance and for projecting live navigation onto a compatible motorcycle TFT display).
 - **Prominent in-app disclosure & demo video (required by Play review):** Record a 30–45 s screen capture showing:
-  1. Launching Kawahari and accepting the riding safety notice.
-  2. Granting location permission and starting an active route.
-  3. Locking the screen / backgrounding the app while the persistent navigation notification continues live GPS turn-by-turn guidance.
+  1. Launching Kawahari, granting location permission, and starting an active route.
+  2. Locking the screen / backgrounding the app while the persistent navigation notification continues live GPS turn-by-turn guidance.
 
 ### B. Foreground Service Types (`location`, `connectedDevice`)
 - **`location`:** Active turn-by-turn navigation & optional ride trip recording while screen is off.

@@ -51,9 +51,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
@@ -351,53 +348,8 @@ private fun KawahariRoot(
     val pendingShare by container.pendingShare.collectAsState()
     val linkStatus by container.dashLink.linkStatus.collectAsState()
     val serviceRunning by container.rideController.serviceRunning.collectAsState()
-    val prefs by container.rideController.prefs.collectAsState()
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
-
-    if (!prefs.safetyNoticeAccepted) {
-        AlertDialog(
-            onDismissRequest = {
-                container.rideController.updatePreferences { it.copy(safetyNoticeAccepted = true) }
-            },
-            containerColor = KawahariPalette.CarbonSurface,
-            titleContentColor = KawahariPalette.TextPrimary,
-            textContentColor = KawahariPalette.TextSecondary,
-            title = {
-                Text(
-                    text = stringResource(R.string.safety_dialog_title),
-                    fontFamily = KawahariFonts.Display,
-                    fontWeight = FontWeight.Bold,
-                )
-            },
-            text = {
-                Text(
-                    text = stringResource(R.string.safety_dialog_body),
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        container.rideController.updatePreferences { it.copy(safetyNoticeAccepted = true) }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = KawahariPalette.KawasakiBright,
-                        contentColor = Color.Black,
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.action_understand),
-                        fontFamily = KawahariFonts.Display,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            },
-        )
-    }
 
     // Live Wi-Fi AP check for non-blocking connection step banner
     var wifiRefreshTick by remember { mutableIntStateOf(0) }

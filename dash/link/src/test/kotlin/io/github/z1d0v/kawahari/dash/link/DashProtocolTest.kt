@@ -1,6 +1,11 @@
 package io.github.z1d0v.kawahari.dash.link
 
+import io.github.z1d0v.kawahari.core.model.BikeMarketRegion
 import io.github.z1d0v.kawahari.core.model.BikeTelemetry
+import io.github.z1d0v.kawahari.core.model.BikeTrim
+import io.github.z1d0v.kawahari.core.model.DistanceUnit
+import io.github.z1d0v.kawahari.core.model.FuelEconomyUnit
+import io.github.z1d0v.kawahari.core.model.TemperatureUnit
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -107,5 +112,52 @@ class DashProtocolTest {
         val longRide = fullTank.estimateArrivalFuel(290_000) // 290 km -> ~18.0 L used, ~1.0 L left (< 3.2 L reserve)
         assertTrue(longRide.needsFuelStop)
         assertTrue(longRide.remainingLiters < BikeTelemetry.RESERVE_WARNING_LITERS)
+    }
+
+    @Test
+    fun `parseRidingSetup handles Base H2 SX non-SE without KECS and SE with KECS`() {
+        // Base H2 SX (non-SE): shorter 7-int payload (or zeroed KECS slots)
+        val baseBuf = ByteBuffer.allocate(7 * 4).order(ByteOrder.LITTLE_ENDIAN)
+        intArrayOf(2, 1, 2, 2, 0, 0, 1).forEach { baseBuf.putInt(it) } // KTRC=1, Full, KQS=On, KEBC=Light, Sport
+        val baseSetup = DashProtocol.parseRidingSetup(baseBuf.array())
+        assertNotNull(baseSetup)
+        assertEquals("Sport", baseSetup!!.ridingMode)
+        assertEquals("Full", baseSetup.powerMode)
+        assertFalse(baseSetup.hasKecsData)
+        assertEquals(BikeTrim.H2_SX_BASE, DashProtocol.inferTrim(baseSetup))
+
+        // H2 SX SE: full 16-int payload with KECS Normal + Rider preload
+        val seBuf = ByteBuffer.allocate(16 * 4).order(ByteOrder.LITTLE_ENDIAN)
+        intArrayOf(3, 1, 2, 2, 6, 1, 2, 2, 6, 6, 6, 6, 1, 0, 0, 0).forEach { seBuf.putInt(it) }
+        val seSetup = DashProtocol.parseRidingSetup(seBuf.array())
+        assertNotNull(seSetup)
+        assertEquals("Road", seSetup!!.ridingMode)
+        assertEquals("Normal", seSetup.kecsMode)
+        assertTrue(seSetup.hasKecsData)
+        assertEquals(BikeTrim.H2_SX_SE, DashProtocol.inferTrim(seSetup))
+    }
+
+    @Test
+    fun `parseGeneralSettingsUnits and inferMarketRegion decode EU, US, UK, and Japan specs`() {
+        val usFields = intArrayOf(2, 0, 28, 12, 2026, 4, 15, 1, 2, 1, 2, 21) // MM/DD/YYYY, 12h, mi, mpg US, F, psi
+        val usUnits = DashProtocol.parseGeneralSettingsUnits(usFields)!!
+        assertEquals(DistanceUnit.MILES, usUnits.distance)
+        assertEquals(FuelEconomyUnit.MPG_US, usUnits.fuelEconomy)
+        assertEquals(TemperatureUnit.FAHRENHEIT, usUnits.temperature)
+        assertEquals(BikeMarketRegion.NORTH_AMERICA, DashProtocol.inferMarketRegion(usFields))
+
+        val jpFields = intArrayOf(0, 2, 28, 12, 2026, 16, 15, 0, 0, 0, 0, 21) // YYYY/MM/DD, 24h, km, km/L, C, kPa
+        val jpUnits = DashProtocol.parseGeneralSettingsUnits(jpFields)!!
+        assertEquals(DistanceUnit.KM, jpUnits.distance)
+        assertEquals(FuelEconomyUnit.KM_PER_L, jpUnits.fuelEconomy)
+        assertEquals(TemperatureUnit.CELSIUS, jpUnits.temperature)
+        assertEquals(BikeMarketRegion.JAPAN, DashProtocol.inferMarketRegion(jpFields))
+
+        val ukFields = intArrayOf(1, 2, 28, 12, 2026, 16, 15, 1, 3, 0, 2, 21) // DD/MM/YYYY, 24h, mi, mpg UK, C, psi
+        val ukUnits = DashProtocol.parseGeneralSettingsUnits(ukFields)!!
+        assertEquals(DistanceUnit.MILES, ukUnits.distance)
+        assertEquals(FuelEconomyUnit.MPG_UK, ukUnits.fuelEconomy)
+        assertEquals(TemperatureUnit.CELSIUS, ukUnits.temperature)
+        assertEquals(BikeMarketRegion.EU_UK, DashProtocol.inferMarketRegion(ukFields))
     }
 }

@@ -29,11 +29,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.z1d0v.kawahari.R
 import io.github.z1d0v.kawahari.core.model.NavState
 import io.github.z1d0v.kawahari.ui.common.NavFormatters
 import io.github.z1d0v.kawahari.ui.theme.KawahariFonts
@@ -65,13 +67,14 @@ internal fun ActiveRideBottomHudCard(
         "$remMin min"
     }
     val maneuver = nav.currentManeuver
+    val recalcText = stringResource(R.string.label_recalculating)
     val nextHint = when {
-        nav.isRerouting -> "Recalculating route…"
+        nav.isRerouting -> recalcText
         maneuver != null -> {
             val d = NavFormatters.formatPreciseDistanceMeters(maneuver.distanceMeters)
-            "In $d • ${maneuver.streetName}"
+            "$d • ${maneuver.streetName}"
         }
-        else -> "${route.profile.label} • Active route"
+        else -> route.profile.label
     }
 
     Column(
@@ -120,7 +123,7 @@ internal fun ActiveRideBottomHudCard(
                     .padding(horizontal = 10.dp, vertical = 5.dp),
             ) {
                 Text(
-                    text = "END",
+                    text = stringResource(R.string.btn_end_route).uppercase(),
                     fontFamily = KawahariFonts.Display,
                     fontWeight = FontWeight.Bold,
                     fontSize = 10.sp,
@@ -164,7 +167,7 @@ internal fun ActiveRideBottomHudCard(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (isWalking) "CONTINUE WALKING" else "NAVIGATE",
+                    text = stringResource(R.string.btn_resume_nav).uppercase(),
                     fontFamily = KawahariFonts.Display,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,

@@ -34,12 +34,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.z1d0v.kawahari.R
 import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.dash.link.BikePreflightState
+import io.github.z1d0v.kawahari.service.OemPowerStatus
 import io.github.z1d0v.kawahari.ui.theme.KawahariFonts
 import io.github.z1d0v.kawahari.ui.theme.KawahariPalette
 import io.github.z1d0v.kawahari.ui.theme.MachinedCard
@@ -53,6 +56,7 @@ internal fun BikeLinkControlCard(
     linkStatus: LinkStatus,
     linkDetail: String,
     preflight: BikePreflightState,
+    oemPowerStatus: OemPowerStatus? = null,
     autoWakeSupported: Boolean,
     autoWakeEnabled: Boolean,
     diagLog: List<String>,
@@ -60,6 +64,7 @@ internal fun BikeLinkControlCard(
     onToggleLog: () -> Unit,
     onCopyLog: () -> Unit,
     onEnableAutoWake: () -> Unit,
+    onOpenBatterySettings: () -> Unit = {},
     onOpenBluetoothSettings: () -> Unit,
     onOpenWifiSettings: () -> Unit,
     onOpenSpinAppSettings: () -> Unit,
@@ -80,12 +85,12 @@ internal fun BikeLinkControlCard(
         LinkStatus.CONNECTED -> 4
     }
     val statusBadgeText = when (linkStatus) {
-        LinkStatus.CONNECTED -> "LIVE"
-        LinkStatus.NEGOTIATING_BT -> "BT LINK"
-        LinkStatus.JOINING_WIFI_DIRECT -> "WI-FI P2P"
-        LinkStatus.CONNECTING_TCP -> "TFT STREAM"
-        LinkStatus.LISTENING_BT -> "LISTENING"
-        LinkStatus.DISCONNECTED -> "OFF"
+        LinkStatus.CONNECTED -> stringResource(R.string.cockpit_status_live)
+        LinkStatus.NEGOTIATING_BT -> stringResource(R.string.cockpit_status_bt)
+        LinkStatus.JOINING_WIFI_DIRECT -> stringResource(R.string.cockpit_status_p2p)
+        LinkStatus.CONNECTING_TCP -> stringResource(R.string.cockpit_status_tcp)
+        LinkStatus.LISTENING_BT -> stringResource(R.string.cockpit_status_listening)
+        LinkStatus.DISCONNECTED -> stringResource(R.string.cockpit_status_off)
     }
     val statusDotColor = when {
         isConnected -> KawahariPalette.KawasakiBright
@@ -100,7 +105,7 @@ internal fun BikeLinkControlCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SectionLabel("H2 SX Dash Link")
+            SectionLabel(stringResource(R.string.cockpit_dash_link))
             StatusPill(
                 label = statusBadgeText,
                 dotColor = statusDotColor,
@@ -167,17 +172,26 @@ internal fun BikeLinkControlCard(
         if (preflight.wifiNetworkConnected && !isConnected) {
             val ssidLabel = preflight.wifiNetworkName?.let { "\"$it\"" } ?: "Wi-Fi"
             ActionAlertBanner(
-                message = "On $ssidLabel — disconnect it (keep Wi-Fi ON) for H2 SX Direct",
-                actionLabel = "DROP ›",
+                message = stringResource(R.string.cockpit_wifi_drop_msg, ssidLabel),
+                actionLabel = stringResource(R.string.cockpit_wifi_drop_action),
                 tint = KawahariPalette.AmberAlert,
                 onClick = onOpenWifiSettings,
             )
         }
 
+        if (oemPowerStatus?.shouldPromptUnrestricted == true) {
+            ActionAlertBanner(
+                message = stringResource(R.string.cockpit_oem_battery_msg, oemPowerStatus.oem.displayName),
+                actionLabel = stringResource(R.string.cockpit_oem_battery_action),
+                tint = KawahariPalette.AmberAlert,
+                onClick = onOpenBatterySettings,
+            )
+        }
+
         if (preflight.stockSpinEnabled) {
             ActionAlertBanner(
-                message = "Official Kawasaki SPIN app steals the bike link",
-                actionLabel = "DISABLE ›",
+                message = stringResource(R.string.cockpit_spin_conflict_msg),
+                actionLabel = stringResource(R.string.cockpit_spin_conflict_action),
                 tint = KawahariPalette.AmberAlert,
                 onClick = onOpenSpinAppSettings,
             )
@@ -185,8 +199,8 @@ internal fun BikeLinkControlCard(
 
         if (preflight.hasBikePermissions && preflight.pairedBikeName == null && !bikeArmed) {
             ActionAlertBanner(
-                message = "No paired Kawasaki bike found in Bluetooth",
-                actionLabel = "PAIR ›",
+                message = stringResource(R.string.cockpit_no_paired_msg),
+                actionLabel = stringResource(R.string.cockpit_pair_action),
                 tint = KawahariPalette.RouteCyan,
                 onClick = onOpenBluetoothSettings,
             )
@@ -212,7 +226,7 @@ internal fun BikeLinkControlCard(
                     ) {
                         Icon(Icons.Rounded.Bolt, contentDescription = null, tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(15.dp))
                         Text(
-                            text = "Auto-connect on ignition while phone is locked",
+                            text = stringResource(R.string.cockpit_autowake_prompt),
                             fontSize = 11.sp,
                             color = KawahariPalette.TextPrimary,
                             maxLines = 1,
@@ -221,7 +235,7 @@ internal fun BikeLinkControlCard(
                     }
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "ENABLE ›",
+                        text = stringResource(R.string.cockpit_autowake_enable),
                         fontFamily = KawahariFonts.Display,
                         fontWeight = FontWeight.Bold,
                         fontSize = 10.sp,
@@ -242,7 +256,7 @@ internal fun BikeLinkControlCard(
                 ) {
                     Icon(Icons.Rounded.Bolt, contentDescription = null, tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(14.dp))
                     Text(
-                        text = "AUTO-WAKE ON · connects on ignition even when locked",
+                        text = stringResource(R.string.cockpit_autowake_on),
                         fontFamily = KawahariFonts.Display,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 10.sp,
@@ -301,9 +315,9 @@ internal fun BikeLinkControlCard(
             Spacer(Modifier.width(7.dp))
             Text(
                 text = when {
-                    isConnected -> "DISCONNECT H2 SX"
-                    bikeArmed -> "STOP LISTENING"
-                    else -> "CONNECT H2 SX"
+                    isConnected -> stringResource(R.string.cockpit_disconnect).uppercase()
+                    bikeArmed -> stringResource(R.string.action_cancel).uppercase()
+                    else -> stringResource(R.string.cockpit_connect).uppercase()
                 },
                 fontFamily = KawahariFonts.Display,
                 fontWeight = FontWeight.Bold,

@@ -1,8 +1,10 @@
 package io.github.z1d0v.kawahari.nav.engine
 
 import io.github.z1d0v.kawahari.core.model.ActiveAlert
+import io.github.z1d0v.kawahari.core.model.AppLanguage
+import io.github.z1d0v.kawahari.core.model.DisplayUnits
 import io.github.z1d0v.kawahari.core.model.GeoPoint
-import io.github.z1d0v.kawahari.core.model.HazardType
+import io.github.z1d0v.kawahari.core.model.GuidanceVoiceStrings
 import io.github.z1d0v.kawahari.core.model.Maneuver
 import io.github.z1d0v.kawahari.core.model.ManeuverType
 import io.github.z1d0v.kawahari.core.model.NavState
@@ -76,6 +78,8 @@ class GuidanceEngine(
         nearbyHazard: ActiveAlert? = null,
         lessChatty: Boolean = false,
         nowMs: Long = fix.timestampMs,
+        language: AppLanguage = AppLanguage.EN,
+        units: DisplayUnits = DisplayUnits.METRIC,
     ): GuidanceUpdate {
         val route = currentNav.activeRoute
         val isWalking = route?.profile?.isWalking == true
@@ -88,7 +92,17 @@ class GuidanceEngine(
             nearbyHazard?.let { hazard ->
                 val dismissed = hazard.id in dismissedAlertIds
                 if (!dismissed && spokenAlertIds.add(hazard.id)) {
-                    events.add(GuidanceEvent.Speak(formatHazardPhrase(hazard)))
+                    events.add(
+                        GuidanceEvent.Speak(
+                            GuidanceVoiceStrings.hazardPhrase(
+                                type = hazard.type,
+                                distanceMeters = roundDisplayDistance(hazard.distanceMeters),
+                                limitKmh = hazard.enforcedLimitKmh,
+                                language = language,
+                                units = units,
+                            ),
+                        ),
+                    )
                 }
                 hazard.copy(dismissed = dismissed)
             }
@@ -131,7 +145,7 @@ class GuidanceEngine(
                 events.add(GuidanceEvent.RerouteNeeded(fix, remainingWaypoints))
                 if (!spokeOffRouteForExcursion) {
                     spokeOffRouteForExcursion = true
-                    events.add(GuidanceEvent.Speak("Off route, recalculating"))
+                    events.add(GuidanceEvent.Speak(GuidanceVoiceStrings.offRoute(language)))
                 }
             } else {
                 rerouteRequestedThisTick = false
@@ -149,7 +163,7 @@ class GuidanceEngine(
         val effectiveArrivalRem = if (isWalking) 65 else 150
         if (!arrivedEmitted && fix.distanceMetersTo(dest) <= effectiveArrivalRadius && remainingM < effectiveArrivalRem) {
             arrivedEmitted = true
-            events.add(GuidanceEvent.Speak("You have arrived at your destination"))
+            events.add(GuidanceEvent.Speak(GuidanceVoiceStrings.arrived(language)))
             if (isWalking) {
                 events.add(GuidanceEvent.WalkHaptic(WalkHapticCue.ARRIVED))
             }
@@ -176,13 +190,15 @@ class GuidanceEngine(
                 speedMps = if (isWalking) max(fix.speedMps, 1.35f) else max(fix.speedMps, 8f),
                 isWalking = isWalking,
                 lessChatty = lessChatty,
+                language = language,
+                units = units,
                 events = events,
             )
 
             Maneuver(
                 type = step.type,
                 distanceMeters = roundDisplayDistance(distToTurn),
-                streetName = step.streetName.ifBlank { defaultLabel(step.type) },
+                streetName = step.streetName.ifBlank { GuidanceVoiceStrings.defaultStepLabel(step.type, language) },
                 roundaboutExit = step.roundaboutExit,
                 thenType = following?.type?.takeIf { thenGap != null && thenGap <= showThenThreshold },
                 thenDistanceMeters = thenGap?.takeIf { it <= showThenThreshold }?.let { roundDisplayDistance(it) },
@@ -232,6 +248,8 @@ class GuidanceEngine(
         speedMps: Float,
         isWalking: Boolean,
         lessChatty: Boolean,
+        language: AppLanguage,
+        units: DisplayUnits,
         events: MutableList<GuidanceEvent>,
     ) {
         if (step.type == ManeuverType.ARRIVE) return
@@ -240,14 +258,34 @@ class GuidanceEngine(
         val confirmTriggerM = if (isWalking) 18 else max(55f, speedMps * 4f).roundToInt().coerceAtMost(180)
 
         if (distToTurnMeters <= confirmTriggerM && spokenConfirmSteps.add(stepIndex)) {
-            events.add(GuidanceEvent.Speak(formatTurnPhrase(step, null)))
+            events.add(
+                GuidanceEvent.Speak(
+                    GuidanceVoiceStrings.turnPhrase(
+                        type = step.type,
+                        roundaboutExit = step.roundaboutExit,
+                        distanceMeters = null,
+                        language = language,
+                        units = units,
+                    ),
+                ),
+            )
             if (isWalking) {
                 hapticCueFor(step.type)?.let { events.add(GuidanceEvent.WalkHaptic(it)) }
             }
         } else if (!lessChatty && distToTurnMeters <= earlyTriggerM && distToTurnMeters > confirmTriggerM &&
             spokenEarlySteps.add(stepIndex)
         ) {
-            events.add(GuidanceEvent.Speak(formatTurnPhrase(step, roundDisplayDistance(distToTurnMeters))))
+            events.add(
+                GuidanceEvent.Speak(
+                    GuidanceVoiceStrings.turnPhrase(
+                        type = step.type,
+                        roundaboutExit = step.roundaboutExit,
+                        distanceMeters = roundDisplayDistance(distToTurnMeters),
+                        language = language,
+                        units = units,
+                    ),
+                ),
+            )
         }
     }
 
@@ -258,54 +296,11 @@ class GuidanceEngine(
         ManeuverType.STRAIGHT -> null
     }
 
-    private fun formatTurnPhrase(step: RouteStep, distanceMeters: Int?): String {
-        val action = when (step.type) {
-            ManeuverType.LEFT -> "turn left"
-            ManeuverType.SHARP_LEFT -> "sharp left"
-            ManeuverType.SLIGHT_LEFT -> "keep left"
-            ManeuverType.RIGHT -> "turn right"
-            ManeuverType.SHARP_RIGHT -> "sharp right"
-            ManeuverType.SLIGHT_RIGHT -> "keep right"
-            ManeuverType.UTURN -> "make a U-turn"
-            ManeuverType.ROUNDABOUT -> if (step.roundaboutExit != null) {
-                "take exit ${step.roundaboutExit} at the roundabout"
-            } else {
-                "enter the roundabout"
-            }
-            ManeuverType.ARRIVE -> "arrive at destination"
-            ManeuverType.STRAIGHT -> "continue straight"
-        }
-        return if (distanceMeters != null) {
-            "In $distanceMeters meters, $action"
-        } else {
-            action.replaceFirstChar { it.uppercase() }
-        }
-    }
-
-    private fun formatHazardPhrase(alert: ActiveAlert): String {
-        val dist = roundDisplayDistance(alert.distanceMeters)
-        val kind = when (alert.type) {
-            HazardType.FIXED_SPEED_CAMERA -> "Speed camera"
-            HazardType.AVERAGE_SPEED_ZONE -> "Average speed zone"
-            HazardType.RED_LIGHT_CAMERA -> "Red light camera"
-            HazardType.LEVEL_CROSSING -> "Level crossing"
-            HazardType.SPEED_BUMP -> "Speed bump"
-        }
-        val limit = alert.enforcedLimitKmh?.let { ", limit $it" } ?: ""
-        return "$kind in $dist meters$limit"
-    }
-
     private fun roundDisplayDistance(meters: Int): Int = when {
         meters < 50 -> (meters / 5) * 5
         meters < 200 -> (meters / 10) * 10
         meters < 1000 -> (meters / 50) * 50
         else -> (meters / 100) * 100
-    }
-
-    private fun defaultLabel(type: ManeuverType): String = when (type) {
-        ManeuverType.ROUNDABOUT -> "Roundabout"
-        ManeuverType.ARRIVE -> "Destination"
-        else -> ""
     }
 
     companion object {

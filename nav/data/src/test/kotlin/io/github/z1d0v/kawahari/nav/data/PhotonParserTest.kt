@@ -159,4 +159,64 @@ class PhotonParserTest {
         assertEquals(47.3720, merged!!.location.lat, 1e-5)
         assertEquals(8.5390, merged.location.lon, 1e-5)
     }
+
+    @Test
+    fun parsesDedicatedPhotonSearchAndHostedPackCatalog() {
+        val photonSearchJson = """
+            {
+              "type": "FeatureCollection",
+              "features": [
+                {
+                  "type": "Feature",
+                  "geometry": { "type": "Point", "coordinates": [10.4530, 46.5286] },
+                  "properties": {
+                    "name": "Passo dello Stelvio",
+                    "city": "Stelvio",
+                    "country": "Italy",
+                    "osm_key": "mountain_pass",
+                    "osm_value": "yes"
+                  }
+                },
+                {
+                  "type": "Feature",
+                  "geometry": { "type": "Point", "coordinates": [10.4540, 46.5290] },
+                  "properties": {
+                    "name": "Alpine Coffee",
+                    "city": "Stelvio",
+                    "country": "Italy",
+                    "osm_key": "amenity",
+                    "osm_value": "cafe"
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val allHits = HybridOsmGeocoder.parsePhotonSearchJson(photonSearchJson, includeBusinesses = true)
+        assertEquals(2, allHits.size)
+        assertEquals("Passo dello Stelvio", allHits[0].name)
+        val noBizHits = HybridOsmGeocoder.parsePhotonSearchJson(photonSearchJson, includeBusinesses = false)
+        assertEquals(1, noBizHits.size)
+
+        val catalogJson = """
+            {
+              "version": 1,
+              "base_url": "https://packs.example.com",
+              "regions": {
+                "switzerland": {
+                  "manifest": "switzerland/manifest.json",
+                  "total_bytes": 512000000,
+                  "updated_at": "2026-12-28T00:00:00Z"
+                },
+                "japan": {
+                  "manifest": "https://jp-cdn.example.com/japan/manifest.json",
+                  "total_bytes": 1024000000
+                }
+              }
+            }
+        """.trimIndent()
+        val catalog = MapPackDownloader.parseCatalogJson(catalogJson, fallbackBaseUrl = "https://fallback.example.com")
+        assertEquals(2, catalog.regions.size)
+        assertEquals("https://packs.example.com/switzerland/manifest.json", catalog.regions["switzerland"]?.manifestUrl)
+        assertEquals("https://jp-cdn.example.com/japan/manifest.json", catalog.regions["japan"]?.manifestUrl)
+    }
 }

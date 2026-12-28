@@ -42,11 +42,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.z1d0v.kawahari.core.model.GeoPoint
+import io.github.z1d0v.kawahari.R
 import io.github.z1d0v.kawahari.nav.data.DownloadProgress
 import io.github.z1d0v.kawahari.nav.data.PlaceSearchResult
 import io.github.z1d0v.kawahari.nav.data.RegionSpec
@@ -74,7 +76,7 @@ internal fun PlacePreviewBottomCard(
 ) {
     val haptic = LocalHapticFeedback.current
     val distM = origin.distanceMetersTo(place.location)
-    val distText = "${NavFormatters.formatPreciseDistanceMeters(distM.toInt())} away"
+    val distText = stringResource(R.string.label_away, NavFormatters.formatPreciseDistanceMeters(distM.toInt()))
     val walkHint = if (distM <= 3_500.0) {
         val walkMins = ((distM / 1.32) / 60.0).toInt().coerceAtLeast(1)
         " · ~$walkMins min walk"

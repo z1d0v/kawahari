@@ -187,7 +187,7 @@ fun RideSummaryCard(
                 )
                 val mins = (summary.durationSec / 60).coerceAtLeast(1)
                 Text(
-                    text = String.format(Locale.US, "%.1f km  •  %d min  •  +%dm", summary.distanceMeters / 1000.0, mins, summary.elevationGainM),
+                    text = "${NavFormatters.formatPreciseDistanceMeters(summary.distanceMeters)}  •  $mins min  •  +${NavFormatters.formatDistanceMeters(summary.elevationGainM)}",
                     fontFamily = KawahariFonts.Mono,
                     fontSize = 10.sp,
                     color = KawahariPalette.TextSecondary,
@@ -266,7 +266,7 @@ fun RideSummaryCard(
                     color = KawahariPalette.KawasakiBright,
                 )
                 Text(
-                    text = "MAX ${summary.maxSpeedKmh} km/h  •  AVG ${summary.avgSpeedKmh} km/h",
+                    text = "MAX ${NavFormatters.formatSpeedKmh(summary.maxSpeedKmh)}  •  AVG ${NavFormatters.formatSpeedKmh(summary.avgSpeedKmh)}",
                     fontFamily = KawahariFonts.Mono,
                     fontSize = 10.sp,
                     color = KawahariPalette.TextSecondary,

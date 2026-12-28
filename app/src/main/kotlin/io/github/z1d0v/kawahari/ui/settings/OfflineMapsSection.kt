@@ -46,11 +46,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.z1d0v.kawahari.R
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.nav.data.DownloadProgress
 import io.github.z1d0v.kawahari.nav.data.MacroRegion
@@ -133,7 +135,8 @@ internal fun ColumnScope.OfflineMapsSection(
                 )
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    SectionLabel("Offline Maps & Global Routing")
+                    SectionLabel(stringResource(R.string.offline_maps_section))
+                    val worldwideHint = stringResource(R.string.offline_maps_worldwide_hint)
                     val summaryLine = when {
                         detectedStatus != null && detectedStatus.hasRouting ->
                             "${detectedStatus.region.displayName} ready · $installedCount installed"
@@ -142,7 +145,7 @@ internal fun ColumnScope.OfflineMapsSection(
                         installedCount > 0 ->
                             "$installedCount offline region${if (installedCount > 1) "s" else ""} ready · worldwide grid"
                         else ->
-                            "Worldwide 5°×5° offline routing + custom map packs"
+                            worldwideHint
                     }
                     Text(
                         text = summaryLine,

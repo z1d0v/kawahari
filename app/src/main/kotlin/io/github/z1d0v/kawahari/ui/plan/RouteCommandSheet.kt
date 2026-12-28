@@ -45,11 +45,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.z1d0v.kawahari.R
 import io.github.z1d0v.kawahari.core.model.BikeTelemetry
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.core.model.RouteProfile
@@ -236,9 +238,8 @@ internal fun RouteCommandBottomSheet(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = when {
-                        isWalkMode -> "START WALKING"
-                        bikeConnected -> "START ON DASH"
-                        else -> "START NAVIGATION"
+                        isWalkMode -> stringResource(R.string.btn_start_walk).uppercase()
+                        else -> stringResource(R.string.btn_start_ride).uppercase()
                     },
                     fontFamily = KawahariFonts.Display,
                     fontWeight = FontWeight.Bold,
@@ -288,7 +289,7 @@ internal fun RouteCommandBottomSheet(
                             )
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = mode.label.uppercase(),
+                                text = (if (mode == TravelMode.RIDE) stringResource(R.string.mode_ride) else stringResource(R.string.mode_walk)).uppercase(),
                                 fontFamily = KawahariFonts.Display,
                                 fontSize = 11.sp,
                                 letterSpacing = 0.9.sp,
@@ -557,7 +558,7 @@ internal fun RouteCommandBottomSheet(
                         Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, contentDescription = null, modifier = Modifier.size(19.dp))
                         Spacer(Modifier.width(7.dp))
                         Text(
-                            text = if (chosen == null && routingState.busy) "FINDING FOOTPATHS…" else "START WALKING",
+                            text = if (chosen == null && routingState.busy) "…" else stringResource(R.string.btn_start_walk).uppercase(),
                             fontFamily = KawahariFonts.Display,
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
@@ -589,9 +590,8 @@ internal fun RouteCommandBottomSheet(
                             Spacer(Modifier.width(7.dp))
                             Text(
                                 text = when {
-                                    chosen == null && routingState.busy -> "CALCULATING…"
-                                    bikeConnected -> "START ON DASH"
-                                    else -> "START NAVIGATION"
+                                    chosen == null && routingState.busy -> "…"
+                                    else -> stringResource(R.string.btn_start_ride).uppercase()
                                 },
                                 fontFamily = KawahariFonts.Display,
                                 fontWeight = FontWeight.Bold,

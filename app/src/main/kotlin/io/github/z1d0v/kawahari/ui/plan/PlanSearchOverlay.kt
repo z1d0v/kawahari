@@ -36,12 +36,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.z1d0v.kawahari.AppContainer
+import io.github.z1d0v.kawahari.R
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.core.model.PlannedRoute
 import io.github.z1d0v.kawahari.nav.data.BuiltInGazetteer
@@ -217,10 +219,10 @@ internal fun PlanSearchOverlay(
                 placeholder = {
                     Text(
                         text = when {
-                            pickingFavoriteSlot == "HOME" -> "Search or tap map for Home…"
-                            pickingFavoriteSlot == "WORK" -> "Search or tap map for Work…"
+                            pickingFavoriteSlot == "HOME" -> "${stringResource(R.string.label_home)}…"
+                            pickingFavoriteSlot == "WORK" -> "${stringResource(R.string.label_work)}…"
                             selectedDestName.isNotBlank() -> selectedDestName
-                            else -> "Search places & streets…"
+                            else -> stringResource(R.string.search_placeholder)
                         },
                         fontFamily = KawahariFonts.Display,
                         color = when {

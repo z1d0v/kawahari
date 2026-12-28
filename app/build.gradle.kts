@@ -37,6 +37,19 @@ fun loadKawahariSigningProps(): Map<String, String> {
 
 val kawahariSigning = loadKawahariSigningProps()
 
+fun resolveEndpointProp(name: String, default: String = ""): String {
+    val prop = (project.findProperty(name) as? String)?.trim()
+    val env = System.getenv(name)?.trim()
+    return (prop?.takeIf { it.isNotEmpty() } ?: env?.takeIf { it.isNotEmpty() } ?: default)
+        .replace("\"", "\\\"")
+}
+
+val photonEndpoint = resolveEndpointProp("KAWAHARI_PHOTON_URL", "")
+val packCatalogEndpoint = resolveEndpointProp("KAWAHARI_PACK_CATALOG_URL", "")
+val routingCdnEndpoint = resolveEndpointProp("KAWAHARI_ROUTING_CDN_URL", "https://brouter.de/brouter/segments4")
+val tilesEndpoint = resolveEndpointProp("KAWAHARI_TILES_URL", "https://tiles.openfreemap.org/planet")
+val glyphsEndpoint = resolveEndpointProp("KAWAHARI_GLYPHS_URL", "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf")
+
 android {
     namespace = "io.github.z1d0v.kawahari"
     compileSdk = 35
@@ -45,12 +58,34 @@ android {
         applicationId = "io.github.z1d0v.kawahari"
         minSdk = 29
         targetSdk = 35
-        versionCode = 10000
-        versionName = "1.0.0"
+        versionCode = 10100
+        versionName = "1.1.0"
+
+        buildConfigField("String", "KAWAHARI_PHOTON_URL", "\"$photonEndpoint\"")
+        buildConfigField("String", "KAWAHARI_PACK_CATALOG_URL", "\"$packCatalogEndpoint\"")
+        buildConfigField("String", "KAWAHARI_ROUTING_CDN_URL", "\"$routingCdnEndpoint\"")
+        buildConfigField("String", "KAWAHARI_TILES_URL", "\"$tilesEndpoint\"")
+        buildConfigField("String", "KAWAHARI_GLYPHS_URL", "\"$glyphsEndpoint\"")
 
         ndk {
             // Android 10+ (minSdk 29) real devices are arm64-v8a; dropping x86/x86_64/32-bit saves ~30 MB
             abiFilters += listOf("arm64-v8a")
+        }
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("foss") {
+            dimension = "distribution"
+            buildConfigField("boolean", "IS_COMMERCIAL_STORE", "false")
+            buildConfigField("boolean", "ALLOW_PUBLIC_FALLBACK", "true")
+        }
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "IS_COMMERCIAL_STORE", "true")
+            // Commercial Play builds never hit public OSM Nominatim once a dedicated Photon URL is supplied
+            val allowFallback = photonEndpoint.isBlank()
+            buildConfigField("boolean", "ALLOW_PUBLIC_FALLBACK", allowFallback.toString())
         }
     }
 
@@ -70,12 +105,18 @@ android {
     applicationVariants.all {
         val version = defaultConfig.versionName
         val buildTypeName = buildType.name
+        val flavor = flavorName
+        val flavorTag = if (flavor == "foss" || flavor.isEmpty()) "" else "-$flavor"
         outputs.all {
             val apkOutput = this as com.android.build.gradle.internal.api.BaseVariantOutputImpl
             apkOutput.outputFileName = when (buildTypeName) {
-                "release" -> if (kawahariSigning.isNotEmpty()) "kawahari-$version.apk" else "kawahari-$version-unsigned.apk"
-                "debug" -> "kawahari-$version-debug.apk"
-                else -> "kawahari-$version-$buildTypeName.apk"
+                "release" -> if (kawahariSigning.isNotEmpty()) {
+                    "kawahari-$version$flavorTag.apk"
+                } else {
+                    "kawahari-$version$flavorTag-unsigned.apk"
+                }
+                "debug" -> "kawahari-$version$flavorTag-debug.apk"
+                else -> "kawahari-$version$flavorTag-$buildTypeName.apk"
             }
         }
     }

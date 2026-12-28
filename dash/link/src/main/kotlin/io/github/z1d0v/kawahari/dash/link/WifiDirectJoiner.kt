@@ -54,6 +54,7 @@ class WifiDirectJoiner(
     private var joined = false
     private var groupUp = false
     private var attemptId = 0
+    private var discoverRetries = 0
 
     fun myName(): String = myDeviceName?.takeIf { it.isNotBlank() } ?: Build.MODEL
 
@@ -98,6 +99,7 @@ class WifiDirectJoiner(
 
     fun stop() {
         mainHandler.removeCallbacks(timeoutRunnable)
+        mainHandler.removeCallbacks(retryDiscoverRunnable)
         if (registered) {
             runCatching { appContext.unregisterReceiver(receiver) }
             registered = false
@@ -127,9 +129,11 @@ class WifiDirectJoiner(
         targetPin = pin
         joined = false
         connecting = false
+        discoverRetries = 0
         val currentAttempt = ++attemptId
 
         mainHandler.removeCallbacks(timeoutRunnable)
+        mainHandler.removeCallbacks(retryDiscoverRunnable)
         mainHandler.postDelayed(timeoutRunnable, JOIN_TIMEOUT_MS)
         listener.onLog("P2P joining '$peerName' (${if (pin != null) "WPS PIN" else "WPS PBC"})")
 
@@ -156,6 +160,7 @@ class WifiDirectJoiner(
     @SuppressLint("MissingPermission")
     fun leave() {
         mainHandler.removeCallbacks(timeoutRunnable)
+        mainHandler.removeCallbacks(retryDiscoverRunnable)
         val wasActive = groupUp || joined || connecting
         attemptId++
         targetPeerName = null
@@ -176,20 +181,43 @@ class WifiDirectJoiner(
     private fun discover() {
         val mgr = manager ?: return
         val ch = channel ?: return
-        if (targetPeerName == null) return
+        if (targetPeerName == null || joined || connecting) return
+        val currentAttempt = attemptId
         try {
             mgr.discoverPeers(ch, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
                     listener.onLog("P2P peer discovery started")
+                    // Multi-OEM resilience (Samsung OneUI / Xiaomi HyperOS / OnePlus):
+                    // if no matching peer shows up quickly, trigger a quiet follow-up scan before timeout.
+                    if (currentAttempt == attemptId && !joined && !connecting && discoverRetries < MAX_DISCOVER_RETRIES) {
+                        mainHandler.removeCallbacks(retryDiscoverRunnable)
+                        mainHandler.postDelayed(retryDiscoverRunnable, DISCOVER_REPOLL_MS)
+                    }
                 }
 
                 override fun onFailure(reason: Int) {
-                    listener.onLog("P2P discoverPeers failed (code $reason) — waiting for retry")
+                    if (currentAttempt == attemptId && !joined && !connecting && discoverRetries < MAX_DISCOVER_RETRIES) {
+                        discoverRetries++
+                        val delayMs = 1_200L * discoverRetries
+                        listener.onLog("P2P discoverPeers busy/failed (code $reason) — retry $discoverRetries/$MAX_DISCOVER_RETRIES in ${delayMs}ms")
+                        mainHandler.removeCallbacks(retryDiscoverRunnable)
+                        mainHandler.postDelayed(retryDiscoverRunnable, delayMs)
+                    } else {
+                        listener.onLog("P2P discoverPeers failed (code $reason) — waiting for timeout")
+                    }
                 }
             })
         } catch (_: SecurityException) {
             fail(ControlProtocol.ERR_INTERNAL, "Missing Wi-Fi Direct permission")
         }
+    }
+
+    private val retryDiscoverRunnable = Runnable {
+        if (joined || connecting || targetPeerName == null) return@Runnable
+        if (discoverRetries >= MAX_DISCOVER_RETRIES) return@Runnable
+        discoverRetries++
+        listener.onLog("P2P re-scanning for '$targetPeerName' (attempt $discoverRetries/$MAX_DISCOVER_RETRIES)")
+        discover()
     }
 
     @SuppressLint("MissingPermission")
@@ -282,6 +310,7 @@ class WifiDirectJoiner(
         val iface = group.`interface`
         if (!info.groupFormed || info.isGroupOwner || !isDashGroup(group) || iface.isNullOrBlank()) return
         mainHandler.removeCallbacks(timeoutRunnable)
+        mainHandler.removeCallbacks(retryDiscoverRunnable)
         connecting = false
         if (joined) return
         joined = true
@@ -292,6 +321,7 @@ class WifiDirectJoiner(
 
     private fun fail(error: String, why: String) {
         mainHandler.removeCallbacks(timeoutRunnable)
+        mainHandler.removeCallbacks(retryDiscoverRunnable)
         listener.onLog("P2P join failed: $why")
         listener.onJoinFailed(error, why)
     }
@@ -365,5 +395,7 @@ class WifiDirectJoiner(
 
     companion object {
         const val JOIN_TIMEOUT_MS = 20_000L
+        private const val DISCOVER_REPOLL_MS = 5_000L
+        private const val MAX_DISCOVER_RETRIES = 3
     }
 }

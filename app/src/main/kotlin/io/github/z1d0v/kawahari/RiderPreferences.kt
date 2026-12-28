@@ -1,5 +1,7 @@
 package io.github.z1d0v.kawahari
 
+import io.github.z1d0v.kawahari.core.model.AppLanguage
+import io.github.z1d0v.kawahari.core.model.UnitSystemPreference
 import io.github.z1d0v.kawahari.service.AudioOutputMode
 
 enum class AppThemeMode(val label: String) {
@@ -10,7 +12,7 @@ enum class AppThemeMode(val label: String) {
 
 enum class RouteLineColor(val label: String, val lineHex: String, val casingHex: String) {
     BLUE("Nav Blue", "#1EA7FF", "#061E3A"),
-    KAWASAKI_GREEN("Kawasaki Green", "#79F247", "#05170B"),
+    KAWASAKI_GREEN("Lime Green", "#79F247", "#05170B"),
 }
 
 data class RiderPreferences(
@@ -30,4 +32,7 @@ data class RiderPreferences(
     val routeLineColor: RouteLineColor = RouteLineColor.BLUE,
     val showBusinesses: Boolean = true,
     val autoSyncBikeClock: Boolean = true,
+    val unitSystem: UnitSystemPreference = UnitSystemPreference.AUTO_FROM_BIKE,
+    val appLanguage: AppLanguage = AppLanguage.SYSTEM,
+    val safetyNoticeAccepted: Boolean = false,
 )

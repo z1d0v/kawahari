@@ -1,0 +1,36 @@
+services:
+  photon:
+    image: rtuszik/photon-docker:latest
+    container_name: kawahari-photon
+    restart: unless-stopped
+    environment:
+      # Set REGION to "planet" (needs ~90 GB disk / 16 GB RAM) or a regional extract like "europe" (~25 GB / 8 GB RAM)
+      REGION: ${PHOTON_REGION:-europe}
+      UPDATE_STRATEGY: ${PHOTON_UPDATE_STRATEGY:-PARALLEL}
+      UPDATE_INTERVAL: ${PHOTON_UPDATE_INTERVAL:-30d}
+      JAVA_PARAMS: ${PHOTON_JAVA_PARAMS:--Xmx6g}
+    volumes:
+      - photon_data:/photon/data
+    expose:
+      - "2322"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: kawahari-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      GEOCODER_DOMAIN: ${GEOCODER_DOMAIN:?Set GEOCODER_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - photon
+
+volumes:
+  photon_data:
+  caddy_data:
+  caddy_config:

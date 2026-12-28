@@ -1,6 +1,7 @@
 package io.github.z1d0v.kawahari.dash.render
 
 import android.content.Context
+import io.github.z1d0v.kawahari.core.model.AppLanguage
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.core.model.ResolvedTheme
 import java.io.File
@@ -8,15 +9,15 @@ import java.io.File
 /**
  * Builds Kawahari's automotive TFT-calibrated MapLibre style JSONs (Day / Night / Sun) for BOTH:
  *  - Offline local `.pmtiles` (`pmtiles://file://...`, zero network required), AND
- *  - Online OpenFreeMap planet vector tiles (`https://tiles.openfreemap.org/planet` + Noto Sans Bold glyphs).
+ *  - Configurable online OpenMapTiles/OpenFreeMap planet vector tiles with localized OSM labels.
  *
  * Ensures Day never clips to white, Night renders luminous cased streets against midnight navy,
  * and Sun delivers a distinct direct-sunlight high-contrast chart.
  */
 object OfflineStyleLoader {
 
-    private const val ONLINE_TILEJSON_URL = "https://tiles.openfreemap.org/planet"
-    private const val ONLINE_GLYPHS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
+    const val DEFAULT_ONLINE_TILEJSON_URL = "https://tiles.openfreemap.org/planet"
+    const val DEFAULT_ONLINE_GLYPHS_URL = "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf"
 
     fun buildStyleJson(
         context: Context,
@@ -32,6 +33,9 @@ object OfflineStyleLoader {
         routeGeometry: List<GeoPoint> = emptyList(),
         routeLineHex: String? = null,
         routeCasingHex: String? = null,
+        language: AppLanguage = AppLanguage.SYSTEM,
+        onlineTileJsonUrl: String = DEFAULT_ONLINE_TILEJSON_URL,
+        onlineGlyphsUrl: String = DEFAULT_ONLINE_GLYPHS_URL,
     ): String {
         val assetName = when (theme) {
             ResolvedTheme.NIGHT -> "styles/kawahari-night.json"
@@ -46,6 +50,9 @@ object OfflineStyleLoader {
             routeGeometry = routeGeometry,
             routeLineHex = routeLineHex,
             routeCasingHex = routeCasingHex,
+            language = language,
+            onlineTileJsonUrl = onlineTileJsonUrl,
+            onlineGlyphsUrl = onlineGlyphsUrl,
         )
     }
 
@@ -56,11 +63,20 @@ object OfflineStyleLoader {
         routeGeometry: List<GeoPoint> = emptyList(),
         routeLineHex: String? = null,
         routeCasingHex: String? = null,
+        language: AppLanguage = AppLanguage.SYSTEM,
+        onlineTileJsonUrl: String = DEFAULT_ONLINE_TILEJSON_URL,
+        onlineGlyphsUrl: String = DEFAULT_ONLINE_GLYPHS_URL,
     ): String {
         var json = if (pmTilesPath != null) {
             template.replace("__PMTILES_PATH__", pmTilesPath)
         } else {
-            injectOnlineVectorSourceAndLabels(template, theme)
+            injectOnlineVectorSourceAndLabels(
+                template = template,
+                theme = theme,
+                language = language,
+                tileJsonUrl = onlineTileJsonUrl.ifBlank { DEFAULT_ONLINE_TILEJSON_URL },
+                glyphsUrl = onlineGlyphsUrl.ifBlank { DEFAULT_ONLINE_GLYPHS_URL },
+            )
         }
 
         if (routeGeometry.size >= 2) {
@@ -84,11 +100,22 @@ object OfflineStyleLoader {
         return json
     }
 
-    private fun injectOnlineVectorSourceAndLabels(template: String, theme: ResolvedTheme): String {
+    private fun injectOnlineVectorSourceAndLabels(
+        template: String,
+        theme: ResolvedTheme,
+        language: AppLanguage,
+        tileJsonUrl: String,
+        glyphsUrl: String,
+    ): String {
         val (textColor, haloColor) = when (theme) {
             ResolvedTheme.NIGHT -> "#E6F0FA" to "#08101A"
             ResolvedTheme.DAY -> "#1D2A38" to "#F5F8FB"
             ResolvedTheme.SUN_HIGH_CONTRAST -> "#0A1016" to "#FFFFFF"
+        }
+        val textFieldExpr = when {
+            language == AppLanguage.SYSTEM -> """["coalesce", ["get", "name:latin"], ["get", "name"]]"""
+            language == AppLanguage.JA -> """["coalesce", ["get", "name:ja"], ["get", "name"], ["get", "name:latin"]]"""
+            else -> """["coalesce", ["get", "name:${language.osmNameKey}"], ["get", "name:latin"], ["get", "name"]]"""
         }
         val onlineLabelLayers = """
     {
@@ -99,7 +126,7 @@ object OfflineStyleLoader {
       "minzoom": 13,
       "layout": {
         "symbol-placement": "line",
-        "text-field": ["coalesce", ["get", "name:latin"], ["get", "name"]],
+        "text-field": $textFieldExpr,
         "text-font": ["Noto Sans Bold"],
         "text-size": ["interpolate", ["linear"], ["zoom"], 13, 12, 16, 15],
         "text-rotation-alignment": "map"
@@ -117,7 +144,7 @@ object OfflineStyleLoader {
       "source-layer": "place",
       "filter": ["in", "class", "city", "town", "village", "suburb", "neighbourhood"],
       "layout": {
-        "text-field": ["coalesce", ["get", "name:latin"], ["get", "name"]],
+        "text-field": $textFieldExpr,
         "text-font": ["Noto Sans Bold"],
         "text-size": ["interpolate", ["linear"], ["zoom"], 8, 13, 15, 17],
         "text-max-width": 8
@@ -130,10 +157,10 @@ object OfflineStyleLoader {
     },"""
 
         return template
-            .replace("pmtiles://file://__PMTILES_PATH__", ONLINE_TILEJSON_URL)
+            .replace("pmtiles://file://__PMTILES_PATH__", tileJsonUrl)
             .replaceFirst(
                 "\"sources\": {",
-                "\"glyphs\": \"$ONLINE_GLYPHS_URL\",\n  \"sources\": {",
+                "\"glyphs\": \"$glyphsUrl\",\n  \"sources\": {",
             )
             .replaceFirst(
                 "    {\n      \"id\": \"route-casing\",",

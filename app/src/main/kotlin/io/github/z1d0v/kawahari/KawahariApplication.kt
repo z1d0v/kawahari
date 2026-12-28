@@ -17,6 +17,7 @@ import io.github.z1d0v.kawahari.nav.data.OfflineGeocoder
 import io.github.z1d0v.kawahari.nav.data.OfflineRouter
 import io.github.z1d0v.kawahari.nav.data.ParsedGpxRoute
 import io.github.z1d0v.kawahari.nav.data.RegionCatalog
+import io.github.z1d0v.kawahari.nav.data.ServiceEndpoints
 import io.github.z1d0v.kawahari.nav.data.SharedDestination
 import io.github.z1d0v.kawahari.nav.data.SqliteFtsGeocoder
 import io.github.z1d0v.kawahari.nav.data.SqliteHazardRepository
@@ -24,6 +25,7 @@ import io.github.z1d0v.kawahari.nav.engine.GuidanceEngine
 import io.github.z1d0v.kawahari.nav.engine.InputController
 import io.github.z1d0v.kawahari.service.BikeCompanionHelper
 import io.github.z1d0v.kawahari.service.CompassHeadingSource
+import io.github.z1d0v.kawahari.service.CrashReportStore
 import io.github.z1d0v.kawahari.service.GnssLocationSource
 import io.github.z1d0v.kawahari.service.PlacesStore
 import io.github.z1d0v.kawahari.service.PlanStore
@@ -50,13 +52,23 @@ sealed interface IncomingSharePayload {
 class AppContainer(app: Application) {
     private val packsRoot = File(app.filesDir, "packs")
 
+    val serviceEndpoints = ServiceEndpoints(
+        photonBaseUrl = BuildConfig.KAWAHARI_PHOTON_URL,
+        allowPublicCommunityFallback = BuildConfig.ALLOW_PUBLIC_FALLBACK,
+        routingTilesBaseUrl = BuildConfig.KAWAHARI_ROUTING_CDN_URL,
+        packCatalogUrl = BuildConfig.KAWAHARI_PACK_CATALOG_URL,
+        onlineTileJsonUrl = BuildConfig.KAWAHARI_TILES_URL,
+        onlineGlyphsUrl = BuildConfig.KAWAHARI_GLYPHS_URL,
+        userAgent = "Kawahari-Android/${BuildConfig.VERSION_NAME} (+https://github.com/z1d0v/kawahari)",
+    )
+
     val dashLink = DirectBikeLinkClient(app)
     val inputMapper = InputMapper()
     val inputController = InputController()
     val guidanceEngine = GuidanceEngine()
 
     val mapPackManager = MapPackManager(packsRoot)
-    val mapPackDownloader = MapPackDownloader(packsRoot)
+    val mapPackDownloader = MapPackDownloader(packsRoot, endpoints = serviceEndpoints)
     val preferencesStore = PreferencesStore(app)
     val placesStore = PlacesStore(File(app.filesDir, "places-memory.json"))
     val planStore = PlanStore(File(app.filesDir, "active-plan.json"))
@@ -86,6 +98,8 @@ class AppContainer(app: Application) {
         offlineGeocoder = sqliteGeocoder,
         bundledIndexProvider = { bundledPlaceIndexRef.get() },
         hotRingSearch = { q, lim, near, biz -> sqliteGeocoder.searchHotRingInstant(q, lim, near, biz) },
+        endpoints = serviceEndpoints,
+        languageProvider = { preferencesStore.load().appLanguage },
     )
     val hazardRepository = SqliteHazardRepository(
         dbFilesProvider = { mapPackManager.allHazardsDbFiles() },
@@ -108,6 +122,10 @@ class AppContainer(app: Application) {
     )
 
     init {
+        mapLibreLayer.setOnlineTileEndpoints(
+            tileJsonUrl = serviceEndpoints.onlineTileJsonUrl,
+            glyphsUrl = serviceEndpoints.onlineGlyphsUrl,
+        )
         // Re-arm Android CompanionDeviceManager presence observation (if already associated)
         // so the OS wakes Kawahari automatically on ignition even when phone is locked & app closed.
         BikeCompanionHelper.ensureObservingPresence(app)
@@ -175,6 +193,7 @@ class KawahariApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashReportStore.install(this)
         container = AppContainer(this)
     }
 }

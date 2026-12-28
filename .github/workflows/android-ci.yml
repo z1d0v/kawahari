@@ -52,12 +52,12 @@ jobs:
           KAWAHARI_KEY_ALIAS: ${{ secrets.KAWAHARI_KEY_ALIAS }}
           KAWAHARI_KEYSTORE_PASSWORD: ${{ secrets.KAWAHARI_KEYSTORE_PASSWORD }}
           KAWAHARI_KEY_PASSWORD: ${{ secrets.KAWAHARI_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease --stacktrace
+        run: ./gradlew :app:assembleFossRelease --stacktrace
 
       - name: Collect versioned APK, verify signature & SHA-256
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/kawahari-*.apk dist/
+          cp app/build/outputs/apk/foss/release/kawahari-*.apk dist/
           keytool -printcert -jarfile dist/kawahari-*.apk | grep -E "Owner:|SHA256:" || true
           (cd dist && sha256sum kawahari-*.apk > SHA256SUMS.txt)
           ls -lh dist/

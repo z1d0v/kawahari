@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,7 +48,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.z1d0v.kawahari.AppContainer
+import io.github.z1d0v.kawahari.R
 import io.github.z1d0v.kawahari.core.model.GeoPoint
+import io.github.z1d0v.kawahari.core.model.GuidanceVoiceStrings
 import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.core.model.ResolvedTheme
 import io.github.z1d0v.kawahari.core.model.RouteProfile
@@ -370,7 +373,7 @@ fun LiveRideScreen(
                             .background(KawahariPalette.AmberAlert),
                     )
                     Text(
-                        text = "RECALCULATING ROUTE…",
+                        text = stringResource(R.string.label_recalculating).uppercase(),
                         fontFamily = KawahariFonts.Display,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
@@ -455,7 +458,7 @@ fun LiveRideScreen(
                         )
                         maneuver.thenDistanceMeters?.let { thenM ->
                             Text(
-                                text = "↳ then ${NavFormatters.formatPreciseDistanceMeters(thenM)}",
+                                text = stringResource(R.string.label_then, NavFormatters.formatPreciseDistanceMeters(thenM, state.displayUnits)),
                                 style = TextStyle(
                                     fontFamily = KawahariFonts.Mono,
                                     fontSize = 12.sp,
@@ -560,7 +563,11 @@ fun LiveRideScreen(
             audioStatus = audioStatus,
             onDismiss = { showNavMenu = false },
             onSelectAudioMode = { mode -> controller.setAudioOutputMode(mode) },
-            onTestVoice = { controller.voiceGuidance.speak("In 200 meters, turn right.") },
+            onTestVoice = {
+                controller.voiceGuidance.speak(
+                    GuidanceVoiceStrings.testPrompt(prefs.appLanguage, state.displayUnits),
+                )
+            },
             onOpenSettings = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); showNavMenu = false; onOpenSettings() },
             onOpenCockpit = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); showNavMenu = false; onOpenCockpit() },
             onBrowseMap = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); showNavMenu = false; onBrowseMap() },

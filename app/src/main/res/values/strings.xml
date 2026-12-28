@@ -1,3 +1,188 @@
 <resources>
     <string name="app_name">Kawahari</string>
+
+    <!-- Bottom navigation & common -->
+    <string name="tab_plan">Plan</string>
+    <string name="tab_cockpit">Cockpit</string>
+    <string name="action_back">Back</string>
+    <string name="action_close">Close</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_share">Share</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_copied">Copied</string>
+    <string name="action_understand">I Understand</string>
+
+    <!-- Plan & search -->
+    <string name="search_placeholder">Search destination or address…</string>
+    <string name="cat_fuel">Fuel</string>
+    <string name="cat_food">Food</string>
+    <string name="cat_coffee">Coffee</string>
+    <string name="cat_parking">Parking</string>
+    <string name="cat_viewpoint">Viewpoint</string>
+    <string name="mode_ride">Ride</string>
+    <string name="mode_walk">Walk</string>
+    <string name="profile_fastest">Fastest</string>
+    <string name="profile_curvy">Curvy</string>
+    <string name="profile_extra_curvy">Extra Curvy</string>
+    <string name="profile_walk_direct">Direct</string>
+    <string name="profile_walk_scenic">Scenic</string>
+    <string name="btn_start_ride">Start Ride</string>
+    <string name="btn_start_walk">Start Walk</string>
+    <string name="btn_end_route">End</string>
+    <string name="btn_resume_nav">Navigate</string>
+    <string name="label_home">Home</string>
+    <string name="label_work">Work</string>
+    <string name="label_favorites">Favorites</string>
+    <string name="label_recent">Recent</string>
+    <string name="label_away">%1$s away</string>
+    <string name="label_then">↳ then %1$s</string>
+    <string name="label_recalculating">Recalculating…</string>
+
+    <!-- Cockpit & bike link -->
+    <string name="cockpit_dash_link">Compatible TFT Dash Link</string>
+    <string name="cockpit_connect">Connect</string>
+    <string name="cockpit_disconnect">Disconnect</string>
+    <string name="cockpit_status_live">LIVE</string>
+    <string name="cockpit_status_bt">BT LINK</string>
+    <string name="cockpit_status_p2p">WI-FI P2P</string>
+    <string name="cockpit_status_tcp">TFT STREAM</string>
+    <string name="cockpit_status_listening">LISTENING</string>
+    <string name="cockpit_status_off">OFF</string>
+    <string name="cockpit_oem_battery_msg">%1$s battery limits can pause locked-pocket link</string>
+    <string name="cockpit_oem_battery_action">UNRESTRICT ›</string>
+    <string name="cockpit_autowake_prompt">Auto-connect on ignition while phone is locked</string>
+    <string name="cockpit_autowake_enable">ENABLE ›</string>
+    <string name="cockpit_autowake_on">AUTO-WAKE ON · connects on ignition even when locked</string>
+    <string name="cockpit_wifi_drop_msg">On %1$s — disconnect it (keep Wi-Fi ON) for TFT Direct</string>
+    <string name="cockpit_wifi_drop_action">DROP ›</string>
+    <string name="cockpit_spin_conflict_msg">Stock SPIN app can intercept the bike link</string>
+    <string name="cockpit_spin_conflict_action">DISABLE ›</string>
+    <string name="cockpit_no_paired_msg">No paired compatible bike found in Bluetooth</string>
+    <string name="cockpit_pair_action">PAIR ›</string>
+    <string name="cockpit_recent_rides">Recent Rides</string>
+    <string name="cockpit_auto_record_hint">Auto-records &gt;%1$s · %2$s privacy trim</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_subtitle">Maps, units, language, voice &amp; TFT link</string>
+    <string name="settings_permissions">Permissions</string>
+    <string name="settings_grant_loc_notif">Grant Location &amp; Notification Permissions</string>
+    <string name="settings_grant_bike_perms">Grant Bluetooth &amp; Wi-Fi Direct for TFT Link</string>
+
+    <!-- Language & Units -->
+    <string name="settings_region_units_section">Language &amp; Units</string>
+    <string name="settings_language_label">App &amp; Voice Language</string>
+    <string name="settings_language_system">System</string>
+    <string name="settings_units_label">Measurement Units</string>
+    <string name="unit_auto_bike">Auto (Bike)</string>
+    <string name="unit_metric">Metric</string>
+    <string name="unit_imperial_us">US (mi/°F)</string>
+    <string name="unit_imperial_uk">UK (mi/yd)</string>
+    <string name="settings_units_auto_hint">Matches connected bike cluster units; falls back to phone region</string>
+
+    <!-- Appearance & Map -->
+    <string name="settings_appearance_section">Screen Appearance</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_route_color">Route Line Color</string>
+    <string name="route_color_blue">Nav Blue</string>
+    <string name="route_color_green">Lime Green</string>
+    <string name="settings_show_businesses">Show Businesses &amp; POIs</string>
+    <string name="settings_show_businesses_sub">Rich places on phone map; dash stays focused on roads</string>
+    <string name="settings_live_gnss">Live Fused + 1 Hz GNSS</string>
+    <string name="settings_live_gnss_sub">Instant indoor/outdoor position lock</string>
+
+    <!-- Voice & Guidance -->
+    <string name="settings_voice_section">Voice &amp; Guidance</string>
+    <string name="audio_auto">Auto</string>
+    <string name="audio_bt">Helmet BT</string>
+    <string name="audio_speaker">Speaker</string>
+    <string name="audio_muted">Muted</string>
+    <string name="status_muted">MUTED</string>
+    <string name="status_active">ACTIVE</string>
+    <string name="settings_test_voice">Test Voice Prompt</string>
+    <string name="settings_voice_muted_btn">Voice Muted</string>
+    <string name="settings_bt_leadin">Bluetooth 300 ms Lead-In</string>
+    <string name="settings_bt_leadin_sub">Prevents helmet intercoms clipping first word</string>
+    <string name="settings_less_chatty">Less Chatty Voice</string>
+    <string name="settings_less_chatty_sub">Announce only imminent turns and speed cameras</string>
+    <string name="settings_walk_haptics">Walking Pocket Haptics</string>
+    <string name="settings_walk_haptics_sub">Vibration cues on foot: double-tap left, pulse right</string>
+
+    <!-- Bike & Recording -->
+    <string name="settings_bike_section">Bike Link &amp; Ride Recording</string>
+    <string name="settings_auto_clock">Auto-Sync Bike Clock &amp; Date</string>
+    <string name="settings_auto_clock_sub">Syncs dash clock when stationary (units untouched)</string>
+    <string name="settings_telemetry">Bike Telemetry Display</string>
+    <string name="settings_telemetry_sub">Show RPM, gear &amp; low-fuel alert in Cockpit &amp; dash</string>
+    <string name="settings_auto_record">Auto-Record Trips (&gt;%1$s)</string>
+    <string name="settings_auto_record_sub">GPS, lean &amp; ride stats with %1$s privacy trim</string>
+    <string name="settings_log_file">Log Full Telemetry to File</string>
+    <string name="settings_log_file_off">Off — summaries stay in memory only</string>
+    <string name="settings_clear_logs">CLEAR STORED TELEMETRY LOGS</string>
+    <string name="settings_battery_row">Background Link Resilience</string>
+    <string name="settings_battery_ok">Unrestricted · locked-pocket link ready</string>
+    <string name="settings_battery_warn">Battery optimized on %1$s — tap to unrestrict</string>
+
+    <!-- Bike Setup & Diagnostics -->
+    <string name="bike_setup_section">Mode, Powertrain &amp; KECS</string>
+    <string name="bike_setup_empty">Connect a compatible mySPIN 2.0.9 bike to capture Riding Mode, Power, KTRC, KQS, KEBC, and KECS suspension settings. Last synced setup stays saved when parked.</string>
+    <string name="bike_no_kecs_note">Mechanical suspension detected (Base H2 SX — no KECS)</string>
+    <string name="bike_diag_section">Bike Diagnostics &amp; Info (Zero VIN)</string>
+    <string name="bike_diag_summary_empty">Odometer, clock, shift lamp, TPMS &amp; service</string>
+    <string name="bike_diag_desc_empty">Optional — connect a compatible 6.5″ mySPIN 2.0.9 TFT dash to inspect odometer, clock, shift lamp, TPMS, service reminders, battery voltage, and part number. VIN is never stored.</string>
+    <string name="bike_trim_se">H2 SX SE (KECS Skyhook)</string>
+    <string name="bike_trim_base">H2 SX Base (Mechanical)</string>
+    <string name="bike_trim_unknown">Pending sync</string>
+    <string name="bike_market_eu">EU / UK</string>
+    <string name="bike_market_na">North America</string>
+    <string name="bike_market_jp">Japan (JDM)</string>
+    <string name="bike_market_other">Global</string>
+    <string name="bike_row_detected_trim">Detected Trim</string>
+    <string name="bike_row_market">Market Spec</string>
+    <string name="bike_row_odometer">Total Odometer</string>
+    <string name="bike_row_clock">Dash Clock</string>
+    <string name="bike_row_shift_lamp">Shift-Up Lamp</string>
+    <string name="bike_row_maintenance">Maintenance</string>
+    <string name="bike_row_battery_temp">Battery / Temp</string>
+    <string name="bike_row_tyre">Tyre Pressure (F/R)</string>
+    <string name="bike_row_lean">Max Lean (L/R)</string>
+    <string name="bike_row_faults">ECU Fault Codes</string>
+    <string name="bike_row_dash_unit">Dash Unit</string>
+    <string name="bike_row_part_number">Part Number</string>
+    <string name="bike_row_protocol">mySPIN Protocol</string>
+    <string name="bike_faults_none">None (OK)</string>
+
+    <!-- Offline Maps -->
+    <string name="offline_maps_section">Offline Maps &amp; Global Routing</string>
+    <string name="offline_maps_worldwide_hint">Worldwide 5°×5° offline routing + hosted/LAN packs</string>
+
+    <!-- About & Legal -->
+    <string name="about_section">About</string>
+    <string name="about_tagline">Offline navigation &amp; compatible TFT dash companion</string>
+    <string name="about_etymology">川 (kawa, river) + 針 (hari, needle) — precision compass navigation built for long-distance riding and everyday walking, 100% local-first.</string>
+    <string name="about_developed_by">Developed by</string>
+    <string name="about_source">Source</string>
+    <string name="about_modes">Modes</string>
+    <string name="about_modes_val">Standalone phone · 6.5″ mySPIN TFT</string>
+    <string name="about_bike_link">Bike link</string>
+    <string name="about_bike_link_val">Read-only ECU · Clock sync · Zero VIN</string>
+    <string name="about_privacy">Privacy Policy</string>
+    <string name="about_privacy_val">No accounts, ads, or tracking</string>
+    <string name="about_engines">Map &amp; routing</string>
+    <string name="about_map_data">Map data</string>
+    <string name="about_license">License</string>
+    <string name="about_diagnostics">Support diagnostics</string>
+    <string name="about_copy_diag">Copy report (Zero VIN/GPS)</string>
+    <string name="about_safety_row">Safety &amp; non-affiliation</string>
+    <string name="about_safety_view">View notice</string>
+    <string name="about_disclaimer_footer">Independent project. Not affiliated with, endorsed by, or sponsored by Kawasaki Motors or Robert Bosch GmbH. All trademarks belong to their respective owners.</string>
+
+    <!-- Safety Disclaimer Dialog -->
+    <string name="safety_dialog_title">Ride Safe &amp; Notice</string>
+    <string name="safety_dialog_body">Always keep your eyes on the road and obey local traffic laws and posted signs. Adjust plans and settings only while safely stopped.\n\nKawahari is an independent, local-first navigation app compatible with mySPIN 2.0.9 motorcycle displays (such as 2022–2026 Ninja H2 SX / SE) and is not affiliated with or endorsed by Kawasaki Motors or Bosch. Map data © OpenStreetMap contributors.</string>
 </resources>

@@ -32,13 +32,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.z1d0v.kawahari.R
+import io.github.z1d0v.kawahari.core.model.BikeMarketRegion
 import io.github.z1d0v.kawahari.core.model.BikeProfileInfo
+import io.github.z1d0v.kawahari.core.model.BikeTrim
+import io.github.z1d0v.kawahari.core.model.DisplayUnits
 import io.github.z1d0v.kawahari.ui.common.NavFormatters
 import io.github.z1d0v.kawahari.ui.theme.KawahariFonts
 import io.github.z1d0v.kawahari.ui.theme.KawahariLogoMark
@@ -63,11 +68,11 @@ fun BikeSetupCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SectionLabel("Mode, Powertrain & KECS")
+            SectionLabel(stringResource(R.string.bike_setup_section))
             val badgeText = when {
-                isLive && setup.hasAnyData -> "LIVE"
+                isLive && setup.hasAnyData -> stringResource(R.string.cockpit_status_live)
                 setup.hasAnyData && bikeInfo.lastSyncedAtMs > 0L -> "LAST · ${NavFormatters.formatSyncTimestamp(bikeInfo.lastSyncedAtMs)}"
-                else -> "NOT SYNCED"
+                else -> "—"
             }
             Text(
                 text = badgeText,
@@ -83,7 +88,7 @@ fun BikeSetupCard(
 
         if (!setup.hasAnyData) {
             Text(
-                text = "Connect your Ninja H2 SX to capture Riding Mode, Power, KTRC, KQS, KEBC, and KECS suspension settings. The last synced setup stays saved here even when parked.",
+                text = stringResource(R.string.bike_setup_empty),
                 style = TextStyle(
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
@@ -144,6 +149,14 @@ fun BikeSetupCard(
                 }
             }
 
+            if (bikeInfo.modelProfile.trim == BikeTrim.H2_SX_BASE && !setup.hasKecsData) {
+                Text(
+                    text = stringResource(R.string.bike_no_kecs_note),
+                    fontSize = 11.sp,
+                    color = KawahariPalette.TextMuted,
+                )
+            }
+
             if (ledgerRows.isNotEmpty()) {
                 Column(
                     modifier = Modifier
@@ -199,9 +212,25 @@ private fun SetupHeroCell(
 }
 
 @Composable
-internal fun BikeInfoCard(bikeInfo: BikeProfileInfo) {
+internal fun BikeInfoCard(
+    bikeInfo: BikeProfileInfo,
+    units: DisplayUnits = NavFormatters.activeUnits,
+) {
     val haptic = LocalHapticFeedback.current
     var expanded by remember { mutableStateOf(false) }
+
+    val trimLabel = when (bikeInfo.modelProfile.trim) {
+        BikeTrim.H2_SX_SE -> stringResource(R.string.bike_trim_se)
+        BikeTrim.H2_SX_BASE -> stringResource(R.string.bike_trim_base)
+        BikeTrim.UNKNOWN -> stringResource(R.string.bike_trim_unknown)
+    }
+    val marketLabel = when (bikeInfo.modelProfile.marketRegion) {
+        BikeMarketRegion.EU_UK -> stringResource(R.string.bike_market_eu)
+        BikeMarketRegion.NORTH_AMERICA -> stringResource(R.string.bike_market_na)
+        BikeMarketRegion.JAPAN -> stringResource(R.string.bike_market_jp)
+        BikeMarketRegion.OTHER -> stringResource(R.string.bike_market_other)
+        BikeMarketRegion.UNKNOWN -> null
+    }
 
     MachinedCard {
         Row(
@@ -215,15 +244,15 @@ internal fun BikeInfoCard(bikeInfo: BikeProfileInfo) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                SectionLabel("Bike Diagnostics & Info (Zero VIN)")
+                SectionLabel(stringResource(R.string.bike_diag_section))
                 val summary = if (bikeInfo.hasAnyData) {
                     listOfNotNull(
-                        bikeInfo.odometerKm?.let { String.format(Locale.US, "%,d km", it) },
+                        bikeInfo.odometerKm?.let { NavFormatters.formatOdometerKm(it, units) },
                         bikeInfo.clockSyncStatus ?: bikeInfo.dashClockText,
                         bikeInfo.batteryVoltage?.let { String.format(Locale.US, "%.1f V", it) },
-                    ).joinToString(" · ").ifBlank { "Synced from H2 SX" }
+                    ).joinToString(" · ").ifBlank { trimLabel }
                 } else {
-                    "Odometer, clock, shift lamp, TPMS & service"
+                    stringResource(R.string.bike_diag_summary_empty)
                 }
                 Text(
                     text = summary,
@@ -259,7 +288,7 @@ internal fun BikeInfoCard(bikeInfo: BikeProfileInfo) {
         androidx.compose.animation.AnimatedVisibility(visible = expanded) {
             if (!bikeInfo.hasAnyData) {
                 Text(
-                    text = "Optional — connect a Kawasaki Ninja H2 SX to inspect odometer, dash clock, shift lamp, TPMS, service reminders, battery voltage, and dash part number. VIN is never stored.",
+                    text = stringResource(R.string.bike_diag_desc_empty),
                     style = TextStyle(
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
@@ -286,24 +315,43 @@ internal fun BikeInfoCard(bikeInfo: BikeProfileInfo) {
                     "${bikeInfo.maxLeanLeftDeg ?: "—"}° / ${bikeInfo.maxLeanRightDeg ?: "—"}°"
                 } else null
 
+                val rowTrimLabel = stringResource(R.string.bike_row_detected_trim)
+                val rowMarketLabel = stringResource(R.string.bike_row_market)
+                val rowOdoLabel = stringResource(R.string.bike_row_odometer)
+                val rowClockLabel = stringResource(R.string.bike_row_clock)
+                val rowShiftLabel = stringResource(R.string.bike_row_shift_lamp)
+                val rowMaintLabel = stringResource(R.string.bike_row_maintenance)
+                val rowBattLabel = stringResource(R.string.bike_row_battery_temp)
+                val rowTyreLabel = stringResource(R.string.bike_row_tyre)
+                val rowLeanLabel = stringResource(R.string.bike_row_lean)
+                val rowFaultsLabel = stringResource(R.string.bike_row_faults)
+                val rowDashLabel = stringResource(R.string.bike_row_dash_unit)
+                val rowPartLabel = stringResource(R.string.bike_row_part_number)
+                val rowProtoLabel = stringResource(R.string.bike_row_protocol)
+                val faultsNone = stringResource(R.string.bike_faults_none)
+
                 val rows = buildList {
-                    add("Total Odometer" to (bikeInfo.odometerKm?.let { String.format(Locale.US, "%,d km", it) } ?: "—"))
-                    clockDisplay?.let { add("Dash Clock" to it) }
-                    bikeInfo.shiftLampRpmText?.let { add("Shift-Up Lamp" to it) }
-                    add("Maintenance" to (bikeInfo.serviceReminderText ?: "—"))
+                    if (bikeInfo.modelProfile.trim != BikeTrim.UNKNOWN) {
+                        add(rowTrimLabel to trimLabel)
+                    }
+                    marketLabel?.let { add(rowMarketLabel to it) }
+                    add(rowOdoLabel to (bikeInfo.odometerKm?.let { NavFormatters.formatOdometerKm(it, units) } ?: "—"))
+                    clockDisplay?.let { add(rowClockLabel to it) }
+                    bikeInfo.shiftLampRpmText?.let { add(rowShiftLabel to it) }
+                    add(rowMaintLabel to (bikeInfo.serviceReminderText ?: "—"))
                     add(
-                        "Battery / Temp" to listOfNotNull(
+                        rowBattLabel to listOfNotNull(
                             bikeInfo.batteryVoltage?.let { String.format(Locale.US, "%.1f V", it) },
-                            bikeInfo.coolantTempC?.let { "$it °C" },
-                            bikeInfo.boostTempC?.let { "Boost $it °C" },
+                            bikeInfo.coolantTempC?.let { NavFormatters.formatTemperatureC(it, units) },
+                            bikeInfo.boostTempC?.let { "Boost ${NavFormatters.formatTemperatureC(it, units)}" },
                         ).joinToString(" · ").ifBlank { "—" },
                     )
-                    tyreDisplay?.let { add("Tyre Pressure (F/R)" to it) }
-                    leanDisplay?.let { add("Max Lean (L/R)" to it) }
-                    add("ECU Fault Codes" to if (bikeInfo.faultCodes.isEmpty()) "None (OK)" else bikeInfo.faultCodes.joinToString(", ") { "0x%04X".format(it) })
-                    add("Dash Unit" to (bikeInfo.dashModel ?: "ICC_6_5"))
-                    add("Part Number" to (bikeInfo.partNumber ?: "—"))
-                    add("mySPIN Protocol" to (bikeInfo.mySpinProtocolVersion ?: "2.0.9"))
+                    tyreDisplay?.let { add(rowTyreLabel to it) }
+                    leanDisplay?.let { add(rowLeanLabel to it) }
+                    add(rowFaultsLabel to if (bikeInfo.faultCodes.isEmpty()) faultsNone else bikeInfo.faultCodes.joinToString(", ") { "0x%04X".format(it) })
+                    add(rowDashLabel to (bikeInfo.dashModel ?: "ICC_6_5"))
+                    add(rowPartLabel to (bikeInfo.partNumber ?: "—"))
+                    add(rowProtoLabel to (bikeInfo.mySpinProtocolVersion ?: "2.0.9"))
                 }
                 Column(
                     modifier = Modifier
@@ -357,7 +405,11 @@ private fun BikeInfoRow(label: String, value: String) {
 }
 
 @Composable
-internal fun AboutStudioSection(appVersion: String) {
+internal fun AboutStudioSection(
+    appVersion: String,
+    onCopyDiagnostics: () -> Unit = {},
+    onOpenSafetyNotice: () -> Unit = {},
+) {
     val uriHandler = LocalUriHandler.current
     val haptic = LocalHapticFeedback.current
     val accentHairline = KawahariPalette.KawasakiGreen.copy(alpha = 0.45f)
@@ -368,7 +420,7 @@ internal fun AboutStudioSection(appVersion: String) {
             .padding(top = 4.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        SectionLabel("About")
+        SectionLabel(stringResource(R.string.about_section))
 
         Column(
             modifier = Modifier
@@ -421,7 +473,7 @@ internal fun AboutStudioSection(appVersion: String) {
                         }
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "Offline maps & H2 SX navigation",
+                            text = stringResource(R.string.about_tagline),
                             fontSize = 12.sp,
                             color = KawahariPalette.TextSecondary,
                         )
@@ -430,7 +482,7 @@ internal fun AboutStudioSection(appVersion: String) {
 
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "川 (kawa, river) + 針 (hari, needle) — Kawasaki's River Mark meeting the crisp directional blade of a touring compass.",
+                    text = stringResource(R.string.about_etymology),
                     style = TextStyle(
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
@@ -442,7 +494,7 @@ internal fun AboutStudioSection(appVersion: String) {
 
             HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
             AboutMetaRow(
-                label = "Developed by",
+                label = stringResource(R.string.about_developed_by),
                 value = "z1d0v",
                 accentValue = true,
                 onClick = {
@@ -452,7 +504,7 @@ internal fun AboutStudioSection(appVersion: String) {
             )
             HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
             AboutMetaRow(
-                label = "Source",
+                label = stringResource(R.string.about_source),
                 value = "z1d0v/kawahari",
                 accentValue = true,
                 onClick = {
@@ -461,16 +513,24 @@ internal fun AboutStudioSection(appVersion: String) {
                 },
             )
             HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
-            AboutMetaRow(label = "Modes", value = "Standalone phone · H2 SX TFT")
+            AboutMetaRow(label = stringResource(R.string.about_modes), value = stringResource(R.string.about_modes_val))
             HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
-            AboutMetaRow(label = "Bike link", value = "Read-only ECU · Optional clock sync · Zero VIN")
-            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
-            AboutMetaRow(label = "Privacy", value = "No accounts, ads, or tracking")
-            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
-            AboutMetaRow(label = "Map & routing", value = "MapLibre · OpenFreeMap · BRouter")
+            AboutMetaRow(label = stringResource(R.string.about_bike_link), value = stringResource(R.string.about_bike_link_val))
             HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
             AboutMetaRow(
-                label = "Map data",
+                label = stringResource(R.string.about_privacy),
+                value = stringResource(R.string.about_privacy_val),
+                accentValue = true,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    runCatching { uriHandler.openUri("https://github.com/z1d0v/kawahari/blob/main/PRIVACY.md") }
+                },
+            )
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            AboutMetaRow(label = stringResource(R.string.about_engines), value = "MapLibre · OpenFreeMap · BRouter")
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            AboutMetaRow(
+                label = stringResource(R.string.about_map_data),
                 value = "© OpenStreetMap contributors",
                 accentValue = true,
                 onClick = {
@@ -479,7 +539,37 @@ internal fun AboutStudioSection(appVersion: String) {
                 },
             )
             HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
-            AboutMetaRow(label = "License", value = "MIT")
+            AboutMetaRow(
+                label = stringResource(R.string.about_diagnostics),
+                value = stringResource(R.string.about_copy_diag),
+                accentValue = true,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCopyDiagnostics()
+                },
+            )
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            AboutMetaRow(
+                label = stringResource(R.string.about_safety_row),
+                value = stringResource(R.string.about_safety_view),
+                accentValue = true,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onOpenSafetyNotice()
+                },
+            )
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            AboutMetaRow(label = stringResource(R.string.about_license), value = "MIT")
+            HorizontalDivider(thickness = 1.dp, color = KawahariPalette.HairlineBorder)
+            Text(
+                text = stringResource(R.string.about_disclaimer_footer),
+                style = TextStyle(
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    color = KawahariPalette.TextMuted,
+                ),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
         }
     }
 }

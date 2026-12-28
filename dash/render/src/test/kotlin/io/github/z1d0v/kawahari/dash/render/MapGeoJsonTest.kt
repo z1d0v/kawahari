@@ -1,6 +1,7 @@
 package io.github.z1d0v.kawahari.dash.render
 
 import io.github.z1d0v.kawahari.core.model.BikeTelemetry
+import io.github.z1d0v.kawahari.core.model.AppLanguage
 import io.github.z1d0v.kawahari.core.model.DashScreen
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.core.model.MenuState
@@ -137,5 +138,27 @@ class MapGeoJsonTest {
             val offlineUrl = offlineRoot.getJSONObject("sources").getJSONObject("openmaptiles").getString("url")
             assertEquals("pmtiles://file:///data/packs/sample/map.pmtiles", offlineUrl)
         }
+
+        // Localized Japanese & German labels + custom CDN tile/glyph endpoints
+        val dayTemplate = File(assetsDir, "kawahari-day.json").readText()
+        val jaJson = OfflineStyleLoader.transformStyleJson(
+            template = dayTemplate,
+            theme = ResolvedTheme.DAY,
+            pmTilesPath = null,
+            language = AppLanguage.JA,
+            onlineTileJsonUrl = "https://tiles.example.com/planet",
+            onlineGlyphsUrl = "https://tiles.example.com/fonts/{fontstack}/{range}.pbf",
+        )
+        assertTrue(jaJson.contains(""""name:ja""""))
+        assertTrue(jaJson.contains("https://tiles.example.com/planet"))
+        assertTrue(jaJson.contains("https://tiles.example.com/fonts/{fontstack}/{range}.pbf"))
+
+        val deJson = OfflineStyleLoader.transformStyleJson(
+            template = dayTemplate,
+            theme = ResolvedTheme.DAY,
+            pmTilesPath = null,
+            language = AppLanguage.DE,
+        )
+        assertTrue(deJson.contains(""""name:de""""))
     }
 }

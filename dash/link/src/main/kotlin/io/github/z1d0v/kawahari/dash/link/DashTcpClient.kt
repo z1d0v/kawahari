@@ -710,12 +710,20 @@ class DashTcpClient : DashLinkClient {
                     val lb = ByteBuffer.wrap(slice).order(ByteOrder.LITTLE_ENDIAN)
                     val fields = IntArray(33) { lb.int }
                     val boostTemp = fields[3].takeIf { it in -30..180 }
-                    val tyreFront = fields[4].takeIf { it in 10..600 }
-                    val tyreRear = fields[5].takeIf { it in 10..600 }
-                    val tyreUnit = fields[32].takeIf { it in 0..4 }
+                    // Reject missing-sensor / sentinel codes (0, 255, 510, >500) on Base H2 SX models without TPMS
+                    val tyreFront = fields[4].takeIf { it in 10..500 && it != 255 }
+                    val tyreRear = fields[5].takeIf { it in 10..500 && it != 255 }
+                    val tyreUnit = fields[32].takeIf { it in 0..2 }
                     DashProtocol.parseLiveData(slice, lastTelemetry, now)?.let { live ->
                         lastTelemetry = live
                         _telemetry.tryEmit(live)
+                        val prevProfile = _bikeInfo.value.modelProfile
+                        val hasTpmsNow = (tyreFront != null || tyreRear != null)
+                        val updatedProfile = if (hasTpmsNow && prevProfile.hasTpms != true) {
+                            prevProfile.copy(hasTpms = true)
+                        } else {
+                            prevProfile
+                        }
                         _bikeInfo.value = _bikeInfo.value.copy(
                             odometerKm = live.odometerKm ?: _bikeInfo.value.odometerKm,
                             coolantTempC = live.coolantTempC ?: _bikeInfo.value.coolantTempC,
@@ -725,6 +733,7 @@ class DashTcpClient : DashLinkClient {
                             tyreUnitCode = tyreUnit ?: _bikeInfo.value.tyreUnitCode,
                             fuelBars = if (live.hasFuelReading) live.fuelBars else _bikeInfo.value.fuelBars,
                             estimatedRangeKm = if (live.hasFuelReading) live.estimatedRangeKm else _bikeInfo.value.estimatedRangeKm,
+                            modelProfile = updatedProfile,
                             lastSyncedAtMs = now,
                         )
                     }
@@ -767,16 +776,26 @@ class DashTcpClient : DashLinkClient {
 
             IncomingOemReply.RIDING_SETTINGS -> {
                 DashProtocol.parseRidingSetup(slice)?.let { setup ->
+                    val prevProfile = _bikeInfo.value.modelProfile
+                    val trim = DashProtocol.inferTrim(setup, prevProfile.trim)
                     onLog(
-                        "OEM RIDING: mode=${setup.ridingMode ?: "?"}, pwr=${setup.powerMode ?: "?"}, " +
+                        "OEM RIDING (${trim.name}): mode=${setup.ridingMode ?: "?"}, pwr=${setup.powerMode ?: "?"}, " +
                             "ktrc=${setup.ktrcLevel ?: "?"}, kqs=${setup.kqsEnabled ?: "?"}, " +
-                            "kecs=${setup.kecsMode ?: "-"}, preload=${setup.kecsPreload ?: "-"}",
+                            "kecs=${setup.kecsMode ?: "none"}, preload=${setup.kecsPreload ?: "none"}",
                     )
                     _bikeInfo.value = _bikeInfo.value.copy(
                         ridingSetup = setup,
+                        modelProfile = prevProfile.copy(
+                            trim = trim,
+                            hasKecs = setup.hasKecsData,
+                        ),
                         lastSyncedAtMs = now,
                     )
                 }
+            }
+
+            IncomingOemReply.RIDING_SETTINGS_ERROR -> {
+                onLog("OEM RIDING_SETTINGS unavailable on this dash/firmware (len=$len)")
             }
 
             IncomingOemReply.GENERAL_SETTINGS -> {
@@ -784,10 +803,33 @@ class DashTcpClient : DashLinkClient {
                     lastGeneralSettingsFields = fields
                     val clockText = DashProtocol.formatDashClock(fields)
                     val shiftText = DashProtocol.formatShiftLampRpm(fields[DashProtocol.GS_SHIFT_LAMP])
-                    onLog("OEM GENERAL: clock=${clockText ?: "?"}, shift=${shiftText ?: "?"}, raw=${fields.contentToString()}")
+                    val decodedUnits = DashProtocol.parseGeneralSettingsUnits(fields)
+                    val inferredMarket = DashProtocol.inferMarketRegion(fields)
+                    val clock24h = fields[DashProtocol.GS_CLOCK_FORMAT] != 0
+                    onLog(
+                        "OEM GENERAL: clock=${clockText ?: "?"}, shift=${shiftText ?: "?"}, " +
+                            "units=${decodedUnits?.distance ?: "?"}/${decodedUnits?.fuelEconomy ?: "?"}/${decodedUnits?.temperature ?: "?"}, " +
+                            "market=$inferredMarket",
+                    )
+                    if (decodedUnits != null) {
+                        lastTelemetry = lastTelemetry.copy(
+                            units = decodedUnits,
+                            hasUnitsFromBike = true,
+                            timestampMs = now,
+                        )
+                        _telemetry.tryEmit(lastTelemetry)
+                    }
+                    val prevProfile = _bikeInfo.value.modelProfile
                     _bikeInfo.value = _bikeInfo.value.copy(
                         dashClockText = clockText ?: _bikeInfo.value.dashClockText,
                         shiftLampRpmText = shiftText ?: _bikeInfo.value.shiftLampRpmText,
+                        units = decodedUnits ?: _bikeInfo.value.units,
+                        modelProfile = prevProfile.copy(
+                            marketRegion = inferredMarket.takeIf { it != io.github.z1d0v.kawahari.core.model.BikeMarketRegion.UNKNOWN }
+                                ?: prevProfile.marketRegion,
+                            dateFormatCode = fields[DashProtocol.GS_DATE_FORMAT],
+                            clock24h = clock24h,
+                        ),
                         lastSyncedAtMs = now,
                     )
                 }

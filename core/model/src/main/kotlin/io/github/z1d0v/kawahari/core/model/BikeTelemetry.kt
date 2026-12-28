@@ -4,6 +4,33 @@ enum class DistanceUnit { KM, MILES }
 enum class FuelEconomyUnit { L_PER_100KM, KM_PER_L, MPG_UK, MPG_US }
 enum class TemperatureUnit { CELSIUS, FAHRENHEIT }
 
+enum class BikeTrim {
+    UNKNOWN,
+    H2_SX_BASE,
+    H2_SX_SE,
+}
+
+enum class BikeMarketRegion {
+    UNKNOWN,
+    EU_UK,
+    NORTH_AMERICA,
+    JAPAN,
+    OTHER,
+}
+
+/**
+ * Non-invasive hardware/trim/market profile inferred strictly from zero-VIN mySPIN frames
+ * (KECS suspension presence, TPMS presence, unit/date/clock codes, dash part number, mySPIN version).
+ */
+data class BikeModelProfile(
+    val trim: BikeTrim = BikeTrim.UNKNOWN,
+    val marketRegion: BikeMarketRegion = BikeMarketRegion.UNKNOWN,
+    val hasKecs: Boolean? = null,
+    val hasTpms: Boolean? = null,
+    val dateFormatCode: Int? = null,
+    val clock24h: Boolean? = null,
+)
+
 data class BikeUnitSettings(
     val distance: DistanceUnit = DistanceUnit.KM,
     val fuelEconomy: FuelEconomyUnit = FuelEconomyUnit.L_PER_100KM,
@@ -31,6 +58,7 @@ data class BikeTelemetry(
     val odometerKm: Int? = null,
     val batteryVoltage: Float? = null,
     val units: BikeUnitSettings = BikeUnitSettings(),
+    val hasUnitsFromBike: Boolean = false,
     val timestampMs: Long = 0L,
 ) {
     val gearLabel: String
@@ -168,6 +196,8 @@ data class BikeProfileInfo(
     val clockSyncStatus: String? = null,
     val shiftLampRpmText: String? = null,
     val ridingSetup: BikeRidingSetup = BikeRidingSetup(),
+    val units: BikeUnitSettings? = null,
+    val modelProfile: BikeModelProfile = BikeModelProfile(),
     val faultCodes: List<Int> = emptyList(),
     val lastSyncedAtMs: Long = 0L,
 ) {

@@ -52,13 +52,31 @@ data class DownloadProgress(
         }
 }
 
+data class HostedPackEntry(
+    val regionId: String,
+    val manifestUrl: String,
+    val totalBytes: Long = 0L,
+    val updatedAt: String? = null,
+)
+
+data class HostedPackCatalog(
+    val version: Int = 1,
+    val regions: Map<String, HostedPackEntry> = emptyMap(),
+)
+
 /**
- * Streams offline region packs & BRouter routing tiles over HTTP/HTTPS with atomic temp-file swap.
- * Shared BRouter .rd5 tiles are downloaded into packs/_routing/ so adjacent countries (e.g. Switzerland + Italy + Austria)
- * automatically reuse overlapping border tiles and route seamlessly across borders.
+ * Streams offline region packs & BRouter routing tiles over HTTP/HTTPS with atomic temp-file swap
+ * and optional SHA-256 verification.
+ *
+ * Resolution order for one-tap region downloads:
+ * 1. Explicit custom/LAN pack server URL entered by user.
+ * 2. Hosted CDN `catalog.json` (when configured in [endpoints.packCatalogUrl]) -> full offline bundle
+ *    (`map.pmtiles`, `search.db`, `hazards.db`, `.rd5` routing).
+ * 3. Shared cross-border BRouter `.rd5` routing tiles from [endpoints.routingTilesBaseUrl].
  */
 class MapPackDownloader(
     private val packsRoot: File,
+    private val endpoints: ServiceEndpoints = ServiceEndpoints(),
 ) {
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -67,19 +85,14 @@ class MapPackDownloader(
     private val _progress = MutableStateFlow(DownloadProgress())
     val progress: StateFlow<DownloadProgress> = _progress
     private val activeCall = AtomicReference<Call?>(null)
+    @Volatile
+    private var cachedCatalog: HostedPackCatalog? = null
 
     fun cancelActiveDownload() {
         activeCall.getAndSet(null)?.cancel()
         _progress.value = DownloadProgress(active = false, label = "Download cancelled")
     }
 
-    /**
-     * One-tap region download.
-     * - If [customServerUrl] is blank (default), downloads the region's BRouter .rd5 routing tiles
-     *   directly into the shared cross-border routing pool (skipping tiles already installed).
-     * - If [customServerUrl] is provided, syncs the full region pack (map.pmtiles, search.db,
-     *   hazards.db, routing) from the server's manifest.json.
-     */
     suspend fun downloadRegion(
         region: RegionSpec,
         customServerUrl: String? = null,
@@ -92,19 +105,47 @@ class MapPackDownloader(
             }
             return downloadFullPackFromManifest(manifestUrl, activeRegionId = region.id)
         }
+        // Check hosted CDN catalog first for full one-tap offline region bundles (.pmtiles + search.db + hazards.db + .rd5)
+        if (endpoints.hasHostedPackCatalog) {
+            val catalog = fetchHostedCatalog()
+            val entry = catalog?.regions?.get(region.id)
+            if (entry != null) {
+                val res = downloadFullPackFromManifest(entry.manifestUrl, activeRegionId = region.id)
+                if (res.isSuccess) return res
+            }
+        }
         return downloadRoutingTilesToSharedPool(region)
+    }
+
+    private suspend fun fetchHostedCatalog(): HostedPackCatalog? = withContext(Dispatchers.IO) {
+        cachedCatalog?.let { return@withContext it }
+        val url = endpoints.packCatalogUrl.trim()
+        if (!url.startsWith("http")) return@withContext null
+        runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", endpoints.userAgent)
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body?.string() ?: return@use null
+                parseCatalogJson(body, fallbackBaseUrl = url.substringBeforeLast('/')).also {
+                    cachedCatalog = it
+                }
+            }
+        }.getOrNull()
     }
 
     private suspend fun downloadRoutingTilesToSharedPool(region: RegionSpec): Result<File> =
         withContext(Dispatchers.IO) {
             val poolDir = File(packsRoot, MapPackManager.SHARED_ROUTING_DIR).apply { mkdirs() }
             val packManager = MapPackManager(packsRoot)
-            // Merge any existing per-pack .rd5 tiles into the pool first so we never re-download shared border tiles
             packManager.ensureMergedRoutingDir()
 
+            val routingBase = endpoints.routingTilesBaseUrl.trimEnd('/')
             val tileTargets = region.rd5Tiles.map { tile ->
-                "https://brouter.de/brouter/segments4/$tile" to File(poolDir, tile)
-            } + ("https://raw.githubusercontent.com/abrensch/brouter/master/misc/profiles2/lookups.dat" to File(poolDir, "lookups.dat"))
+                "$routingBase/$tile" to File(poolDir, tile)
+            } + (endpoints.routingLookupsUrl to File(poolDir, "lookups.dat"))
 
             val pending = tileTargets.filter { (_, target) -> !target.isFile || target.length() == 0L }
 
@@ -154,7 +195,9 @@ class MapPackDownloader(
                 activeRegionId = activeRegionId,
                 label = "Connecting to pack server…",
             )
-            val bodyText = httpClient.newCall(Request.Builder().url(manifestUrl).build()).execute().use { resp ->
+            val bodyText = httpClient.newCall(
+                Request.Builder().url(manifestUrl).header("User-Agent", endpoints.userAgent).build(),
+            ).execute().use { resp ->
                 check(resp.isSuccessful) { "HTTP ${resp.code} fetching $manifestUrl" }
                 resp.body?.string() ?: error("Empty manifest")
             }
@@ -162,15 +205,19 @@ class MapPackDownloader(
             val region = root.optString("region", activeRegionId ?: "custom")
             val filesObj = root.getJSONObject("files")
             val regionDir = File(packsRoot, region).apply { mkdirs() }
+            val packManager = MapPackManager(packsRoot)
 
             val keys = filesObj.keys().asSequence().toList().sorted()
             val pending = keys.filter { relPath ->
-                val expectedBytes = filesObj.getJSONObject(relPath).optLong("bytes", -1L)
+                val meta = filesObj.getJSONObject(relPath)
+                val expectedBytes = meta.optLong("bytes", -1L)
                 val target = File(regionDir, relPath)
                 !(target.isFile && expectedBytes > 0L && target.length() == expectedBytes)
             }
 
             pending.forEachIndexed { idx, relPath ->
+                val meta = filesObj.getJSONObject(relPath)
+                val expectedSha = meta.optString("sha256", "").trim().takeIf { it.length == 64 }
                 val target = File(regionDir, relPath)
                 target.parentFile?.mkdirs()
                 downloadSingleFile(
@@ -181,8 +228,15 @@ class MapPackDownloader(
                     stepIndex = idx + 1,
                     totalSteps = pending.size,
                 )
+                if (expectedSha != null) {
+                    val actual = packManager.sha256Hex(target)
+                    if (!actual.equals(expectedSha, ignoreCase = true)) {
+                        target.delete()
+                        error("SHA-256 mismatch for ${target.name}")
+                    }
+                }
             }
-            MapPackManager(packsRoot).ensureMergedRoutingDir()
+            packManager.ensureMergedRoutingDir()
             _progress.value = DownloadProgress(
                 active = false,
                 activeRegionId = null,
@@ -237,7 +291,10 @@ class MapPackDownloader(
         totalSteps: Int,
     ) {
         val tmp = File(target.parentFile, "${target.name}.part")
-        val req = Request.Builder().url(url).build()
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", endpoints.userAgent)
+            .build()
         val call = httpClient.newCall(req)
         activeCall.set(call)
         try {
@@ -289,6 +346,31 @@ class MapPackDownloader(
             if (tmp.exists() && (!target.exists() || target.length() == 0L)) {
                 tmp.delete()
             }
+        }
+    }
+
+    companion object {
+        fun parseCatalogJson(jsonText: String, fallbackBaseUrl: String): HostedPackCatalog {
+            val root = JSONObject(jsonText)
+            val version = root.optInt("version", 1)
+            val baseUrl = root.optString("base_url", "").trim().ifBlank { fallbackBaseUrl }.trimEnd('/')
+            val regionsObj = root.optJSONObject("regions") ?: return HostedPackCatalog(version = version)
+            val parsed = LinkedHashMap<String, HostedPackEntry>()
+            val keys = regionsObj.keys()
+            while (keys.hasNext()) {
+                val id = keys.next()
+                val obj = regionsObj.optJSONObject(id) ?: continue
+                val rawManifest = obj.optString("manifest", "").trim()
+                if (rawManifest.isBlank()) continue
+                val manifestUrl = if (rawManifest.startsWith("http")) rawManifest else "$baseUrl/${rawManifest.trimStart('/')}"
+                parsed[id] = HostedPackEntry(
+                    regionId = id,
+                    manifestUrl = manifestUrl,
+                    totalBytes = obj.optLong("total_bytes", 0L),
+                    updatedAt = obj.optString("updated_at", "").takeIf { it.isNotBlank() },
+                )
+            }
+            return HostedPackCatalog(version = version, regions = parsed)
         }
     }
 }

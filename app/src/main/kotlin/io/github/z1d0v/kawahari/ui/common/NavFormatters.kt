@@ -12,29 +12,52 @@ import androidx.compose.material.icons.rounded.TurnSlightLeft
 import androidx.compose.material.icons.rounded.TurnSlightRight
 import androidx.compose.material.icons.rounded.UTurnLeft
 import androidx.compose.ui.graphics.vector.ImageVector
+import io.github.z1d0v.kawahari.core.model.DisplayUnits
 import io.github.z1d0v.kawahari.core.model.ManeuverType
+import io.github.z1d0v.kawahari.core.model.UnitFormatter
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Thread-safe, zero-duplication formatters and maneuver icon mappings shared across
+ * Thread-safe, unit-aware formatters and maneuver icon mappings shared across
  * Plan, Live Navigation, Cockpit, and Settings screens.
  */
 object NavFormatters {
 
+    @Volatile
+    var activeUnits: DisplayUnits = DisplayUnits.METRIC
+
     private val CLOCK_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
     private val SYNC_STAMP_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d · HH:mm", Locale.US)
 
-    fun formatDistanceMeters(meters: Int): String = when {
-        meters >= 10_000 -> "${(meters + 500) / 1000} km"
-        meters >= 1_000 -> String.format(Locale.US, "%.1f km", meters / 1000.0)
-        else -> "$meters m"
-    }
+    fun formatDistanceMeters(meters: Int, units: DisplayUnits = activeUnits): String =
+        UnitFormatter.formatDistanceMeters(meters, units, precise = false)
 
-    fun formatPreciseDistanceMeters(meters: Int): String =
-        if (meters >= 1_000) String.format(Locale.US, "%.1f km", meters / 1000.0) else "$meters m"
+    fun formatPreciseDistanceMeters(meters: Int, units: DisplayUnits = activeUnits): String =
+        UnitFormatter.formatDistanceMeters(meters, units, precise = true)
+
+    fun formatSpeedValue(kmh: Int, units: DisplayUnits = activeUnits): Int =
+        UnitFormatter.speedValue(kmh, units)
+
+    fun speedUnitLabel(units: DisplayUnits = activeUnits): String =
+        UnitFormatter.speedUnitLabel(units)
+
+    fun formatSpeedKmh(kmh: Int, units: DisplayUnits = activeUnits): String =
+        UnitFormatter.formatSpeed(kmh, units)
+
+    fun formatOdometerKm(km: Int, units: DisplayUnits = activeUnits): String =
+        UnitFormatter.formatOdometerKm(km, units)
+
+    fun formatRangeKm(km: Int, units: DisplayUnits = activeUnits): String =
+        UnitFormatter.formatRangeKm(km, units)
+
+    fun formatTemperatureC(celsius: Int, units: DisplayUnits = activeUnits): String =
+        UnitFormatter.formatTemperatureC(celsius, units)
+
+    fun formatFuelConsumption(lPer100Km: Float, units: DisplayUnits = activeUnits): String =
+        UnitFormatter.formatFuelConsumption(lPer100Km, units)
 
     fun formatDurationSeconds(seconds: Int): String {
         val totalMin = (seconds / 60).coerceAtLeast(1)

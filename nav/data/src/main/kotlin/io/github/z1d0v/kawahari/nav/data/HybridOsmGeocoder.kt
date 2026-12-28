@@ -1,5 +1,6 @@
 package io.github.z1d0v.kawahari.nav.data
 
+import io.github.z1d0v.kawahari.core.model.AppLanguage
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -17,6 +18,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
 /**
@@ -24,14 +26,17 @@ import kotlin.math.roundToInt
  *
  * - Wave 1 (0 ms, zero debounce): Local SQLite FTS5 pool + Bilingual BuiltInGazetteer +
  *   LRU exact/prefix-refined cache so keystrokes respond instantaneously without flicker.
- * - Wave 2 (parallel, HTTP/2 keep-alive): Fires Open-Meteo (0.17 ms server autocomplete)
- *   and OpenStreetMap Nominatim (multilingual English + local names, businesses, streets,
- *   buildings) in parallel after a compact 180 ms typing debounce, streaming results as each lands.
+ * - Wave 2 (configured backend first):
+ *   - If [endpoints.photonBaseUrl] is configured (self-hosted Photon for commercial/Play scale),
+ *     queries dedicated Photon `/api` & `/reverse` directly with zero public Nominatim hits.
+ *   - Otherwise (FOSS / community mode), fires Open-Meteo prefix + strictly rate-limited OSM Nominatim.
  */
 class HybridOsmGeocoder(
     private val offlineGeocoder: OfflineGeocoder,
     private val bundledIndexProvider: () -> MonodrivePlaceIndex = { MonodrivePlaceIndex.empty() },
     private val hotRingSearch: (query: String, limit: Int, near: GeoPoint?, includeBusinesses: Boolean) -> List<PlaceSearchResult> = { _, _, _, _ -> emptyList() },
+    private val endpoints: ServiceEndpoints = ServiceEndpoints(),
+    private val languageProvider: () -> AppLanguage = { AppLanguage.SYSTEM },
 ) : OfflineGeocoder {
 
     private data class CacheEntry(
@@ -44,6 +49,8 @@ class HybridOsmGeocoder(
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(5, TimeUnit.SECONDS)
         .build()
+
+    private val lastPublicNominatimMs = AtomicLong(0L)
 
     private val cacheLock = Any()
     private val searchCache = object : LinkedHashMap<String, CacheEntry>(128, 0.75f, true) {
@@ -97,10 +104,33 @@ class HybridOsmGeocoder(
             return@flow
         }
 
-        // Compact debounce strictly for remote network calls so rapid typing never hits Nominatim rate limits
-        delay(180L)
+        // Compact debounce strictly for remote network calls
+        delay(if (endpoints.hasDedicatedGeocoder) 140L else 220L)
 
-        // Wave 2: Parallel Open-Meteo (fast prefix cities) + OSM Nominatim (full multilingual POIs/businesses/streets)
+        // Wave 2: Dedicated self-hosted Photon primary mode OR community fallback
+        if (endpoints.hasDedicatedGeocoder) {
+            val photonHits = queryPhotonSearch(
+                baseUrl = endpoints.photonBaseUrl,
+                query = trimmed,
+                limit = (limit * 2).coerceAtLeast(10),
+                near = near,
+                includeBusinesses = includeBusinesses,
+            )
+            val finalMerged = mergeAndDedupe(builtIn + localFts + photonHits + hotRingHits + bundledHits, limit)
+            if (finalMerged.isNotEmpty()) {
+                putCache(normKey, finalMerged)
+                emit(finalMerged)
+            }
+            if (photonHits.isNotEmpty() || !endpoints.allowPublicCommunityFallback) {
+                return@flow
+            }
+        }
+
+        if (!endpoints.allowPublicCommunityFallback) {
+            return@flow
+        }
+
+        // Community mode: Parallel Open-Meteo (fast prefix cities) + rate-limited OSM Nominatim
         coroutineScope {
             val meteoDeferred = if (!trimmed.contains(' ')) {
                 async { queryOpenMeteoPrefix(trimmed, count = 6, near = near) }
@@ -160,13 +190,25 @@ class HybridOsmGeocoder(
             return@withContext local
         }
 
-        val remote = queryNominatimSearch(
-            query = category.queryTerm,
-            limit = (limit * 2).coerceAtLeast(10),
-            near = near,
-            includeBusinesses = true,
-            bounded = true,
-        )
+        val remote = if (endpoints.hasDedicatedGeocoder) {
+            queryPhotonSearch(
+                baseUrl = endpoints.photonBaseUrl,
+                query = category.queryTerm,
+                limit = (limit * 2).coerceAtLeast(10),
+                near = near,
+                includeBusinesses = true,
+            )
+        } else if (endpoints.allowPublicCommunityFallback) {
+            queryNominatimSearch(
+                query = category.queryTerm,
+                limit = (limit * 2).coerceAtLeast(10),
+                near = near,
+                includeBusinesses = true,
+                bounded = true,
+            )
+        } else {
+            emptyList()
+        }
 
         val merged = mergeAndDedupe(local + remote, limit * 2)
             .sortedBy { near.distanceMetersTo(it.location) }
@@ -179,55 +221,19 @@ class HybridOsmGeocoder(
         val rKey = String.format(Locale.US, "%.5f,%.5f", point.lat, point.lon)
         synchronized(cacheLock) { reverseCache[rKey] }?.let { return@withContext it }
 
-        // Tier 1 (parallel): Fire Nominatim (zoom=18, building/address precision) and
-        // Komoot Photon (limit=5 within 60m, rescues exact house numbers & object centers) together!
-        val online = coroutineScope {
-            val nomDeferred = async {
-                runCatching {
-                    val url = "https://nominatim.openstreetmap.org/reverse".toHttpUrl().newBuilder()
-                        .addQueryParameter("lat", String.format(Locale.US, "%.6f", point.lat))
-                        .addQueryParameter("lon", String.format(Locale.US, "%.6f", point.lon))
-                        .addQueryParameter("zoom", "18")
-                        .addQueryParameter("format", "jsonv2")
-                        .addQueryParameter("addressdetails", "1")
-                        .addQueryParameter("namedetails", "1")
-                        .build()
-                    val req = Request.Builder()
-                        .url(url)
-                        .header("User-Agent", USER_AGENT)
-                        .header("Accept-Language", ACCEPT_LANGUAGES)
-                        .build()
-                    httpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use null
-                        val body = resp.body?.string() ?: return@use null
-                        parseNominatimReverseCandidate(JSONObject(body), tapPoint = point)
-                    }
-                }.getOrNull()
-            }
-            val photonDeferred = async {
-                runCatching {
-                    val url = "https://photon.komoot.io/reverse".toHttpUrl().newBuilder()
-                        .addQueryParameter("lat", String.format(Locale.US, "%.6f", point.lat))
-                        .addQueryParameter("lon", String.format(Locale.US, "%.6f", point.lon))
-                        .addQueryParameter("limit", "5")
-                        .addQueryParameter("radius", "0.06")
-                        .build()
-                    val req = Request.Builder()
-                        .url(url)
-                        .header("User-Agent", USER_AGENT)
-                        .header("Accept-Language", ACCEPT_LANGUAGES)
-                        .build()
-                    httpClient.newCall(req).execute().use { resp ->
-                        if (!resp.isSuccessful) return@use null
-                        val body = resp.body?.string() ?: return@use null
-                        parsePhotonReverseCandidate(body, tapPoint = point)
-                    }
-                }.getOrNull()
-            }
-            mergeReverseCandidates(nomDeferred.await(), photonDeferred.await())
+        // Tier 1: Dedicated self-hosted Photon OR community parallel Nominatim + Photon
+        val online = if (endpoints.hasDedicatedGeocoder) {
+            queryPhotonReverse(endpoints.photonBaseUrl, point)?.place
+                ?: if (endpoints.allowPublicCommunityFallback) {
+                    queryPublicReversePair(point)
+                } else null
+        } else if (endpoints.allowPublicCommunityFallback) {
+            queryPublicReversePair(point)
+        } else {
+            null
         }
 
-        // Tier 2: 100% offline SQLite FTS -> bundled 22,907-place MonodrivePlaceIndex nearest lookup
+        // Tier 2: 100% offline SQLite FTS -> bundled place index nearest lookup
         val resolved = online
             ?: offlineGeocoder.reverseGeocode(point)
             ?: bundledIndexProvider().nearest(point, maxDistanceMeters = 18_000.0)
@@ -238,46 +244,143 @@ class HybridOsmGeocoder(
         resolved
     }
 
+    private suspend fun queryPublicReversePair(point: GeoPoint): PlaceSearchResult? = coroutineScope {
+        val nomDeferred = async {
+            if (!acquirePublicNominatimSlot()) return@async null
+            runCatching {
+                val url = "${endpoints.nominatimBaseUrl.trimEnd('/')}/reverse".toHttpUrl().newBuilder()
+                    .addQueryParameter("lat", String.format(Locale.US, "%.6f", point.lat))
+                    .addQueryParameter("lon", String.format(Locale.US, "%.6f", point.lon))
+                    .addQueryParameter("zoom", "18")
+                    .addQueryParameter("format", "jsonv2")
+                    .addQueryParameter("addressdetails", "1")
+                    .addQueryParameter("namedetails", "1")
+                    .build()
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", endpoints.userAgent)
+                    .header("Accept-Language", activeAcceptLanguage())
+                    .build()
+                httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val body = resp.body?.string() ?: return@use null
+                    parseNominatimReverseCandidate(JSONObject(body), tapPoint = point)
+                }
+            }.getOrNull()
+        }
+        val photonDeferred = async {
+            queryPhotonReverse(endpoints.publicPhotonBaseUrl, point)
+        }
+        mergeReverseCandidates(nomDeferred.await(), photonDeferred.await())
+    }
+
+    private fun queryPhotonReverse(baseUrl: String, point: GeoPoint): ReverseCandidate? = runCatching {
+        val url = "${baseUrl.trimEnd('/')}/reverse".toHttpUrl().newBuilder()
+            .addQueryParameter("lat", String.format(Locale.US, "%.6f", point.lat))
+            .addQueryParameter("lon", String.format(Locale.US, "%.6f", point.lon))
+            .addQueryParameter("limit", "5")
+            .addQueryParameter("radius", "0.06")
+            .build()
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", endpoints.userAgent)
+            .header("Accept-Language", activeAcceptLanguage())
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@use null
+            val body = resp.body?.string() ?: return@use null
+            parsePhotonReverseCandidate(body, tapPoint = point)
+        }
+    }.getOrNull()
+
+    private fun queryPhotonSearch(
+        baseUrl: String,
+        query: String,
+        limit: Int,
+        near: GeoPoint?,
+        includeBusinesses: Boolean,
+    ): List<PlaceSearchResult> = runCatching {
+        val lang = languageProvider().resolve()
+        val photonLang = when (lang) {
+            AppLanguage.DE -> "de"
+            AppLanguage.FR -> "fr"
+            AppLanguage.IT -> "it"
+            else -> "en"
+        }
+        val urlBuilder = "${baseUrl.trimEnd('/')}/api".toHttpUrl().newBuilder()
+            .addQueryParameter("q", query)
+            .addQueryParameter("limit", limit.toString())
+            .addQueryParameter("lang", photonLang)
+        if (near != null) {
+            urlBuilder
+                .addQueryParameter("lat", String.format(Locale.US, "%.5f", near.lat))
+                .addQueryParameter("lon", String.format(Locale.US, "%.5f", near.lon))
+        }
+        val req = Request.Builder()
+            .url(urlBuilder.build())
+            .header("User-Agent", endpoints.userAgent)
+            .header("Accept-Language", activeAcceptLanguage())
+            .build()
+        httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            val body = resp.body?.string() ?: return emptyList()
+            parsePhotonSearchJson(body, includeBusinesses)
+        }
+    }.getOrDefault(emptyList())
+
+    private fun acquirePublicNominatimSlot(): Boolean {
+        val now = System.currentTimeMillis()
+        val prev = lastPublicNominatimMs.get()
+        if (now - prev < PUBLIC_NOMINATIM_MIN_SPACING_MS) return false
+        return lastPublicNominatimMs.compareAndSet(prev, now)
+    }
+
+    private fun activeAcceptLanguage(): String =
+        languageProvider().resolve().acceptLanguageHeader
+
     private fun queryNominatimSearch(
         query: String,
         limit: Int,
         near: GeoPoint?,
         includeBusinesses: Boolean,
         bounded: Boolean,
-    ): List<PlaceSearchResult> = runCatching {
-        val urlBuilder = "https://nominatim.openstreetmap.org/search".toHttpUrl().newBuilder()
-            .addQueryParameter("q", query)
-            .addQueryParameter("format", "jsonv2")
-            .addQueryParameter("addressdetails", "1")
-            .addQueryParameter("limit", limit.toString())
+    ): List<PlaceSearchResult> {
+        if (!acquirePublicNominatimSlot()) return emptyList()
+        return runCatching {
+            val urlBuilder = "${endpoints.nominatimBaseUrl.trimEnd('/')}/search".toHttpUrl().newBuilder()
+                .addQueryParameter("q", query)
+                .addQueryParameter("format", "jsonv2")
+                .addQueryParameter("addressdetails", "1")
+                .addQueryParameter("limit", limit.toString())
 
-        if (near != null) {
-            val dLon = if (bounded) 0.22 else 2.2
-            val dLat = if (bounded) 0.18 else 1.9
-            val viewbox = String.format(
-                Locale.US,
-                "%.4f,%.4f,%.4f,%.4f",
-                near.lon - dLon,
-                near.lat + dLat,
-                near.lon + dLon,
-                near.lat - dLat,
-            )
-            urlBuilder.addQueryParameter("viewbox", viewbox)
-            if (bounded) urlBuilder.addQueryParameter("bounded", "1")
-        }
+            if (near != null) {
+                val dLon = if (bounded) 0.22 else 2.2
+                val dLat = if (bounded) 0.18 else 1.9
+                val viewbox = String.format(
+                    Locale.US,
+                    "%.4f,%.4f,%.4f,%.4f",
+                    near.lon - dLon,
+                    near.lat + dLat,
+                    near.lon + dLon,
+                    near.lat - dLat,
+                )
+                urlBuilder.addQueryParameter("viewbox", viewbox)
+                if (bounded) urlBuilder.addQueryParameter("bounded", "1")
+            }
 
-        val req = Request.Builder()
-            .url(urlBuilder.build())
-            .header("User-Agent", USER_AGENT)
-            .header("Accept-Language", ACCEPT_LANGUAGES)
-            .build()
+            val req = Request.Builder()
+                .url(urlBuilder.build())
+                .header("User-Agent", endpoints.userAgent)
+                .header("Accept-Language", activeAcceptLanguage())
+                .build()
 
-        httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return emptyList()
-            val body = resp.body?.string() ?: return emptyList()
-            parseNominatimArray(body, includeBusinesses)
-        }
-    }.getOrDefault(emptyList())
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                val body = resp.body?.string() ?: return emptyList()
+                parseNominatimArray(body, includeBusinesses)
+            }
+        }.getOrDefault(emptyList())
+    }
 
     private fun queryOpenMeteoPrefix(query: String, count: Int, near: GeoPoint?): List<PlaceSearchResult> = runCatching {
         val url = "https://geocoding-api.open-meteo.com/v1/search".toHttpUrl().newBuilder()
@@ -287,7 +390,7 @@ class HybridOsmGeocoder(
             .build()
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", USER_AGENT)
+            .header("User-Agent", endpoints.userAgent)
             .build()
         httpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return emptyList()
@@ -354,9 +457,59 @@ class HybridOsmGeocoder(
 
     companion object {
         private const val CACHE_TTL_MS = 10 * 60 * 1000L
-        private const val USER_AGENT = "Kawahari-Android/0.9 (contact@kawahari.app)"
-        private const val ACCEPT_LANGUAGES = "en,de,fr,it,es,pt"
+        private const val PUBLIC_NOMINATIM_MIN_SPACING_MS = 1_100L
         private val BUSINESS_CATEGORIES = setOf("shop", "amenity", "tourism", "leisure", "office", "craft", "building", "landuse")
+
+        fun parsePhotonSearchJson(jsonText: String, includeBusinesses: Boolean = true): List<PlaceSearchResult> {
+            val root = JSONObject(jsonText)
+            val features = root.optJSONArray("features") ?: return emptyList()
+            val out = mutableListOf<PlaceSearchResult>()
+            for (i in 0 until features.length()) {
+                val feat = features.optJSONObject(i) ?: continue
+                val props = feat.optJSONObject("properties") ?: continue
+                val coords = feat.optJSONObject("geometry")?.optJSONArray("coordinates") ?: continue
+                if (coords.length() < 2) continue
+                val lon = coords.optDouble(0, Double.NaN)
+                val lat = coords.optDouble(1, Double.NaN)
+                if (lat.isNaN() || lon.isNaN()) continue
+
+                val osmKey = props.optString("osm_key", "").lowercase()
+                val osmValue = props.optString("osm_value", "").lowercase()
+                val isBusiness = osmKey in BUSINESS_CATEGORIES &&
+                    osmValue !in setOf("fuel", "parking", "motorcycle_parking", "residential")
+                if (!includeBusinesses && isBusiness) continue
+
+                val street = props.optString("street", "").trim()
+                val house = props.optString("housenumber", "").trim()
+                val streetFull = listOf(street, house).filter { it.isNotBlank() }.joinToString(" ")
+                val rawName = props.optString("name", "").trim()
+                val city = props.optString("city", "").trim()
+                    .ifBlank { props.optString("county", "").trim() }
+                    .ifBlank { props.optString("state", "").trim() }
+                val country = props.optString("country", "").trim()
+                val postcode = props.optString("postcode", "").trim()
+                val name = rawName.ifBlank { streetFull }.ifBlank { city }
+                if (name.isBlank()) continue
+
+                val cityWithPost = listOf(postcode, city).filter { it.isNotBlank() }.joinToString(" ")
+                val subtitle = buildList {
+                    if (streetFull.isNotBlank() && !streetFull.equals(name, ignoreCase = true)) add(streetFull)
+                    if (cityWithPost.isNotBlank() && !city.equals(name, ignoreCase = true)) add(cityWithPost)
+                    if (country.isNotBlank() && size < 3) add(country)
+                }.joinToString(" · ")
+
+                out.add(
+                    PlaceSearchResult(
+                        name = name,
+                        subtitle = subtitle.ifBlank { "OpenStreetMap" },
+                        location = GeoPoint(lat = lat, lon = lon),
+                        isBusiness = isBusiness,
+                        isOffline = false,
+                    ),
+                )
+            }
+            return out
+        }
 
         fun parseNominatimArray(jsonText: String, includeBusinesses: Boolean = true): List<PlaceSearchResult> {
             val arr = JSONArray(jsonText)

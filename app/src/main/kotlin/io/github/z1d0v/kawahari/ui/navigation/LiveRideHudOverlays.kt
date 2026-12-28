@@ -233,7 +233,7 @@ internal fun LiveRideBottomTelemetryDeck(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.AutoMirrored.Rounded.DirectionsWalk, contentDescription = null, tint = KawahariPalette.KawasakiBright, modifier = Modifier.size(18.dp))
                     Text(
-                        text = "Park bike & walk final $lastMileWalkMeters m ›",
+                        text = "Park bike & walk final ${NavFormatters.formatDistanceMeters(lastMileWalkMeters)} ›",
                         fontFamily = KawahariFonts.Display,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
@@ -294,7 +294,7 @@ internal fun LiveRideBottomTelemetryDeck(
                                 ),
                                 maxLines = 1,
                             )
-                            val climbTxt = if (walkClimbM >= 8) " · +${walkClimbM}m" else ""
+                            val climbTxt = if (walkClimbM >= 8) " · +${NavFormatters.formatDistanceMeters(walkClimbM)}" else ""
                             Text(
                                 text = "$remDistText$climbTxt",
                                 style = TextStyle(
@@ -317,7 +317,7 @@ internal fun LiveRideBottomTelemetryDeck(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = speedKmh.toString(),
+                            text = NavFormatters.formatSpeedValue(speedKmh).toString(),
                             style = TextStyle(
                                 fontFamily = KawahariFonts.Numeric,
                                 fontWeight = FontWeight.Bold,
@@ -327,7 +327,7 @@ internal fun LiveRideBottomTelemetryDeck(
                             ),
                         )
                         Text(
-                            text = "KM/H",
+                            text = NavFormatters.speedUnitLabel().uppercase(),
                             fontFamily = KawahariFonts.Display,
                             fontSize = 9.sp,
                             color = KawahariPalette.TextSecondary,

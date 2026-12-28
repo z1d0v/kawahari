@@ -67,6 +67,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,12 +76,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.z1d0v.kawahari.AppContainer
+import io.github.z1d0v.kawahari.R
 import io.github.z1d0v.kawahari.core.model.DashThemeMode
 import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.dash.link.BikePreflightInspector
 import io.github.z1d0v.kawahari.dash.link.BikePreflightState
 import io.github.z1d0v.kawahari.service.BikeCompanionHelper
+import io.github.z1d0v.kawahari.service.OemPowerHelper
 import io.github.z1d0v.kawahari.service.RideForegroundService
+import io.github.z1d0v.kawahari.ui.common.NavFormatters
 import io.github.z1d0v.kawahari.ui.common.RideSummaryCard
 import io.github.z1d0v.kawahari.ui.settings.BikeSetupCard
 import io.github.z1d0v.kawahari.ui.theme.KawahariFonts
@@ -175,6 +179,9 @@ fun CockpitTab(
     val autoWakeSupported = remember { BikeCompanionHelper.isSupported() }
     val autoWakeEnabled = remember(radioRefreshTick, autoWakeNonce) {
         BikeCompanionHelper.isAutoWakeEnabled(context)
+    }
+    val oemPowerStatus = remember(radioRefreshTick) {
+        OemPowerHelper.inspect(context)
     }
 
     fun openWifiDisconnectPanel() {
@@ -382,6 +389,7 @@ fun CockpitTab(
                     linkStatus = state.linkStatus,
                     linkDetail = linkDetail,
                     preflight = preflight,
+                    oemPowerStatus = oemPowerStatus,
                     autoWakeSupported = autoWakeSupported,
                     autoWakeEnabled = autoWakeEnabled,
                     diagLog = diagLog,
@@ -392,6 +400,7 @@ fun CockpitTab(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onEnableAutoWake()
                     },
+                    onOpenBatterySettings = { OemPowerHelper.openBatterySettings(context) },
                     onOpenBluetoothSettings = {
                         runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
                     },
@@ -497,15 +506,13 @@ fun CockpitTab(
             AnimatedVisibility(visible = prefs.telemetryEnabled) {
                 MachinedCard {
                     val gpsSpeedKmh = state.nav.currentLocation?.speedMps?.let { (it * 3.6f).toInt() }
+                    val rawSpeedKmh = if (hasLiveBike) state.bike.wheelSpeedKmh else gpsSpeedKmh
+                    val unitTag = NavFormatters.speedUnitLabel(state.displayUnits).uppercase()
                     H2TachometerCluster(
                         hasLiveBike = hasLiveBike,
                         rpm = if (hasLiveBike) state.bike.rpm else 0,
-                        speedText = when {
-                            hasLiveBike -> state.bike.wheelSpeedKmh.toString()
-                            gpsSpeedKmh != null -> gpsSpeedKmh.toString()
-                            else -> "—"
-                        },
-                        speedLabel = if (hasLiveBike) "KM/H" else "GPS KM/H",
+                        speedText = rawSpeedKmh?.let { NavFormatters.formatSpeedValue(it, state.displayUnits).toString() } ?: "—",
+                        speedLabel = if (hasLiveBike) unitTag else "GPS $unitTag",
                         gearLabel = if (hasLiveBike) state.bike.gearLabel else "—",
                         isShiftPoint = hasLiveBike && state.bike.isShiftPoint,
                         frameMs = metrics.renderMs + metrics.encodeMs,
@@ -521,6 +528,7 @@ fun CockpitTab(
                     linkStatus = state.linkStatus,
                     linkDetail = linkDetail,
                     preflight = preflight,
+                    oemPowerStatus = oemPowerStatus,
                     autoWakeSupported = autoWakeSupported,
                     autoWakeEnabled = autoWakeEnabled,
                     diagLog = diagLog,
@@ -531,6 +539,7 @@ fun CockpitTab(
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onEnableAutoWake()
                     },
+                    onOpenBatterySettings = { OemPowerHelper.openBatterySettings(context) },
                     onOpenBluetoothSettings = {
                         runCatching { context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
                     },
@@ -569,18 +578,14 @@ fun CockpitTab(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                            SectionLabel("Ride Recorder")
+                            SectionLabel(stringResource(R.string.cockpit_recent_rides))
+                            val autoSpeedText = NavFormatters.formatSpeedKmh(10, state.displayUnits)
+                            val trimDistText = NavFormatters.formatDistanceMeters(500, state.displayUnits)
                             Text(
                                 text = if (recActive.isRecording) {
-                                    String.format(
-                                        Locale.US,
-                                        "REC · %.1f km · L %d° / R %d°",
-                                        recActive.distanceMeters / 1000.0,
-                                        recActive.maxLeanLeftDeg,
-                                        recActive.maxLeanRightDeg,
-                                    )
+                                    "REC · ${NavFormatters.formatPreciseDistanceMeters(recActive.distanceMeters.toInt(), state.displayUnits)} · L ${recActive.maxLeanLeftDeg}° / R ${recActive.maxLeanRightDeg}°"
                                 } else {
-                                    "Auto-records >10 km/h · 500 m privacy trim"
+                                    stringResource(R.string.cockpit_auto_record_hint, autoSpeedText, trimDistText)
                                 },
                                 fontSize = 12.sp,
                                 color = if (recActive.isRecording) KawahariPalette.KawasakiBright else KawahariPalette.TextSecondary,

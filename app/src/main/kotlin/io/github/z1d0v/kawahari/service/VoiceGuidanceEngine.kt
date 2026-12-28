@@ -77,6 +77,9 @@ class VoiceGuidanceEngine(
     @Volatile
     private var lastPhrase: String? = null
 
+    @Volatile
+    private var preferredLocale: Locale = Locale.getDefault()
+
     private val _routeStatus = MutableStateFlow(AudioRouteStatus())
     val routeStatus: StateFlow<AudioRouteStatus> = _routeStatus
 
@@ -97,7 +100,7 @@ class VoiceGuidanceEngine(
             tts = TextToSpeech(appCtx) { status ->
                 if (status == TextToSpeech.SUCCESS) {
                     tts?.apply {
-                        language = Locale.US
+                        applyTtsLocale(this, preferredLocale)
                         setAudioAttributes(navAttributes)
                         setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                             override fun onStart(utteranceId: String?) = Unit
@@ -114,6 +117,20 @@ class VoiceGuidanceEngine(
                 }
             }
         }
+    }
+
+    fun setLanguage(locale: Locale) {
+        preferredLocale = locale
+        tts?.let { if (ready) applyTtsLocale(it, locale) }
+    }
+
+    private fun applyTtsLocale(engine: TextToSpeech, locale: Locale) {
+        val exact = engine.setLanguage(locale)
+        if (exact != TextToSpeech.LANG_MISSING_DATA && exact != TextToSpeech.LANG_NOT_SUPPORTED) return
+        val base = Locale(locale.language)
+        val fallback = engine.setLanguage(base)
+        if (fallback != TextToSpeech.LANG_MISSING_DATA && fallback != TextToSpeech.LANG_NOT_SUPPORTED) return
+        engine.setLanguage(Locale.US)
     }
 
     fun setAudioOutputMode(mode: AudioOutputMode) {

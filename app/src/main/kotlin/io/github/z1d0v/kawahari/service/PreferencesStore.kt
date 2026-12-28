@@ -4,8 +4,17 @@ import android.content.Context
 import io.github.z1d0v.kawahari.AppThemeMode
 import io.github.z1d0v.kawahari.RiderPreferences
 import io.github.z1d0v.kawahari.RouteLineColor
+import io.github.z1d0v.kawahari.core.model.AppLanguage
+import io.github.z1d0v.kawahari.core.model.BikeMarketRegion
+import io.github.z1d0v.kawahari.core.model.BikeModelProfile
 import io.github.z1d0v.kawahari.core.model.BikeProfileInfo
 import io.github.z1d0v.kawahari.core.model.BikeRidingSetup
+import io.github.z1d0v.kawahari.core.model.BikeTrim
+import io.github.z1d0v.kawahari.core.model.BikeUnitSettings
+import io.github.z1d0v.kawahari.core.model.DistanceUnit
+import io.github.z1d0v.kawahari.core.model.FuelEconomyUnit
+import io.github.z1d0v.kawahari.core.model.TemperatureUnit
+import io.github.z1d0v.kawahari.core.model.UnitSystemPreference
 
 /**
  * Persists rider preferences and last-synced read-only H2 SX bike summary
@@ -37,6 +46,11 @@ class PreferencesStore(context: Context) {
         }.getOrDefault(RouteLineColor.BLUE),
         showBusinesses = sp.getBoolean("showBusinesses", true),
         autoSyncBikeClock = sp.getBoolean("autoSyncBikeClock_v2", true),
+        unitSystem = runCatching {
+            UnitSystemPreference.valueOf(sp.getString("unitSystem", UnitSystemPreference.AUTO_FROM_BIKE.name)!!)
+        }.getOrDefault(UnitSystemPreference.AUTO_FROM_BIKE),
+        appLanguage = AppLanguage.fromTag(sp.getString("appLanguage", "")),
+        safetyNoticeAccepted = sp.getBoolean("safetyNoticeAccepted", false),
     )
 
     fun save(p: RiderPreferences) {
@@ -57,6 +71,9 @@ class PreferencesStore(context: Context) {
             .putString("routeLineColor", p.routeLineColor.name)
             .putBoolean("showBusinesses", p.showBusinesses)
             .putBoolean("autoSyncBikeClock_v2", p.autoSyncBikeClock)
+            .putString("unitSystem", p.unitSystem.name)
+            .putString("appLanguage", p.appLanguage.tag)
+            .putBoolean("safetyNoticeAccepted", p.safetyNoticeAccepted)
             .apply()
     }
 
@@ -78,6 +95,43 @@ class PreferencesStore(context: Context) {
             rearRebound = sp.getString("bike_rearReb", null),
             riderLoadMode = sp.getString("bike_riderLoadMode", null),
         )
+        val savedUnits = if (sp.getBoolean("bike_hasUnits", false)) {
+            BikeUnitSettings(
+                distance = runCatching {
+                    DistanceUnit.valueOf(sp.getString("bike_unitDist", DistanceUnit.KM.name)!!)
+                }.getOrDefault(DistanceUnit.KM),
+                fuelEconomy = runCatching {
+                    FuelEconomyUnit.valueOf(sp.getString("bike_unitFuel", FuelEconomyUnit.L_PER_100KM.name)!!)
+                }.getOrDefault(FuelEconomyUnit.L_PER_100KM),
+                temperature = runCatching {
+                    TemperatureUnit.valueOf(sp.getString("bike_unitTemp", TemperatureUnit.CELSIUS.name)!!)
+                }.getOrDefault(TemperatureUnit.CELSIUS),
+            )
+        } else null
+        val savedProfile = BikeModelProfile(
+            trim = runCatching {
+                BikeTrim.valueOf(sp.getString("bike_trim", BikeTrim.UNKNOWN.name)!!)
+            }.getOrDefault(BikeTrim.UNKNOWN),
+            marketRegion = runCatching {
+                BikeMarketRegion.valueOf(sp.getString("bike_market", BikeMarketRegion.UNKNOWN.name)!!)
+            }.getOrDefault(BikeMarketRegion.UNKNOWN),
+            hasKecs = when (sp.getInt("bike_hasKecs", -1)) {
+                1 -> true
+                0 -> false
+                else -> null
+            },
+            hasTpms = when (sp.getInt("bike_hasTpms", -1)) {
+                1 -> true
+                0 -> false
+                else -> null
+            },
+            dateFormatCode = sp.getInt("bike_dateFmt", -1).takeIf { it >= 0 },
+            clock24h = when (sp.getInt("bike_clock24h", -1)) {
+                1 -> true
+                0 -> false
+                else -> null
+            },
+        )
         return BikeProfileInfo(
             dashModel = sp.getString("bike_dashModel", null),
             partNumber = sp.getString("bike_partNumber", null),
@@ -98,6 +152,8 @@ class PreferencesStore(context: Context) {
             clockSyncStatus = sp.getString("bike_clockSyncStatus", null),
             shiftLampRpmText = sp.getString("bike_shiftLampRpmText", null),
             ridingSetup = setup,
+            units = savedUnits,
+            modelProfile = savedProfile,
             lastSyncedAtMs = synced,
         )
     }
@@ -105,6 +161,8 @@ class PreferencesStore(context: Context) {
     fun saveBikeInfo(info: BikeProfileInfo) {
         if (!info.hasAnyData) return
         val s = info.ridingSetup
+        val p = info.modelProfile
+        val u = info.units
         sp.edit()
             .putString("bike_dashModel", info.dashModel)
             .putString("bike_partNumber", info.partNumber)
@@ -137,6 +195,16 @@ class PreferencesStore(context: Context) {
             .putString("bike_rearComp", s.rearCompression)
             .putString("bike_rearReb", s.rearRebound)
             .putString("bike_riderLoadMode", s.riderLoadMode)
+            .putBoolean("bike_hasUnits", u != null)
+            .putString("bike_unitDist", u?.distance?.name)
+            .putString("bike_unitFuel", u?.fuelEconomy?.name)
+            .putString("bike_unitTemp", u?.temperature?.name)
+            .putString("bike_trim", p.trim.name)
+            .putString("bike_market", p.marketRegion.name)
+            .putInt("bike_hasKecs", when (p.hasKecs) { true -> 1; false -> 0; null -> -1 })
+            .putInt("bike_hasTpms", when (p.hasTpms) { true -> 1; false -> 0; null -> -1 })
+            .putInt("bike_dateFmt", p.dateFormatCode ?: -1)
+            .putInt("bike_clock24h", when (p.clock24h) { true -> 1; false -> 0; null -> -1 })
             .putLong("bike_lastSyncedAtMs", info.lastSyncedAtMs)
             .apply()
     }

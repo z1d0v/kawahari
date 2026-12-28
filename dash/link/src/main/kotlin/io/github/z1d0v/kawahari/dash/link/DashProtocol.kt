@@ -1,7 +1,13 @@
 package io.github.z1d0v.kawahari.dash.link
 
+import io.github.z1d0v.kawahari.core.model.BikeMarketRegion
 import io.github.z1d0v.kawahari.core.model.BikeRidingSetup
 import io.github.z1d0v.kawahari.core.model.BikeTelemetry
+import io.github.z1d0v.kawahari.core.model.BikeTrim
+import io.github.z1d0v.kawahari.core.model.BikeUnitSettings
+import io.github.z1d0v.kawahari.core.model.DistanceUnit
+import io.github.z1d0v.kawahari.core.model.FuelEconomyUnit
+import io.github.z1d0v.kawahari.core.model.TemperatureUnit
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.OutputStream
@@ -380,15 +386,74 @@ object DashProtocol {
     }
 
     /**
-     * Parses a 16 x int32 RIDING_SETTINGS (0x00070000) reply into a read-only [BikeRidingSetup].
-     * Indices follow verified Kawasaki H2 SX / SE Rideology 1.7.2 layout:
-     * i0 KTRC, i1 Power, i2 KQS, i3 KEBC, i4 Load adj, i5 Preload, i6 Riding mode preset,
-     * i7 KECS mode, i8..i11 F/R Comp/Reb damping, i12 Solo/Passenger.
+     * Decodes cluster distance, fuel-economy, and temperature unit preferences from a validated
+     * GENERAL_SETTINGS (0x000E0000) reply so Kawahari can automatically match the bike's dash units
+     * across EU/UK, US/North America, and Japan models.
+     */
+    fun parseGeneralSettingsUnits(fields: IntArray): BikeUnitSettings? {
+        if (fields.size < GS_FIELD_COUNT) return null
+        val distance = when (fields[GS_UNIT_DISTANCE]) {
+            0 -> DistanceUnit.KM
+            1 -> DistanceUnit.MILES
+            else -> return null
+        }
+        val fuelEconomy = when (fields[GS_UNIT_MILEAGE]) {
+            0 -> FuelEconomyUnit.KM_PER_L
+            1 -> FuelEconomyUnit.L_PER_100KM
+            2 -> FuelEconomyUnit.MPG_US
+            3 -> FuelEconomyUnit.MPG_UK
+            else -> if (distance == DistanceUnit.MILES) FuelEconomyUnit.MPG_US else FuelEconomyUnit.L_PER_100KM
+        }
+        val temperature = when (fields[GS_UNIT_TEMPERATURE]) {
+            0 -> TemperatureUnit.CELSIUS
+            1 -> TemperatureUnit.FAHRENHEIT
+            else -> TemperatureUnit.CELSIUS
+        }
+        return BikeUnitSettings(
+            distance = distance,
+            fuelEconomy = fuelEconomy,
+            temperature = temperature,
+        )
+    }
+
+    /**
+     * Infers the likely regional specification (EU/UK, North America, Japan) from zero-VIN
+     * GENERAL_SETTINGS unit, date-format, and clock-format fields.
+     */
+    fun inferMarketRegion(fields: IntArray): BikeMarketRegion {
+        if (fields.size < GS_FIELD_COUNT) return BikeMarketRegion.UNKNOWN
+        val dateFmt = fields[GS_DATE_FORMAT]
+        val dist = fields[GS_UNIT_DISTANCE]
+        val mileage = fields[GS_UNIT_MILEAGE]
+        val temp = fields[GS_UNIT_TEMPERATURE]
+        return when {
+            temp == 1 || mileage == 2 || (dateFmt == 2 && dist == 1) -> BikeMarketRegion.NORTH_AMERICA
+            dateFmt == 0 && mileage == 0 && dist == 0 -> BikeMarketRegion.JAPAN
+            dateFmt == 1 || mileage == 1 || mileage == 3 -> BikeMarketRegion.EU_UK
+            else -> BikeMarketRegion.OTHER
+        }
+    }
+
+    /**
+     * Distinguishes H2 SX SE (Showa KECS Skyhook electronic suspension) from Base H2 SX
+     * (mechanical Showa suspension, no KECS payload) using strictly read-only RIDING_SETTINGS data.
+     */
+    fun inferTrim(setup: BikeRidingSetup?, previous: BikeTrim = BikeTrim.UNKNOWN): BikeTrim = when {
+        setup == null || !setup.hasAnyData -> previous
+        setup.hasKecsData -> BikeTrim.H2_SX_SE
+        else -> BikeTrim.H2_SX_BASE
+    }
+
+    /**
+     * Parses a RIDING_SETTINGS (0x00070000) reply into a read-only [BikeRidingSetup].
+     * Tolerates both full 16 x int32 SE payloads (with KECS Skyhook indices i4, i5, i7..i12)
+     * and shorter/zeroed non-SE Base H2 SX payloads (>= 7 ints: mode/power/KTRC/KQS/KEBC only).
      */
     fun parseRidingSetup(payload: ByteArray): BikeRidingSetup? {
-        if (payload.size < 16 * 4) return null
+        if (payload.size < 7 * 4) return null
+        val count = (payload.size / 4).coerceAtMost(16)
         val buf = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN)
-        val f = IntArray(16) { buf.int }
+        val f = IntArray(16) { idx -> if (idx < count) buf.int else 0 }
         fun signedDamping(v: Int): String? = when (v) {
             in 1..11 -> {
                 val click = v - 6

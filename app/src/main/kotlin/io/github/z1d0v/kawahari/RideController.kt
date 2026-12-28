@@ -1,14 +1,18 @@
 package io.github.z1d0v.kawahari
 
+import io.github.z1d0v.kawahari.core.model.BikeMarketRegion
+import io.github.z1d0v.kawahari.core.model.BikeModelProfile
 import io.github.z1d0v.kawahari.core.model.BikeProfileInfo
 import io.github.z1d0v.kawahari.core.model.BikeRidingSetup
 import io.github.z1d0v.kawahari.core.model.BikeTelemetry
+import io.github.z1d0v.kawahari.core.model.BikeTrim
 import io.github.z1d0v.kawahari.core.model.DashAction
 import io.github.z1d0v.kawahari.core.model.DashChromeMode
 import io.github.z1d0v.kawahari.core.model.DashFavorite
 import io.github.z1d0v.kawahari.core.model.DashScreen
 import io.github.z1d0v.kawahari.core.model.DashThemeMode
 import io.github.z1d0v.kawahari.core.model.DirtyFlags
+import io.github.z1d0v.kawahari.core.model.DisplayUnits
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.core.model.Maneuver
@@ -17,6 +21,7 @@ import io.github.z1d0v.kawahari.core.model.NavState
 import io.github.z1d0v.kawahari.core.model.PlannedRoute
 import io.github.z1d0v.kawahari.core.model.RideState
 import io.github.z1d0v.kawahari.core.model.RouteProfile
+import io.github.z1d0v.kawahari.core.model.UnitFormatter
 import io.github.z1d0v.kawahari.dash.link.DirectBikeLinkClient
 import io.github.z1d0v.kawahari.dash.link.InputMapper
 import io.github.z1d0v.kawahari.dash.render.DashFramePipeline
@@ -99,12 +104,19 @@ class RideController(
 
     init {
         val loaded = _prefs.value
+        val initialUnits = resolveDisplayUnits(loaded, _bikeInfo.value, _state.value.bike)
+        NavFormatters.activeUnits = initialUnits
         voiceGuidance.intercomLeadInMs = loaded.intercomLeadInMs
         voiceGuidance.setAudioOutputMode(loaded.audioOutputMode)
+        voiceGuidance.setLanguage(loaded.appLanguage.toLocale())
         rideRecorder.setAutoTriggerEnabled(loaded.autoRecordRides)
         rideRecorder.setLogToFileEnabled(loaded.logTelemetryToFile)
         dashLink.setAutoSyncBikeClock(loaded.autoSyncBikeClock)
         mapLibreLayer.setRouteLineColor(loaded.routeLineColor.lineHex, loaded.routeLineColor.casingHex)
+        mapLibreLayer.setMapLanguage(loaded.appLanguage)
+
+        // Sync resolved units & language into initial RideState
+        _state.value = _state.value.copy(displayUnits = initialUnits, language = loaded.appLanguage)
 
         // Always use high-FPS persistent GPU VirtualDisplay MapLibre renderer (offline PMTiles + online OSM)
         mapLibreLayer.configure(MapRendererBackend.MAPLIBRE_VIRTUAL_DISPLAY, mapPackManager.firstAvailablePmTiles())
@@ -160,6 +172,16 @@ class RideController(
                     rearRebound = inSetup.rearRebound ?: prevSetup.rearRebound,
                     riderLoadMode = inSetup.riderLoadMode ?: prevSetup.riderLoadMode,
                 )
+                val inProf = incoming.modelProfile
+                val prevProf = prev.modelProfile
+                val mergedProfile = BikeModelProfile(
+                    trim = inProf.trim.takeIf { it != BikeTrim.UNKNOWN } ?: prevProf.trim,
+                    marketRegion = inProf.marketRegion.takeIf { it != BikeMarketRegion.UNKNOWN } ?: prevProf.marketRegion,
+                    hasKecs = inProf.hasKecs ?: prevProf.hasKecs,
+                    hasTpms = inProf.hasTpms ?: prevProf.hasTpms,
+                    dateFormatCode = inProf.dateFormatCode ?: prevProf.dateFormatCode,
+                    clock24h = inProf.clock24h ?: prevProf.clock24h,
+                )
                 val merged = BikeProfileInfo(
                     dashModel = incoming.dashModel ?: prev.dashModel,
                     partNumber = incoming.partNumber ?: prev.partNumber,
@@ -180,11 +202,18 @@ class RideController(
                     clockSyncStatus = incoming.clockSyncStatus ?: prev.clockSyncStatus,
                     shiftLampRpmText = incoming.shiftLampRpmText ?: prev.shiftLampRpmText,
                     ridingSetup = mergedSetup,
+                    units = incoming.units ?: prev.units,
+                    modelProfile = mergedProfile,
                     faultCodes = if (incoming.faultCodes.isNotEmpty()) incoming.faultCodes else prev.faultCodes,
                     lastSyncedAtMs = incoming.lastSyncedAtMs.takeIf { it > 0L } ?: prev.lastSyncedAtMs,
                 )
                 _bikeInfo.value = merged
                 preferencesStore.saveBikeInfo(merged)
+                val nextUnits = resolveDisplayUnits(_prefs.value, merged, _state.value.bike)
+                if (nextUnits != _state.value.displayUnits) {
+                    NavFormatters.activeUnits = nextUnits
+                    updateState(DirtyFlags.HUD) { it.copy(displayUnits = nextUnits) }
+                }
             }
         }
         // Live 10 Hz real H2 SX ECU telemetry observer
@@ -192,15 +221,20 @@ class RideController(
             dashLink.telemetry.collect { live ->
                 val prev = _state.value.bike
                 val telemetryOn = _prefs.value.telemetryEnabled
-                val dirty = if (telemetryOn && (
+                val nextUnits = resolveDisplayUnits(_prefs.value, _bikeInfo.value, live)
+                val unitsChanged = nextUnits != _state.value.displayUnits
+                if (unitsChanged) {
+                    NavFormatters.activeUnits = nextUnits
+                }
+                val dirty = if (unitsChanged || (telemetryOn && (
                         live.rpmBucket() != prev.rpmBucket() ||
                             live.wheelSpeedKmh != prev.wheelSpeedKmh ||
                             live.gear != prev.gear ||
                             live.fuelBars != prev.fuelBars ||
                             live.hasFuelReading != prev.hasFuelReading
-                        )
+                        ))
                 ) DirtyFlags.HUD else DirtyFlags.NONE
-                updateState(dirty) { it.copy(bike = live) }
+                updateState(dirty) { it.copy(bike = live, displayUnits = nextUnits) }
             }
         }
         // Real Fused + 1 Hz GNSS observer -> GuidanceEngine -> Hazards -> Helmet TTS -> Auto-reroute
@@ -227,24 +261,43 @@ class RideController(
         _prefs.value = next
         preferencesStore.save(next)
 
+        val nextUnits = resolveDisplayUnits(next, _bikeInfo.value, _state.value.bike)
+        NavFormatters.activeUnits = nextUnits
         voiceGuidance.intercomLeadInMs = next.intercomLeadInMs
         voiceGuidance.setAudioOutputMode(next.audioOutputMode)
+        voiceGuidance.setLanguage(next.appLanguage.toLocale())
         rideRecorder.setAutoTriggerEnabled(next.autoRecordRides)
         rideRecorder.setLogToFileEnabled(next.logTelemetryToFile)
         dashLink.setAutoSyncBikeClock(next.autoSyncBikeClock)
         mapLibreLayer.setRouteLineColor(next.routeLineColor.lineHex, next.routeLineColor.casingHex)
+        mapLibreLayer.setMapLanguage(next.appLanguage)
 
         if (next.useLiveGnss) {
             gnssLocation.start()
         } else {
             gnssLocation.stop()
         }
-        updateState(DirtyFlags.HUD) {
+        updateState(DirtyFlags.HUD or DirtyFlags.MENU) {
             it.copy(
                 showTelemetry = next.telemetryEnabled,
                 voiceMuted = next.audioOutputMode == AudioOutputMode.MUTED,
+                displayUnits = nextUnits,
+                language = next.appLanguage,
             )
         }
+    }
+
+    private fun resolveDisplayUnits(
+        prefs: RiderPreferences,
+        bikeInfo: BikeProfileInfo,
+        liveBike: BikeTelemetry,
+    ): DisplayUnits {
+        val bikeUnits = if (liveBike.hasUnitsFromBike) liveBike.units else bikeInfo.units
+        return UnitFormatter.resolve(
+            preference = prefs.unitSystem,
+            bikeUnits = bikeUnits,
+            hasBikeUnits = bikeUnits != null,
+        )
     }
 
     fun setAudioOutputMode(mode: AudioOutputMode) {
@@ -573,6 +626,8 @@ class RideController(
             nearbyHazard = hazard,
             lessChatty = prefsNow.lessChattyVoice,
             nowMs = System.currentTimeMillis(),
+            language = prefsNow.appLanguage,
+            units = current.displayUnits,
         )
 
         var nextMenu = current.menu

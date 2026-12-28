@@ -1,0 +1,23 @@
+{$GEOCODER_DOMAIN} {
+    encode zstd gzip
+
+    header {
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        -Server
+    }
+
+    @allowed_paths {
+        path /api /api/* /reverse /reverse/* /status
+    }
+
+    handle @allowed_paths {
+        reverse_proxy photon:2322 {
+            header_up -X-Forwarded-For
+        }
+    }
+
+    handle {
+        respond "Not Found" 404
+    }
+}

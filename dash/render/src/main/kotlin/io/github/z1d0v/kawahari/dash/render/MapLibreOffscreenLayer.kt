@@ -19,6 +19,7 @@ import android.view.Display
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import io.github.z1d0v.kawahari.core.model.DashChromeMode
+import io.github.z1d0v.kawahari.core.model.AppLanguage
 import io.github.z1d0v.kawahari.core.model.GeoPoint
 import io.github.z1d0v.kawahari.core.model.LinkStatus
 import io.github.z1d0v.kawahari.core.model.ResolvedTheme
@@ -114,6 +115,15 @@ class MapLibreOffscreenLayer(
 
     @Volatile
     private var routeCasingHex: String = "#061E3A"
+
+    @Volatile
+    private var mapLanguage: AppLanguage = AppLanguage.SYSTEM
+
+    @Volatile
+    private var onlineTileJsonUrl: String = OfflineStyleLoader.DEFAULT_ONLINE_TILEJSON_URL
+
+    @Volatile
+    private var onlineGlyphsUrl: String = OfflineStyleLoader.DEFAULT_ONLINE_GLYPHS_URL
 
     @Volatile
     private var streamingActive: Boolean = false
@@ -217,6 +227,25 @@ class MapLibreOffscreenLayer(
                 }
             }
         }
+    }
+
+    fun setMapLanguage(language: AppLanguage) {
+        if (mapLanguage == language) return
+        mapLanguage = language
+        lastLoadedTheme = null
+        lastSnapshotTheme = null
+        mainHandler.post {
+            val map = vdMapLibreMap
+            val state = lastRideState
+            if (map != null && state != null) {
+                applyStyleToMapView(map, state, pmTilesFile)
+            }
+        }
+    }
+
+    fun setOnlineTileEndpoints(tileJsonUrl: String, glyphsUrl: String) {
+        onlineTileJsonUrl = tileJsonUrl.ifBlank { OfflineStyleLoader.DEFAULT_ONLINE_TILEJSON_URL }
+        onlineGlyphsUrl = glyphsUrl.ifBlank { OfflineStyleLoader.DEFAULT_ONLINE_GLYPHS_URL }
     }
 
     fun configure(newBackend: MapRendererBackend, tilesFile: File?) {
@@ -613,6 +642,9 @@ class MapLibreOffscreenLayer(
             routeGeometry = routeGeom,
             routeLineHex = routeLineHex,
             routeCasingHex = effectiveCasing,
+            language = mapLanguage,
+            onlineTileJsonUrl = onlineTileJsonUrl,
+            onlineGlyphsUrl = onlineGlyphsUrl,
         )
         val styleBuilder = Style.Builder().fromJson(styleJson)
 
@@ -687,6 +719,9 @@ class MapLibreOffscreenLayer(
             routeGeometry = routeGeom,
             routeLineHex = lineHex,
             routeCasingHex = casingHex,
+            language = mapLanguage,
+            onlineTileJsonUrl = onlineTileJsonUrl,
+            onlineGlyphsUrl = onlineGlyphsUrl,
         )
 
         mainHandler.post {

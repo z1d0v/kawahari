@@ -2,6 +2,12 @@
 
 All notable changes to **Kawahari (川針)** are documented in this file.
 
+## [1.1.1] - 2026-12-28
+
+### Changed
+
+- **Cleaner first launch:** removed the startup safety popup dialog (the non-affiliation and safety notice remains available anytime in **Settings → About**).
+
 ## [1.1.0] - 2026-12-28
 
 Worldwide readiness release: 8 languages, Metric & Imperial units with bike-cluster auto-sync, 2022–2026 Base vs SE compatibility, multi-OEM Android resilience, and commercial self-hosted backend support.
@@ -183,6 +189,7 @@ First stable release — verified end-to-end on the 2024 Ninja H2 SX SE `864×32
 
 Initial pre-1.0 release: read-only mySPIN `2.0.9` TFT dash link, embedded BRouter offline curvy routing, `864×320` renderer, phone planning UI, GPX support, and automated CI builds.
 
+[1.1.1]: https://github.com/z1d0v/kawahari/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/z1d0v/kawahari/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/z1d0v/kawahari/compare/v0.10.10...v1.0.0
 [0.10.10]: https://github.com/z1d0v/kawahari/compare/v0.10.9...v0.10.10

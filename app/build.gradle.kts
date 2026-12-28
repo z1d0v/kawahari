@@ -58,8 +58,8 @@ android {
         applicationId = "io.github.z1d0v.kawahari"
         minSdk = 29
         targetSdk = 35
-        versionCode = 10100
-        versionName = "1.1.0"
+        versionCode = 10101
+        versionName = "1.1.1"
 
         buildConfigField("String", "KAWAHARI_PHOTON_URL", "\"$photonEndpoint\"")
         buildConfigField("String", "KAWAHARI_PACK_CATALOG_URL", "\"$packCatalogEndpoint\"")
